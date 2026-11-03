@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
-import { MAX_CHUNKS } from '../lib/chunkText.js';
+import { MAX_CHUNKS, MAX_EMBED_CHUNKS, pickEmbedIndexes } from '../lib/chunkText.js';
 import { ValidationError } from '../lib/validate.js';
 import {
   isSupportedDocument,
@@ -145,7 +145,9 @@ export async function indexDocumentFiles(
         signal?.throwIfAborted();
         if (!chunks.length) throw new ValidationError('No extractable text was found.');
         if (chunks.length > MAX_CHUNKS)
-          throw new ValidationError('Document is too large to index safely.');
+          throw new ValidationError(
+            `Document is too large to index safely (${chunks.length.toLocaleString('en-IN')} parts; limit ${MAX_CHUNKS.toLocaleString('en-IN')}). Raise CHANAKYA_MAX_CHUNKS to allow it.`,
+          );
         // Reindex into a fresh staging identity. The previous usable index
         // remains available through extraction, embedding and cancellation.
         documentId = randomUUID();
@@ -165,12 +167,22 @@ export async function indexDocumentFiles(
           status: 'indexing',
         });
         try {
+          const indexes = pickEmbedIndexes(chunks.length);
+          // ~25 ms per chunk on a local model; at least 30 s, at most 20 min.
+          const embedMs = Math.min(20 * 60_000, Math.max(30_000, indexes.length * 25));
           const embedSignal = signal
-            ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-            : AbortSignal.timeout(30_000);
-          await indexChunks({ documentId, filename: name, chunks }, userId, {
-            signal: embedSignal,
-          });
+            ? AbortSignal.any([signal, AbortSignal.timeout(embedMs)])
+            : AbortSignal.timeout(embedMs);
+          await indexChunks(
+            { documentId, filename: name, chunks: indexes.map((i) => chunks[i]), indexes },
+            userId,
+            { signal: embedSignal },
+          );
+          if (indexes.length < chunks.length)
+            warnings.push({
+              name,
+              message: `Large file: semantic search uses ${indexes.length.toLocaleString('en-IN')} of ${chunks.length.toLocaleString('en-IN')} parts. Exact row, filter and total questions still use every row.`,
+            });
         } catch (error) {
           signal?.throwIfAborted();
           keywordOnly = true;

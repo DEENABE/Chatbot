@@ -12,7 +12,7 @@ import { redactDiagnostics } from './diagnostics.js';
 test('attachment validation rejects empty, oversized and unsupported formats', () => {
   assert.equal(validateAttachment({ name: 'REPORT.PDF', size: 1234 }), null);
   assert.match(validateAttachment({ name: 'empty.txt', size: 0 }), /empty/);
-  assert.match(validateAttachment({ name: 'huge.docx', size: MAX_ATTACHMENT_SIZE + 1 }), /25 MB/);
+  assert.match(validateAttachment({ name: 'huge.docx', size: MAX_ATTACHMENT_SIZE + 1 }), /100 MB/);
   assert.equal(validateAttachment({ name: 'photo.png', size: 100 }), null);
   assert.equal(validateAttachment({ name: 'photo.JPEG', size: 100 }), null);
   assert.match(

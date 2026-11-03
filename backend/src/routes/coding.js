@@ -27,6 +27,14 @@ export function createCodingRouter({
     handle(async (_req, res) => res.json(await service.models())),
   );
   router.get(
+    '/resources',
+    handle(async (req, res) => res.json(await service.resources(req.userId))),
+  );
+  router.post(
+    '/resources/free',
+    handle(async (req, res) => res.json(await service.freeModels(req.userId))),
+  );
+  router.get(
     '/tools',
     handle(async (_req, res) => res.json({ tools: service.engine.definitions() })),
   );

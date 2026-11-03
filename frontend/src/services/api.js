@@ -272,6 +272,9 @@ export const coding = {
       `/coding/workspaces/${encodeURIComponent(workspaceId)}/processes/${encodeURIComponent(jobId)}/open`,
     ),
   models: (signal) => api.get('/coding/models', { signal }),
+  // Limiter panel: live GPU/RAM/loaded-model monitor and manual unload.
+  resources: (signal) => api.get('/coding/resources', { signal }),
+  freeModels: () => api.post('/coding/resources/free'),
   tasks: (signal) => api.get('/coding/tasks', { signal }),
   tree: (workspaceId, signal) =>
     api.get(`/coding/workspaces/${encodeURIComponent(workspaceId)}/tree`, { signal }),

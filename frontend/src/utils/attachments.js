@@ -1,6 +1,6 @@
 export const DOCUMENT_ACCEPT = '.pdf,.docx,.doc,.txt,.md,.csv,.tsv,.xlsx,.xlsm,.xls,.json';
 export const ATTACHMENT_ACCEPT = `${DOCUMENT_ACCEPT},.png,.jpg,.jpeg,.webp`;
-export const MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024;
+export const MAX_ATTACHMENT_SIZE = 100 * 1024 * 1024;
 export const MAX_IMAGE_ATTACHMENT_SIZE = 10 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 20;
 const supported = new Set(ATTACHMENT_ACCEPT.split(','));
@@ -13,7 +13,7 @@ export function validateAttachment(file) {
   if (!file.size) return 'This file is empty.';
   if (/\.(png|jpe?g|webp)$/i.test(file.name) && file.size > MAX_IMAGE_ATTACHMENT_SIZE)
     return 'This image exceeds the 10 MB upload limit.';
-  if (file.size > MAX_ATTACHMENT_SIZE) return 'This file exceeds the 25 MB upload limit.';
+  if (file.size > MAX_ATTACHMENT_SIZE) return 'This file exceeds the 100 MB upload limit.';
   return null;
 }
 export function shouldLoadChatTools(task, attachments, continuation, classify) {

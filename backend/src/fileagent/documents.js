@@ -2,9 +2,10 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { zip } from './writers.js';
+import { electronHtmlToPdf } from './electronPdf.js';
 
 /**
  * Word (.docx) and PDF generation from a small block model:
@@ -273,19 +274,64 @@ tbody tr:nth-child(even) td { background: #f6f8fa; }
 }
 
 // ---------- PDF via Edge/Chrome headless ----------
+let registryBrowsers;
+/** Edge/Chrome registered under Windows "App Paths" (finds installs on any drive). */
+function registryBrowserPaths() {
+  if (registryBrowsers !== undefined) return registryBrowsers;
+  registryBrowsers = [];
+  if (process.platform !== 'win32') return registryBrowsers;
+  for (const exe of ['msedge.exe', 'chrome.exe', 'brave.exe']) {
+    for (const hive of ['HKLM', 'HKCU']) {
+      try {
+        const out = execFileSync(
+          'reg',
+          ['query', `${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`, '/ve'],
+          { encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] },
+        );
+        const m = out.match(/REG_(?:EXPAND_)?SZ\s+(.+\.exe)/i);
+        if (m) registryBrowsers.push(m[1].trim().replace(/^"|"$/g, ''));
+      } catch {
+        /* not registered */
+      }
+    }
+  }
+  return registryBrowsers;
+}
+
 export function findBrowser(env = process.env, exists = fsSync.existsSync) {
   if (env.CHANAKYA_PDF_BROWSER && exists(env.CHANAKYA_PDF_BROWSER)) return env.CHANAKYA_PDF_BROWSER;
-  const roots = [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean);
-  const candidates = roots.flatMap((r) => [
+  const roots = [
+    env['ProgramFiles(x86)'],
+    env.ProgramFiles,
+    env.ProgramW6432,
+    env.LOCALAPPDATA,
+    ...(process.platform === 'win32' ? ['C:\\Program Files (x86)', 'C:\\Program Files'] : []),
+  ].filter(Boolean);
+  const candidates = [...new Set(roots)].flatMap((r) => [
     path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
     path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(r, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
   ]);
   if (process.platform !== 'win32')
     candidates.push('/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge');
-  return candidates.find((c) => exists(c)) || null;
+  const found = candidates.find((c) => exists(c));
+  if (found) return found;
+  if (env !== process.env) return null; // tests pass their own env
+  return registryBrowserPaths().find((c) => exists(c)) || null;
 }
 
-export async function htmlToPdf(htmlText, { browser = findBrowser(), timeoutMs = 90_000, spawnImpl = spawn } = {}) {
+/**
+ * HTML → PDF. Tries Edge/Chrome first, then the app's own built-in Chromium
+ * (Electron), so a PDF can be made even when no browser is installed.
+ * Returns null only when every engine failed.
+ */
+export async function htmlToPdf(htmlText, { electron = true, ...options } = {}) {
+  const viaBrowser = await browserHtmlToPdf(htmlText, options).catch(() => null);
+  if (viaBrowser || !electron) return viaBrowser;
+  return electronHtmlToPdf(htmlText, { timeoutMs: options.timeoutMs }).catch(() => null);
+}
+
+async function browserHtmlToPdf(htmlText, { browser = findBrowser(), timeoutMs = 90_000, spawnImpl = spawn } = {}) {
   if (!browser) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-pdf-'));
   const input = path.join(dir, 'report.html');

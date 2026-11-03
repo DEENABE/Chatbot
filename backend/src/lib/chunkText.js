@@ -4,7 +4,22 @@
 // malicious/pathological upload becomes unbounded, serialized Ollama load.
 // ~1.8M characters of extractable text at the default chunk size — far
 // beyond any legitimate single document this app expects to index.
-export const MAX_CHUNKS = 2000;
+const envInt = (name, fallback) => {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+};
+// Hard safety stop (raise with CHANAKYA_MAX_CHUNKS). Big spreadsheets no longer
+// fail below this: everything is stored for keyword/exact-row search and only
+// MAX_EMBED_CHUNKS (evenly spread) go to the embedding model.
+export const MAX_CHUNKS = envInt('CHANAKYA_MAX_CHUNKS', 100_000);
+export const MAX_EMBED_CHUNKS = envInt('CHANAKYA_MAX_EMBED_CHUNKS', 6_000);
+
+/** Evenly spread subset of chunk positions, always keeping first and last. */
+export function pickEmbedIndexes(count, max = MAX_EMBED_CHUNKS) {
+  if (count <= max) return Array.from({ length: count }, (_, i) => i);
+  const step = (count - 1) / (max - 1);
+  return [...new Set(Array.from({ length: max }, (_, i) => Math.round(i * step)))];
+}
 
 export function chunkText(text, { size = 900, overlap = 140 } = {}) {
   if (

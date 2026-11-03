@@ -8,11 +8,11 @@ import { DocIntelError } from './errors.js';
  */
 
 export const LIMITS = Object.freeze({
-  maxFileBytes: Number(process.env.DOCINTEL_MAX_FILE_MB || 25) * 1024 * 1024,
-  maxExpandedBytes: 150 * 1024 * 1024, // decompressed size of an Office (ZIP) container
+  maxFileBytes: Number(process.env.DOCINTEL_MAX_FILE_MB || 100) * 1024 * 1024,
+  maxExpandedBytes: Number(process.env.DOCINTEL_MAX_EXPANDED_MB || 800) * 1024 * 1024, // decompressed size of an Office (ZIP) container
   maxArchiveEntries: 10_000,
   maxCompressionRatio: 200, // a single entry expanding more than this is treated as a zip bomb
-  maxRows: 200_000,
+  maxRows: Number(process.env.DOCINTEL_MAX_ROWS || 1_000_000),
   maxColumns: 500,
   maxPdfPages: 2_000,
   parseTimeoutMs: 120_000,

@@ -45,7 +45,7 @@ async function db(userId) {
   return database;
 }
 
-export async function indexChunks({ documentId, filename, chunks }, userId, { signal } = {}) {
+export async function indexChunks({ documentId, filename, chunks, indexes }, userId, { signal } = {}) {
   if (!chunks.length) return 0;
   if (!isValidUuid(documentId) || !isValidUuid(userId))
     throw new Error('Invalid document indexing identity.');
@@ -65,7 +65,7 @@ export async function indexChunks({ documentId, filename, chunks }, userId, { si
     id: randomUUID(),
     documentId,
     filename,
-    chunkIndex: index,
+    chunkIndex: indexes?.[index] ?? index,
     text,
     vector: vectors[index],
   }));

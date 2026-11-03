@@ -4,6 +4,7 @@ import { toCsv } from '../fileagent/writers.js';
 import { DocIntelError } from './errors.js';
 import { display, exactSum, toNumber } from './values.js';
 import { sofficeConvert, findSoffice } from './libreoffice.js';
+import { electronHtmlToPdf, findElectronPrinter } from '../fileagent/electronPdf.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -207,19 +208,35 @@ export function blocksToText({ title, blocks }, { markdown = false } = {}) {
 // ------------------------------------------------------------------ PDF
 
 /**
- * HTML → PDF with the local Edge/Chrome engine (correct Tamil shaping), else
- * LibreOffice. Throws CONVERTER_MISSING when neither is installed — the
- * caller decides whether to offer HTML instead; nothing is renamed to .pdf.
+ * HTML → PDF. Order: Edge/Chrome → the app's built-in Chromium (Electron, always
+ * present in the desktop app) → LibreOffice. All keep Tamil shaping except
+ * LibreOffice's occasional font fallback. Throws CONVERTER_MISSING only when
+ * every engine is unavailable or failed — nothing is ever renamed to .pdf.
  */
 export async function htmlToPdfLocal(
   html,
-  { signal, browser = findBrowser(), soffice = findSoffice(), pdfFromHtml = browserHtmlToPdf } = {},
+  {
+    signal,
+    browser = findBrowser(),
+    soffice = findSoffice(),
+    electron = findElectronPrinter(),
+    pdfFromHtml = browserHtmlToPdf,
+    electronPdf = electronHtmlToPdf,
+  } = {},
 ) {
+  const tried = [];
   if (browser) {
-    const pdf = await pdfFromHtml(html, { browser });
+    tried.push('Edge/Chrome');
+    const pdf = await pdfFromHtml(html, { browser, electron: false }).catch(() => null);
     if (pdf) return { buffer: pdf, engine: 'browser' };
   }
+  if (electron) {
+    tried.push('built-in engine');
+    const pdf = await electronPdf(html, { printer: electron, signal }).catch(() => null);
+    if (pdf) return { buffer: pdf, engine: 'electron' };
+  }
   if (soffice) {
+    tried.push('LibreOffice');
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-html-'));
     try {
       const file = path.join(dir, 'doc.html');
@@ -228,13 +245,17 @@ export async function htmlToPdfLocal(
         buffer: await sofficeConvert(file, '.html', 'pdf', { soffice, signal }),
         engine: 'libreoffice',
       };
+    } catch (error) {
+      if (!tried.length || tried.length === 1) throw error;
     } finally {
       fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   }
   throw new DocIntelError(
     'CONVERTER_MISSING',
-    'Creating a PDF needs Microsoft Edge, Google Chrome or LibreOffice on this PC. None was found.',
+    tried.length
+      ? `The PDF could not be created (tried: ${tried.join(', ')}). Ask for Word (.docx) or HTML instead, or restart the app and try again.`
+      : 'Creating a PDF needs Microsoft Edge, Google Chrome or LibreOffice on this PC. None was found.',
     { status: 503 },
   );
 }

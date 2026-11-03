@@ -91,6 +91,12 @@ Desktop.ini
 
 # ─── Local tooling ──────────────────────────────────────────────
 .claude/
+/.venv/
+/.phoenix/
+/.codegraph/
+/.agents/
+/.vscode/
+/scripts/
 
 # ─── Misc scratch ───────────────────────────────────────────────
 test.json
