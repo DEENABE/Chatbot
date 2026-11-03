@@ -184,6 +184,15 @@ export const auth = {
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
   updateProfile: (profileData) => api.patch('/auth/profile', profileData),
+  avatar: () => api.get('/auth/avatar', { responseType: 'blob' }),
+  uploadAvatar: (file) => {
+    const formData = new FormData();
+    formData.append('avatar', file, file.name || 'avatar');
+    return api.put('/auth/avatar', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  removeAvatar: () => api.delete('/auth/avatar'),
   changePassword: (currentPassword, newPassword) =>
     api.post('/auth/change-password', { currentPassword, newPassword }),
   deleteAccount: (password) => api.delete('/auth/account', { data: { password } }),
@@ -225,10 +234,15 @@ export const documents = {
 // File agent: generated files (PDF, Word, Excel, CSV…) and folder organize plans.
 export const fileAgent = {
   download: (id) =>
-    api.get(`/file-agent/outputs/${encodeURIComponent(id)}`, { responseType: 'blob', timeout: 300000 }),
+    api.get(`/file-agent/outputs/${encodeURIComponent(id)}`, {
+      responseType: 'blob',
+      timeout: 300000,
+    }),
   plan: (id) => api.get(`/file-agent/plans/${encodeURIComponent(id)}`),
-  apply: (id) => api.post(`/file-agent/plans/${encodeURIComponent(id)}/apply`, {}, { timeout: 300000 }),
-  undo: (id) => api.post(`/file-agent/plans/${encodeURIComponent(id)}/undo`, {}, { timeout: 300000 }),
+  apply: (id) =>
+    api.post(`/file-agent/plans/${encodeURIComponent(id)}/apply`, {}, { timeout: 300000 }),
+  undo: (id) =>
+    api.post(`/file-agent/plans/${encodeURIComponent(id)}/undo`, {}, { timeout: 300000 }),
 };
 
 export const docintel = {
@@ -304,6 +318,8 @@ export const coding = {
 // Models API
 export const models = {
   get: () => api.get('/models'),
+  settings: () => api.get('/models/settings'),
+  saveSettings: (preferences) => api.put('/models/settings', preferences),
   loaded: () => api.get('/models/loaded'),
   unload: () => api.post('/models/unload'),
 };

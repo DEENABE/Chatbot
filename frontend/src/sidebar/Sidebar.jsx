@@ -24,6 +24,7 @@ import {
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
 import * as apiService from '../services/api.js';
+import UserAvatar from '../components/UserAvatar.jsx';
 import { formatBytes } from '../utils/attachments.js';
 import { presets } from '../animations/presets.js';
 
@@ -495,12 +496,7 @@ export default function Sidebar() {
             onClick={() => openSettings('profile')}
             className={`flex w-full items-center rounded-xl border border-white/[0.04] bg-[#121214]/40 py-2 text-left transition-colors hover:bg-white/[0.04] ${open ? 'gap-2.5 px-2.5' : 'justify-center'}`}
           >
-            <span
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold text-black"
-              style={{ background: accent }}
-            >
-              {displayName.charAt(0).toUpperCase()}
-            </span>
+            <UserAvatar className="h-7 w-7 rounded-lg text-xs" />
             {open && (
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-semibold text-stone-200">

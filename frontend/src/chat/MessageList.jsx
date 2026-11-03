@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bot,
+  Check,
   Copy,
   Volume2,
   ThumbsUp,
@@ -14,6 +15,8 @@ import { hasMarkdownTable } from './markdownTables.js';
 import { useAppStore } from '../stores/useAppStore.js';
 import { presets } from '../animations/presets.js';
 import { parseMetadata, formatBytes, toolStatus } from '../utils/attachments.js';
+import { copyText, markdownToPlainText } from '../utils/clipboard.js';
+import UserAvatar from '../components/UserAvatar.jsx';
 
 export default function MessageList() {
   const messages = useAppStore((state) => state.activeMessages);
@@ -83,8 +86,15 @@ export default function MessageList() {
     window.speechSynthesis.speak(utterance);
   };
 
-  const handleCopy = (text) => {
-    navigator.clipboard.writeText(text);
+  // Which message was just copied ('<id>' or '<id>:failed'), for a brief confirmation.
+  const [copied, setCopied] = useState(null);
+  const copiedTimer = useRef(null);
+  useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  const handleCopy = async (message) => {
+    const ok = await copyText(markdownToPlainText(message.content));
+    clearTimeout(copiedTimer.current);
+    setCopied(ok ? message.id : `${message.id}:failed`);
+    copiedTimer.current = setTimeout(() => setCopied(null), 1600);
   };
 
   const accent = settings.accentColor || '#3b82f6';
@@ -216,13 +226,20 @@ export default function MessageList() {
 
                       {/* Action buttons */}
                       {message.content && (!isGenerating || !isLast) && (
-                        <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity mt-2">
+                        <div
+                          className={`flex items-center gap-1.5 group-hover:opacity-100 transition-opacity mt-2 ${copied?.startsWith(message.id) ? 'opacity-100' : 'opacity-0'}`}
+                        >
                           <button
-                            onClick={() => handleCopy(message.content)}
+                            onClick={() => handleCopy(message)}
                             className="rounded-lg p-1 text-stone-500 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
                             title="Copy text"
+                            aria-label={copied === message.id ? 'Copied' : 'Copy text'}
                           >
-                            <Copy size={12} />
+                            {copied === message.id ? (
+                              <Check size={12} className="text-emerald-400" />
+                            ) : (
+                              <Copy size={12} />
+                            )}
                           </button>
                           <button
                             onClick={() => handleSpeak(message.content)}
@@ -231,6 +248,14 @@ export default function MessageList() {
                           >
                             <Volume2 size={12} />
                           </button>
+                          {copied?.startsWith(message.id) && (
+                            <span
+                              role="status"
+                              className={`text-[10px] ${copied === message.id ? 'text-emerald-400' : 'text-red-300'}`}
+                            >
+                              {copied === message.id ? 'Copied' : 'Copy failed'}
+                            </span>
+                          )}
                         </div>
                       )}
 
@@ -294,6 +319,11 @@ export default function MessageList() {
                     </div>
                   )}
                 </div>
+
+                {/* User Avatar */}
+                {message.role === 'user' && (
+                  <UserAvatar className="mt-1 h-7 w-7 rounded-lg text-xs" />
+                )}
               </motion.div>
             );
           })}

@@ -100,7 +100,16 @@ function toMono(audioBuffer) {
  */
 export async function blobToPcm16k(blob) {
   const arrayBuffer = await blob.arrayBuffer();
-  const context = new (window.AudioContext || window.webkitAudioContext)();
+  // decodeAudioData resamples to the context's rate with a proper anti-aliasing
+  // filter. Decoding at the device rate (48 kHz) and then dropping to 16 kHz by
+  // plain interpolation folded hiss into the speech band and hurt recognition.
+  const Context = window.AudioContext || window.webkitAudioContext;
+  let context;
+  try {
+    context = new Context({ sampleRate: TARGET_RATE });
+  } catch {
+    context = new Context();
+  }
   try {
     const audioBuffer = await context.decodeAudioData(arrayBuffer);
     return resampleTo16k(toMono(audioBuffer), audioBuffer.sampleRate);

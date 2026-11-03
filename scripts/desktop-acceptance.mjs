@@ -253,12 +253,16 @@ try {
     (await api('/auth/me')).user.displayName === 'QA Updated',
   );
   await page.getByRole('tab', { name: 'models', exact: true }).click();
-  await page.getByText('General and documents', { exact: true }).waitFor();
+  await page.getByText('Windows Agent', { exact: true }).waitFor();
   check(
-    'Two capability-filtered model selectors visible',
-    (await page.locator('form select').count()) >= 3,
+    'Windows Agent model and keep-alive selectors visible',
+    (await page.locator('form select').count()) >= 2,
   );
   await page.getByRole('button', { name: 'Close settings', exact: true }).click();
+  check(
+    'Chat model picker sits next to the message box',
+    (await page.getByRole('button', { name: /^Model: / }).count()) === 1,
+  );
   await page.locator('input[type="file"]').first().setInputFiles(filePath);
   await page.getByRole('button', { name: 'Remove cobalt-brief.txt', exact: true }).waitFor();
   await waitUntil(async () => (await page.locator('body').innerText()).includes('Ready'), 60000);

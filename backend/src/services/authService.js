@@ -5,6 +5,7 @@ import path from 'node:path';
 import { db } from './db.js';
 import { revokeAllSessionsForUser, hashToken } from './sessionService.js';
 import { config } from '../config.js';
+import { avatarStamp } from './avatarService.js';
 
 // Marks every deliberate failure this module throws (bad password, unknown
 // user, duplicate username) as safe to show to the client verbatim — the
@@ -150,6 +151,7 @@ export async function loginUser(username, password) {
     role: user.role,
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
+    avatarUpdatedAt: avatarStamp(user.id),
   };
 }
 
@@ -165,6 +167,7 @@ export async function getUserById(userId) {
     role: user.role,
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
+    avatarUpdatedAt: avatarStamp(user.id),
   };
 }
 

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { presets } from '../animations/presets.js';
+import UserAvatar from '../components/UserAvatar.jsx';
 
 export default function ProfileDetails({ onClose }) {
   const user = useAppStore((state) => state.user);
@@ -126,15 +127,10 @@ export default function ProfileDetails({ onClose }) {
         {/* User Card */}
         <div className="px-5 py-4">
           <div className="flex items-center gap-3 mb-4">
-            <div
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-base font-extrabold text-black shadow-lg"
-              style={{
-                background: accent,
-                boxShadow: `0 4px 14px ${accent}40`,
-              }}
-            >
-              {(user?.displayName || user?.username || 'A').charAt(0).toUpperCase()}
-            </div>
+            <UserAvatar
+              className="h-11 w-11 rounded-full text-base font-extrabold shadow-lg"
+              style={{ boxShadow: `0 4px 14px ${accent}40` }}
+            />
             <div className="min-w-0 flex-1">
               <h4 className="text-sm font-bold text-white truncate leading-tight">
                 {user?.displayName || user?.username}

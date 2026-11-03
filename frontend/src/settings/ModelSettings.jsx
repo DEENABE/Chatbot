@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
 import OfflineInstallerControls from './OfflineInstallerControls.jsx';
+import { useAppStore } from '../stores/useAppStore.js';
 
 export default function ModelSettings() {
   const [models, setModels] = useState([]),
@@ -35,8 +36,18 @@ export default function ModelSettings() {
     setSaving(true);
     setStatus('');
     try {
-      const { data } = await api.put('/models/settings', preferences);
+      // The chat model, effort and context belong to the composer's picker; keep its latest values.
+      const live = useAppStore.getState().modelPreferences;
+      const { data } = await api.put('/models/settings', {
+        ...preferences,
+        ...(live && {
+          generalModel: live.generalModel,
+          thinking: live.thinking,
+          contextWindow: live.contextWindow,
+        }),
+      });
       setPreferences(data.preferences);
+      useAppStore.setState({ modelPreferences: data.preferences });
       setStatus('Model settings saved.');
     } catch (error) {
       setStatus(error.response?.data?.error || 'Could not save model settings.');
@@ -47,8 +58,8 @@ export default function ModelSettings() {
   return (
     <form onSubmit={save} className="space-y-4 text-sm">
       <p className="text-stone-400">
-        Choose installed local models for conversation and document answers, and for approved
-        Windows tasks.
+        The chat model, effort and context limit are chosen next to the message box. These settings
+        cover approved Windows tasks and how long a model stays loaded.
       </p>
       {hardware && (
         <div className="rounded-lg border border-white/10 bg-stone-900 p-3 space-y-1" role="status">
@@ -81,10 +92,7 @@ export default function ModelSettings() {
       )}
       {preferences && (
         <>
-          {[
-            ['generalModel', 'General and documents', 'completion'],
-            ['windowsModel', 'Windows Agent', 'tools'],
-          ].map(([key, label, capability]) => (
+          {[['windowsModel', 'Windows Agent', 'tools']].map(([key, label, capability]) => (
             <label key={key} className="block space-y-1">
               <span>{label}</span>
               <select
@@ -129,26 +137,6 @@ export default function ModelSettings() {
                 </option>
               ))}
             </select>
-          </label>
-          <label className="block space-y-1">
-            <span>Maximum context tokens</span>
-            <input
-              className="w-full rounded-lg bg-stone-900 border border-white/10 p-2"
-              type="number"
-              min="2048"
-              max="32768"
-              step="1024"
-              value={preferences.contextWindow}
-              onChange={(event) => update('contextWindow', Number(event.target.value))}
-            />
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={preferences.thinking !== false}
-              onChange={(event) => update('thinking', event.target.checked)}
-            />
-            <span>Allow reasoning on models that support thinking (may take longer)</span>
           </label>
           <p className="text-xs text-stone-500">
             General answers cannot run computer tools. Windows actions still require permission.

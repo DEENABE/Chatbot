@@ -20,6 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { transcribe, warmUpTranscriber } from '../services/transcriber.js';
+import { useAppStore } from '../stores/useAppStore.js';
 
 export const ACCESS_MODES = [
   {
@@ -92,7 +93,8 @@ function useDictation(onText) {
   const start = async () => {
     setError('');
     try {
-      warmUpTranscriber();
+      const language = useAppStore.getState().settings.voiceLanguage || 'en';
+      warmUpTranscriber(language);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
       chunks.current = [];
@@ -102,7 +104,7 @@ function useDictation(onText) {
         setState('transcribing');
         try {
           const blob = new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' });
-          const { text } = await transcribe(blob);
+          const { text } = await transcribe(blob, { language });
           if (text) onText(text);
           else setError('Did not catch that. Try again a little closer to the mic.');
         } catch (failure) {
@@ -301,7 +303,11 @@ export default function CodingComposer({
         {attachments.length > 0 && (
           <div className="cc-attachments">
             {attachments.map((file) => (
-              <span key={file.name} className="cc-chip-file" title={`${file.name} · ${file.size} chars`}>
+              <span
+                key={file.name}
+                className="cc-chip-file"
+                title={`${file.name} · ${file.size} chars`}
+              >
                 <FileText size={12} />
                 <span>{file.name}</span>
                 <button
@@ -631,7 +637,9 @@ export default function CodingComposer({
                       </button>
                     ))}
                   </div>
-                  <p className="cc-empty">Bigger remembers more, but is slower and uses more memory.</p>
+                  <p className="cc-empty">
+                    Bigger remembers more, but is slower and uses more memory.
+                  </p>
                 </>
               )}
               <button

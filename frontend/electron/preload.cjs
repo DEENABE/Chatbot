@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('wakeword-detected', subscription);
     return () => ipcRenderer.removeListener('wakeword-detected', subscription);
   },
+  copyText: (text) => ipcRenderer.invoke('clipboard:write-text', text),
   onClipboardChanged: (callback) => {
     const subscription = (_event, text) => callback(text);
     ipcRenderer.on('clipboard-changed', subscription);

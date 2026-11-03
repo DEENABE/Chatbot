@@ -18,6 +18,7 @@ import {
 import { useAppStore } from '../stores/useAppStore.js';
 import * as apiService from '../services/api.js';
 import VoiceRecorder from '../voice/VoiceRecorder.jsx';
+import ModelPicker from './ModelPicker.jsx';
 import ScreenRecorder from '../screen/ScreenRecorder.jsx';
 import { presets } from '../animations/presets.js';
 import { ATTACHMENT_ACCEPT, formatBytes } from '../utils/attachments.js';
@@ -602,20 +603,24 @@ export default function InputArea() {
               )}
             </div>
 
-            {/* Send Message Button */}
-            <button
-              onClick={handleSend}
-              aria-label={showStop ? 'Stop generation' : 'Send message'}
-              disabled={!showStop && (hasFailedUpload || sendQueued || !hasNewInput)}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-black hover:scale-105 active:scale-95 transition-all disabled:opacity-30 disabled:hover:scale-100 disabled:cursor-not-allowed cursor-pointer"
-              style={{ background: accent }}
-            >
-              {showStop ? (
-                <Square size={11} fill="currentColor" />
-              ) : (
-                <ArrowUp size={15} strokeWidth={2.5} />
-              )}
-            </button>
+            <div className="flex min-w-0 shrink items-center gap-1">
+              <ModelPicker />
+
+              {/* Send Message Button */}
+              <button
+                onClick={handleSend}
+                aria-label={showStop ? 'Stop generation' : 'Send message'}
+                disabled={!showStop && (hasFailedUpload || sendQueued || !hasNewInput)}
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-black hover:scale-105 active:scale-95 transition-all disabled:opacity-30 disabled:hover:scale-100 disabled:cursor-not-allowed cursor-pointer"
+                style={{ background: accent }}
+              >
+                {showStop ? (
+                  <Square size={11} fill="currentColor" />
+                ) : (
+                  <ArrowUp size={15} strokeWidth={2.5} />
+                )}
+              </button>
+            </div>
           </div>
         </div>
 

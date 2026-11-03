@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron';
 
 import * as NotificationManager from '../managers/NotificationManager.js';
+import * as ClipboardManager from '../managers/ClipboardManager.js';
 import * as FileService from '../services/FileService.js';
 import * as WindowManager from '../managers/WindowManager.js';
 import * as TextToSpeech from '../services/TextToSpeech.js';
@@ -16,6 +17,17 @@ export function registerSystemIPCHandlers() {
     const { title = '', body = '' } = payload;
 
     return NotificationManager.showNotification(title, body);
+  });
+
+  /**
+   * Copy text to the system clipboard. The renderer's navigator.clipboard is
+   * refused by the session permission handler (only the microphone is granted).
+   */
+  ipcMain.handle('clipboard:write-text', (event, text) => {
+    if (!isTrustedSender(event)) return false;
+    if (typeof text !== 'string' || !text || text.length > 1_000_000) return false;
+    ClipboardManager.writeOwnText(text);
+    return true;
   });
 
   /**

@@ -114,7 +114,9 @@ export const useAppStore = create((set, get) => ({
       pendingAppChoices: [],
       pendingSoftwareChoices: [],
       activeWorkspaceId: null,
+      modelPreferences: null,
     });
+    get().loadAvatar();
   },
 
   clearChat: () => {
@@ -754,6 +756,46 @@ export const useAppStore = create((set, get) => ({
     }
   },
 
+  // Profile picture as an object URL, loaded for the user's current avatarUpdatedAt.
+  avatar: { stamp: null, url: null },
+  loadAvatar: async () => {
+    const stamp = get().user?.avatarUpdatedAt ?? null;
+    const current = get().avatar;
+    if (current.stamp === stamp && (current.url || !stamp)) return;
+    if (!stamp) {
+      if (current.url) URL.revokeObjectURL(current.url);
+      set({ avatar: { stamp: null, url: null } });
+      return;
+    }
+    // Every avatar on screen asks at once; one request serves them all.
+    if (get().avatarLoading === stamp) return;
+    set({ avatarLoading: stamp });
+    try {
+      const response = await apiService.auth.avatar();
+      // The user may have changed the picture (or logged out) while this loaded.
+      if ((get().user?.avatarUpdatedAt ?? null) !== stamp) return;
+      if (get().avatar.url) URL.revokeObjectURL(get().avatar.url);
+      set({ avatar: { stamp, url: URL.createObjectURL(response.data) } });
+    } catch {
+      set({ avatar: { stamp, url: null } });
+    } finally {
+      if (get().avatarLoading === stamp) set({ avatarLoading: null });
+    }
+  },
+  avatarLoading: null,
+  uploadAvatar: async (file) => {
+    const response = await apiService.auth.uploadAvatar(file);
+    set((state) => ({
+      user: state.user && { ...state.user, avatarUpdatedAt: response.data.avatarUpdatedAt },
+    }));
+    await get().loadAvatar();
+  },
+  removeAvatar: async () => {
+    await apiService.auth.removeAvatar();
+    set((state) => ({ user: state.user && { ...state.user, avatarUpdatedAt: null } }));
+    await get().loadAvatar();
+  },
+
   // Runs once on app mount (see App.jsx). There's no cached profile to trust
   // optimistically anymore — the token lives in the Electron main process,
   // not localStorage, so this always starts from "is there a token at all?"
@@ -905,9 +947,14 @@ export const useAppStore = create((set, get) => ({
 
       const currentChoice = models.find((m) => m.id === get().selectedModelId);
       if ((!currentChoice || !currentChoice.installed) && models.length > 0) {
-        const firstInstalled = models.find((m) => m.installed);
-        if (firstInstalled) {
-          get().selectModel(firstInstalled.id);
+        // qwen3.5 is the default when it is installed; otherwise the first installed model.
+        const installed = models.filter((m) => m.installed);
+        const preferred =
+          installed.find((m) => /^qwen3\.5(?::|$)/i.test(m.id)) ||
+          installed.find((m) => /^qwen/i.test(m.id)) ||
+          installed[0];
+        if (preferred) {
+          get().selectModel(preferred.id);
         }
       }
     } catch (err) {
@@ -918,6 +965,36 @@ export const useAppStore = create((set, get) => ({
   selectModel: (modelId) => {
     localStorage.setItem('chanakya-model', modelId);
     set({ selectedModelId: modelId });
+  },
+  // The signed-in user's saved routing preferences (backend modelRouter): the chat model,
+  // reasoning on/off and the context limit. The composer's model picker edits these.
+  modelPreferences: null,
+  fetchModelPreferences: async () => {
+    const { data } = await apiService.models.settings();
+    set({ modelPreferences: data.preferences });
+    if (data.preferences?.generalModel) get().selectModel(data.preferences.generalModel);
+    return data.preferences;
+  },
+  saveModelPreferences: async (patch) => {
+    const previous = get().modelPreferences || (await get().fetchModelPreferences());
+    // agentModels is left out so the server keeps the stored per-agent choices.
+    const next = { ...previous, ...patch };
+    delete next.agentModels;
+    // A saved model that has since been removed would fail validation; fall back to automatic.
+    const installedIds = get().models.map((m) => m.id);
+    for (const key of ['generalModel', 'windowsModel'])
+      if (next[key] && installedIds.length && !installedIds.includes(next[key])) next[key] = '';
+    set({ modelPreferences: { ...previous, ...patch } });
+    if (patch.generalModel) get().selectModel(patch.generalModel);
+    try {
+      const { data } = await apiService.models.saveSettings(next);
+      set({ modelPreferences: data.preferences });
+      return data.preferences;
+    } catch (err) {
+      set({ modelPreferences: previous });
+      if (previous.generalModel) get().selectModel(previous.generalModel);
+      throw err;
+    }
   },
 
   // Free the local model from memory when the assistant is idle (saves RAM/VRAM).
@@ -1978,6 +2055,8 @@ export const useAppStore = create((set, get) => ({
     // point. Repetition is held back by a 90s cooldown rather than by silence,
     // and it can be turned off in Settings.
     voiceGreeting: localStorage.getItem('chanakya-voicegreeting') !== 'false',
+    // Spoken language for voice input (a VOICE_LANGUAGES key in services/transcriber.js).
+    voiceLanguage: localStorage.getItem('chanakya-voicelanguage') || 'en',
   },
   updateSetting: (key, value) => {
     const storageKey =
