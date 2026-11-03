@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import {
   registerUser,
   loginUser,
@@ -21,8 +22,22 @@ import {
 } from '../middleware/rateLimiter.js';
 import { requireAuth } from '../middleware/auth.js';
 import { optionalString } from '../lib/validate.js';
+import {
+  AVATAR_MAX_BYTES,
+  AVATAR_TYPES,
+  deleteAvatar,
+  getAvatar,
+  saveAvatar,
+} from '../services/avatarService.js';
 
 export const authRouter = Router();
+
+// Memory storage: the picture goes straight into SQLite and is never written to disk as a file.
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: AVATAR_MAX_BYTES, files: 1, fields: 0 },
+  fileFilter: (_request, file, done) => done(null, AVATAR_TYPES.includes(file.mimetype)),
+});
 
 // Upper bounds only (Step 2: oversized strings) — presence/format/min-length
 // stays owned entirely by authService, which already tests it thoroughly.
@@ -118,6 +133,32 @@ authRouter.get('/me', requireAuth, async (request, response, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+// Profile picture: PNG/JPEG/WebP up to 2 MB, checked by its file signature.
+authRouter.get('/avatar', requireAuth, (request, response) => {
+  const avatar = getAvatar(request.userId);
+  if (!avatar) return response.status(404).json({ error: 'No profile picture.' });
+  response.setHeader('Content-Type', avatar.mimeType);
+  response.setHeader('Cache-Control', 'private, no-cache');
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.send(avatar.bytes);
+});
+
+authRouter.put('/avatar', requireAuth, avatarUpload.single('avatar'), (request, response, next) => {
+  try {
+    if (!request.file)
+      return response.status(400).json({ error: 'Choose a PNG, JPEG or WebP image.' });
+    const { updatedAt } = saveAvatar(request.userId, request.file.buffer, request.file.mimetype);
+    response.json({ avatarUpdatedAt: updatedAt });
+  } catch (error) {
+    next(error);
+  }
+});
+
+authRouter.delete('/avatar', requireAuth, (request, response) => {
+  deleteAvatar(request.userId);
+  response.json({ avatarUpdatedAt: null });
 });
 
 // Change password (authenticated — requires current password). Changing it

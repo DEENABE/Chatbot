@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { percentValue, executionModeLabel } from '../utils/metricsDisplay.js';
 import { ChevronDown, Circle, BarChart2 } from 'lucide-react';
 import WindowControls from './WindowControls.jsx';
+import UserAvatar from './UserAvatar.jsx';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
 import { presets } from '../animations/presets.js';
@@ -9,6 +10,8 @@ import { presets } from '../animations/presets.js';
 export default function Topbar({ section = 'Chat' }) {
   const tab = useNavStore((state) => state.tab);
   const setTab = useNavStore((state) => state.setTab);
+  const openSettings = useNavStore((state) => state.openSettings);
+  const user = useAppStore((state) => state.user);
   const models = useAppStore((state) => state.models);
   const selectedModelId = useAppStore((state) => state.selectedModelId);
   const selectModel = useAppStore((state) => state.selectModel);
@@ -195,7 +198,7 @@ export default function Topbar({ section = 'Chat' }) {
 
         <span
           className="hidden min-w-0 truncate text-[10px] text-stone-500 lg:inline"
-          title="Model routes are selected in Settings"
+          title="Choose the chat model next to the message box"
         >
           Automatic model routing
         </span>
@@ -212,6 +215,18 @@ export default function Topbar({ section = 'Chat' }) {
             }
           />
         </div>
+
+        {user && (
+          <button
+            type="button"
+            onClick={() => openSettings('profile')}
+            title="Profile"
+            aria-label="Open profile"
+            className="hidden shrink-0 rounded-full transition-opacity hover:opacity-80 min-[420px]:block cursor-pointer"
+          >
+            <UserAvatar className="h-6 w-6 rounded-full text-[10px]" />
+          </button>
+        )}
 
         <hr className="mx-1 hidden h-4 border-l border-white/5 sm:block" />
 

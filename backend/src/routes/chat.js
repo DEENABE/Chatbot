@@ -22,7 +22,7 @@ import { db } from '../services/db.js';
 import { isValidUuid } from '../lib/validateUuid.js';
 import { requireAuth } from '../middleware/auth.js';
 import { memoryManager } from '../memory/runtime.js';
-import { MEMORY_GUIDANCE } from '../memory/MemoryRetriever.js';
+import { MEMORY_GUIDANCE, formatUserProfile } from '../memory/MemoryRetriever.js';
 import {
   computerTask,
   currentToolEvidence,
@@ -882,6 +882,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             requestId: request.id,
             freshEvidence,
           });
+          // What the user said about themselves in any earlier chat (name, role, preferences).
+          const userProfile = formatUserProfile(memoryManager.retriever.profile(userId));
           // docqa: show the matching spreadsheet rows right away (no model needed),
           // then let the model add a short sentence instead of retyping them.
           const lookup = sources.find((item) => item.lookup && item.rowsAnswer);
@@ -897,6 +899,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
               : '') +
             '\n\n' +
             MEMORY_GUIDANCE +
+            (userProfile ? `\n\n${userProfile}` : '') +
             (lookupPrefix
               ? '\n\nThe matching spreadsheet rows are ALREADY shown to the user as a table above your reply. Answer in at most 2 short sentences that directly answer the question (e.g. where, when joined, which company). Do not repeat or re-list the table.'
               : '');

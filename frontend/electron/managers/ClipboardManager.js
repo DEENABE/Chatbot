@@ -1,11 +1,12 @@
 import { clipboard } from 'electron';
 
 let intervalId = null;
+let lastClipboardText = '';
 
 export function startClipboardPolling(sendCallback) {
   if (intervalId) return;
 
-  let lastClipboardText = clipboard.readText();
+  lastClipboardText = clipboard.readText();
 
   intervalId = setInterval(() => {
     try {
@@ -18,6 +19,12 @@ export function startClipboardPolling(sendCallback) {
       // prevent clipboard locks from crashing
     }
   }, 1500);
+}
+
+/** Copy on the app's behalf; the poller does not offer to "explain" text the app copied itself. */
+export function writeOwnText(text) {
+  clipboard.writeText(text);
+  lastClipboardText = text;
 }
 
 export function stopClipboardPolling() {
