@@ -8,7 +8,22 @@ import { ValidationError } from '../lib/validate.js';
 const allowed = new Set(['.pdf', '.docx', '.xlsx', '.csv', '.txt', '.md']);
 // Read by the Document Intelligence parser (src/docintel/parser.js), which validates
 // their signatures itself; .xls/.doc additionally need LibreOffice installed.
-const DOCINTEL_ONLY = new Set(['.xlsm', '.xls', '.tsv', '.json', '.doc']);
+const DOCINTEL_ONLY = new Set([
+  '.xlsm',
+  '.xls',
+  '.tsv',
+  '.json',
+  '.doc',
+  '.pptx',
+  '.log',
+  '.xml',
+  '.html',
+  '.htm',
+  '.yaml',
+  '.yml',
+]);
+// Expanded by services/archiveExtractor.js; each supported member is indexed on its own.
+const ARCHIVES = new Set(['.zip', '.rar']);
 const MIME_TYPES = {
   '.pdf': ['application/pdf'],
   '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
@@ -24,6 +39,19 @@ const MIME_TYPES = {
   '.tsv': ['text/tab-separated-values', 'text/plain'],
   '.json': ['application/json', 'text/json', 'text/plain'],
   '.doc': ['application/msword'],
+  '.pptx': [
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'application/zip',
+    'application/x-zip-compressed',
+  ],
+  '.log': ['text/plain', 'text/x-log'],
+  '.xml': ['application/xml', 'text/xml', 'text/plain'],
+  '.html': ['text/html', 'text/plain'],
+  '.htm': ['text/html', 'text/plain'],
+  '.yaml': ['application/yaml', 'application/x-yaml', 'text/yaml', 'text/x-yaml', 'text/plain'],
+  '.yml': ['application/yaml', 'application/x-yaml', 'text/yaml', 'text/x-yaml', 'text/plain'],
+  '.zip': ['application/zip', 'application/x-zip-compressed', 'multipart/x-zip'],
+  '.rar': ['application/vnd.rar', 'application/x-rar-compressed', 'application/x-rar'],
 };
 
 export function sanitizeDocumentName(filename) {
@@ -76,6 +104,8 @@ export function isSupportedDocument(filename) {
   const extension = path.extname(filename).toLowerCase();
   return allowed.has(extension) || DOCINTEL_ONLY.has(extension);
 }
+
+export const isArchive = (filename) => ARCHIVES.has(path.extname(filename).toLowerCase());
 
 export const isDocIntelOnlyFormat = (filename) =>
   DOCINTEL_ONLY.has(path.extname(filename).toLowerCase());

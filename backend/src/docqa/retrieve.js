@@ -57,6 +57,8 @@ function lastUserMessage(history) {
 function chunkLabel(text, chunkIndex) {
   const page = String(text).match(/^\[Page (\d+)\]/);
   if (page) return `page ${page[1]}`;
+  const slide = String(text).match(/^\[Slide (\d+)\]/);
+  if (slide) return `slide ${slide[1]}`;
   const rows = String(text).match(/\nRow (\d+) \|[\s\S]*\nRow (\d+) \|/);
   if (rows) return `rows ${rows[1]}–${rows[2]}`;
   const row = String(text).match(/\nRow (\d+) \|/);

@@ -46,6 +46,13 @@ export const config = {
   codingModelTimeoutMs: seconds(process.env.CODING_MODEL_TIMEOUT_SECONDS, 600),
   embeddingModel: process.env.EMBEDDING_MODEL || 'nomic-embed-text',
   maxFileSize: Number(process.env.MAX_FILE_SIZE_MB || 25) * 1024 * 1024,
+  // ZIP/RAR uploads: the archive may be larger; every member still obeys maxFileSize.
+  maxArchiveSize: Number(process.env.MAX_ARCHIVE_SIZE_MB || 512) * 1024 * 1024,
+  // Resumable uploads (POST /api/upload/sessions) send files in chunks of this size.
+  uploadChunkSize: Math.max(
+    64 * 1024,
+    Math.floor(Number(process.env.UPLOAD_CHUNK_SIZE_MB || 4) * 1024 * 1024),
+  ),
   ragTopK: Number(process.env.RAG_TOP_K || 5),
   // How long Ollama keeps a model in memory after a request. Shorter = frees
   // RAM/VRAM sooner when idle (at the cost of a reload on the next request).

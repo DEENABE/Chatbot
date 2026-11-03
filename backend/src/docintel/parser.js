@@ -10,6 +10,7 @@ import { DocIntelError } from './errors.js';
 import { LIMITS, validateFile } from './formats.js';
 import { display, isBlank } from './values.js';
 import { sofficeConvert } from './libreoffice.js';
+import { markupToText, parsePptx } from './presentation.js';
 
 /**
  * DocumentParser: one structured model for every supported format.
@@ -815,7 +816,12 @@ export async function parseDocument(filePath, name, options = {}) {
         text: blocksToText(blocks),
       };
     }
-    const text = decodeText(await fs.readFile(filePath), warnings);
+    if (format.presentation) {
+      const { blocks, metadata, text } = await parsePptx(filePath, warnings);
+      return { ...base, blocks, sections: sectionsOf(blocks), tables: [], metadata, text };
+    }
+    let text = decodeText(await fs.readFile(filePath), warnings);
+    if (format.markup) text = markupToText(text, { html: ext !== '.xml' });
     if (format.kind === 'json') {
       const j = parseJsonDocument(text, path.basename(name, ext), warnings);
       return {

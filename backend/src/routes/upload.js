@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import multer from 'multer';
 import { rateLimit } from 'express-rate-limit';
 import fs from 'node:fs/promises';
@@ -11,6 +11,18 @@ import { isValidUuid } from '../lib/validateUuid.js';
 import { executionRequestSignal } from '../orchestrator/requestSignal.js';
 import { indexDocumentFiles } from '../services/documentIngestionService.js';
 import { db } from '../services/db.js';
+import {
+  cancelUploadSession,
+  createUploadSession,
+  getUploadSession,
+  takeCompletedUploads,
+  writeUploadChunk,
+} from '../services/uploadSessions.js';
+import {
+  cancelIngestionJob,
+  enqueueIngestion,
+  getIngestionJob,
+} from '../services/ingestionQueue.js';
 
 const storage = multer.diskStorage({
   destination: config.uploadDir,
@@ -32,6 +44,29 @@ const uploadLimiter = rateLimit({
   handler: (_request, response) =>
     response.status(429).json({ error: 'Too many uploads. Wait a minute and try again.' }),
 });
+// Resumable uploads send many small requests per file; they get their own, larger allowance.
+const chunkLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 3_000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (request) => request.userId,
+  handler: (_request, response) =>
+    response.status(429).json({ error: 'Too many upload requests. Wait a minute and try again.' }),
+});
+
+function assertWorkspaceOwner(workspaceId, userId) {
+  if (!isValidUuid(workspaceId))
+    throw new ValidationError('Select a workspace before importing files.');
+  let ownsWorkspace = false;
+  try {
+    ownsWorkspace = !!db
+      .prepare('SELECT id FROM workspaces WHERE id=? AND userId=?')
+      .get(workspaceId, userId);
+  } catch {}
+  if (!ownsWorkspace) throw new ValidationError('Workspace not found.');
+}
+
 export const uploadRouter = Router();
 uploadRouter.post(
   '/',
@@ -72,17 +107,7 @@ uploadRouter.post(
           files[index].relativePath = parts.join('/');
         });
       }
-      if (purpose === 'workspace') {
-        if (!isValidUuid(workspaceId))
-          throw new ValidationError('Select a workspace before importing files.');
-        let ownsWorkspace = false;
-        try {
-          ownsWorkspace = !!db
-            .prepare('SELECT id FROM workspaces WHERE id=? AND userId=?')
-            .get(workspaceId, request.userId);
-        } catch {}
-        if (!ownsWorkspace) throw new ValidationError('Workspace not found.');
-      }
+      if (purpose === 'workspace') assertWorkspaceOwner(workspaceId, request.userId);
       const result = await indexDocumentFiles(files, request.userId, {
         purpose,
         workspaceId: purpose === 'workspace' ? workspaceId : null,
@@ -95,4 +120,104 @@ uploadRouter.post(
       if (!signal.aborted) next(error);
     }
   },
+);
+
+// ------------------------------------------------------------ resumable uploads
+// The same upload section uses these for large files, folders and archives:
+//   POST   /sessions                 { name, size, relativePath?, fingerprint? } → session (resumes a matching one)
+//   GET    /sessions/:id             → received chunk indexes
+//   PUT    /sessions/:id/chunks/:n   raw bytes (optional X-Chunk-Sha256)
+//   DELETE /sessions/:id
+//   POST   /jobs                     { sessionIds, purpose, workspaceId? } → 202 background indexing job
+//   GET    /jobs/:id                 → progress, then { documents, skipped, warnings }
+//   DELETE /jobs/:id                 → cancel
+const route = (handler) => async (request, response, next) => {
+  try {
+    await handler(request, response);
+  } catch (error) {
+    next(error);
+  }
+};
+
+uploadRouter.post(
+  '/sessions',
+  requireAuth,
+  chunkLimiter,
+  route(async (request, response) => {
+    response.status(201).json(await createUploadSession(request.userId, request.body || {}));
+  }),
+);
+
+uploadRouter.get(
+  '/sessions/:id',
+  requireAuth,
+  chunkLimiter,
+  route(async (request, response) => {
+    response.json(await getUploadSession(request.userId, request.params.id));
+  }),
+);
+
+uploadRouter.put(
+  '/sessions/:id/chunks/:index',
+  requireAuth,
+  chunkLimiter,
+  express.raw({ type: () => true, limit: config.uploadChunkSize + 1024 }),
+  route(async (request, response) => {
+    const bytes = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+    response.json(
+      await writeUploadChunk(request.userId, request.params.id, request.params.index, bytes, {
+        sha256: request.get('x-chunk-sha256'),
+      }),
+    );
+  }),
+);
+
+uploadRouter.delete(
+  '/sessions/:id',
+  requireAuth,
+  chunkLimiter,
+  route(async (request, response) => {
+    await cancelUploadSession(request.userId, request.params.id);
+    response.json({ ok: true });
+  }),
+);
+
+uploadRouter.post(
+  '/jobs',
+  requireAuth,
+  uploadLimiter,
+  route(async (request, response) => {
+    const purpose = request.body?.purpose || 'knowledge';
+    if (!['attachment', 'knowledge', 'workspace'].includes(purpose))
+      throw new ValidationError('Invalid upload purpose.');
+    const workspaceId = purpose === 'workspace' ? request.body?.workspaceId : null;
+    if (purpose === 'workspace') assertWorkspaceOwner(workspaceId, request.userId);
+    const files = await takeCompletedUploads(request.userId, request.body?.sessionIds);
+    response
+      .status(202)
+      .json(await enqueueIngestion(files, request.userId, { purpose, workspaceId }));
+  }),
+);
+
+uploadRouter.get(
+  '/jobs/:id',
+  requireAuth,
+  chunkLimiter,
+  route(async (request, response) => {
+    const job = getIngestionJob(request.userId, request.params.id);
+    if (!job)
+      return response.status(404).json({ error: 'Upload job not found. Upload the files again.' });
+    response.json(job);
+  }),
+);
+
+uploadRouter.delete(
+  '/jobs/:id',
+  requireAuth,
+  chunkLimiter,
+  route(async (request, response) => {
+    const job = await cancelIngestionJob(request.userId, request.params.id);
+    if (!job) return response.status(404).json({ error: 'Upload job not found.' });
+    response.json(job);
+  }),
 );

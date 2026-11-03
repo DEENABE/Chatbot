@@ -7,6 +7,7 @@ import {
 } from '../services/chatExecution.js';
 import { appChoiceEntry, resumeWithChoice, matchTypedAppChoice } from '../services/appChoice.js';
 import * as apiService from '../services/api.js';
+import { needsResumableUpload, uploadResumable } from '../services/resumableUpload.js';
 import { repairTask } from '../../../backend/src/orchestrator/RepairTask.js';
 import { validateAttachment, MAX_ATTACHMENTS, shouldLoadChatTools } from '../utils/attachments.js';
 
@@ -1435,7 +1436,8 @@ export const useAppStore = create((set, get) => ({
             },
             // File agent progress ("Reading report.pdf: part 3 of 9").
             onStatus: (text) => {
-              if (onScreen() && typeof text === 'string') set({ generationStatus: text.slice(0, 200) });
+              if (onScreen() && typeof text === 'string')
+                set({ generationStatus: text.slice(0, 200) });
             },
             onMemory: (decision) => {
               const notice =
@@ -1714,35 +1716,67 @@ export const useAppStore = create((set, get) => ({
           continue;
         const controller = new AbortController();
         patch(entry.clientId, { status: 'uploading', controller });
-        const data = new FormData();
-        data.append('purpose', 'attachment');
-        data.append('documents', entry.file);
+        const onUploadProgress = (loaded, total) =>
+          patch(entry.clientId, {
+            progress: total ? Math.min(99, Math.round((loaded * 100) / total)) : 0,
+          });
         try {
-          const response = await apiService.documents.upload(
-            data,
-            (event) =>
-              patch(entry.clientId, {
-                progress: event.total
-                  ? Math.min(99, Math.round((event.loaded * 100) / event.total))
-                  : 0,
-              }),
-            controller.signal,
-          );
-          const document = response.data.documents?.[0];
+          let result;
+          if (needsResumableUpload([entry.file])) {
+            // Large files and ZIP/RAR archives: chunked, resumable, indexed in the background.
+            result = await uploadResumable(apiService.api, [entry.file], {
+              purpose: 'attachment',
+              signal: controller.signal,
+              onProgress: (p) => p.phase === 'uploading' && onUploadProgress(p.loaded, p.total),
+            });
+          } else {
+            const data = new FormData();
+            data.append('purpose', 'attachment');
+            data.append('documents', entry.file);
+            const response = await apiService.documents.upload(
+              data,
+              (event) => onUploadProgress(event.loaded, event.total),
+              controller.signal,
+            );
+            result = response.data;
+          }
+          const [document, ...more] = result.documents || [];
           if (!document)
-            throw new Error(response.data.skipped?.[0]?.reason || 'The file could not be read.');
+            throw new Error(result.skipped?.[0]?.reason || 'The file could not be read.');
           if (!get().pendingAttachments.some((item) => item.clientId === entry.clientId)) {
-            await apiService.documents.delete(document.id);
+            for (const item of [document, ...more]) await apiService.documents.delete(item.id);
             continue;
           }
+          // An archive yields several documents: each becomes its own ready attachment.
+          const room = Math.max(0, MAX_ATTACHMENTS - get().pendingAttachments.length);
+          const extra = more.slice(0, room);
+          for (const item of more.slice(room))
+            await apiService.documents.delete(item.id).catch(() => {});
+          const skippedCount = (result.skipped?.length || 0) + more.length - extra.length;
           patch(entry.clientId, {
             ...document,
             file: undefined,
             controller: undefined,
             status: 'ready',
             progress: 100,
-            warning: response.data.warnings?.[0]?.message,
+            warning:
+              result.warnings?.[0]?.message ||
+              (skippedCount
+                ? `${skippedCount} file(s) in ${entry.name} were not attached.`
+                : undefined),
           });
+          if (extra.length)
+            set((state) => ({
+              pendingAttachments: [
+                ...state.pendingAttachments,
+                ...extra.map((item) => ({
+                  ...item,
+                  clientId: crypto.randomUUID(),
+                  status: 'ready',
+                  progress: 100,
+                })),
+              ],
+            }));
         } catch (error) {
           if (!controller.signal.aborted)
             patch(entry.clientId, {
@@ -1781,6 +1815,8 @@ export const useAppStore = create((set, get) => ({
   documents: [],
   isUploadingDocs: false,
   uploadProgress: 0,
+  // { completed, total } while the background job indexes an upload; null otherwise.
+  uploadIndexing: null,
   fetchDocuments: async () => {
     if (!get().user) return;
     try {
@@ -1792,24 +1828,27 @@ export const useAppStore = create((set, get) => ({
   },
   uploadDocuments: async (files) => {
     if (!files.length) return;
-    set({ isUploadingDocs: true, uploadProgress: 0 });
-    const formData = new FormData();
-    formData.append('purpose', 'knowledge');
-    for (let i = 0; i < files.length; i++) {
-      formData.append('documents', files[i]);
-    }
+    set({ isUploadingDocs: true, uploadProgress: 0, uploadIndexing: null });
+    // Chunked + resumable upload, then background indexing; folder uploads keep their
+    // folder paths (webkitRelativePath) so the hierarchy is searchable from chat.
     try {
-      const response = await apiService.documents.upload(formData, (progressEvent) => {
-        const percent = Math.round(
-          (progressEvent.loaded * 100) / (progressEvent.total || progressEvent.loaded || 1),
-        );
-        set({ uploadProgress: percent });
+      const result = await uploadResumable(apiService.api, Array.from(files), {
+        purpose: 'knowledge',
+        onProgress: (progress) =>
+          progress.phase === 'uploading'
+            ? set({
+                uploadProgress: Math.min(99, Math.round((progress.loaded * 100) / progress.total)),
+              })
+            : set({
+                uploadProgress: 100,
+                uploadIndexing: { completed: progress.completed, total: progress.total },
+              }),
       });
-      set({ isUploadingDocs: false, uploadProgress: 100 });
+      set({ isUploadingDocs: false, uploadProgress: 100, uploadIndexing: null });
       get().fetchDocuments();
-      return response.data;
+      return result;
     } catch (err) {
-      set({ isUploadingDocs: false });
+      set({ isUploadingDocs: false, uploadIndexing: null });
       console.error('Failed to upload docs:', err);
       throw err;
     }

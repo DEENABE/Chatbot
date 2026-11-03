@@ -18,6 +18,7 @@ export default function ChatArea({ activeTab }) {
   const documents = useAppStore((state) => state.documents);
   const isUploadingDocs = useAppStore((state) => state.isUploadingDocs);
   const uploadProgress = useAppStore((state) => state.uploadProgress);
+  const uploadIndexing = useAppStore((state) => state.uploadIndexing);
   const fetchDocuments = useAppStore((state) => state.fetchDocuments);
   const uploadDocuments = useAppStore((state) => state.uploadDocuments);
   const deleteDocument = useAppStore((state) => state.deleteDocument);
@@ -63,9 +64,9 @@ export default function ChatArea({ activeTab }) {
           <div>
             <h2 className="text-sm font-bold text-stone-200">Local Knowledge Base</h2>
             <p className="text-[10px] text-stone-500 mt-0.5">
-              Upload Excel, CSV, PDF, Word, text files or a whole folder, then ask questions in chat
-              — e.g. "Ravi details enna?" or "Chennai la ethana per irukaanga?". Spreadsheet rows
-              are indexed exactly.
+              Upload Excel, CSV, PDF, Word, PowerPoint, text files, ZIP/RAR archives or a whole
+              folder, then ask questions in chat — e.g. "Ravi details enna?" or "Chennai la ethana
+              per irukaanga?". Spreadsheet rows are indexed exactly.
             </p>
           </div>
 
@@ -77,7 +78,8 @@ export default function ChatArea({ activeTab }) {
               Drag & Drop files here, or click to browse
             </span>
             <span className="text-[9px] text-stone-600 mt-1">
-              Supports PDF, DOCX, XLSX, CSV, TXT, MD up to 25MB
+              Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, JSON, HTML up to 25MB · ZIP/RAR up to
+              512MB
             </span>
           </label>
 
@@ -105,7 +107,9 @@ export default function ChatArea({ activeTab }) {
                 <span>
                   {uploadProgress < 100
                     ? 'Uploading documents...'
-                    : 'Indexing rows & text (large files take a moment)...'}
+                    : uploadIndexing?.total
+                      ? `Indexing ${Math.min(uploadIndexing.completed, uploadIndexing.total)}/${uploadIndexing.total} files...`
+                      : 'Indexing rows & text (large files take a moment)...'}
                 </span>
                 <span>{uploadProgress}%</span>
               </div>

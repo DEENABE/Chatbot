@@ -72,8 +72,22 @@ export const FORMATS = Object.freeze({
   },
   '.csv': { kind: 'spreadsheet', mime: 'text/csv', text: true, native: true },
   '.tsv': { kind: 'spreadsheet', mime: 'text/tab-separated-values', text: true, native: true },
+  '.pptx': {
+    kind: 'text',
+    mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    signatures: ZIP,
+    zipRequired: 'ppt/presentation.xml',
+    native: true,
+    presentation: true,
+  },
   '.txt': { kind: 'text', mime: 'text/plain', text: true, native: true },
   '.md': { kind: 'text', mime: 'text/markdown', text: true, native: true },
+  '.log': { kind: 'text', mime: 'text/plain', text: true, native: true },
+  '.xml': { kind: 'text', mime: 'application/xml', text: true, native: true, markup: true },
+  '.html': { kind: 'text', mime: 'text/html', text: true, native: true, markup: true },
+  '.htm': { kind: 'text', mime: 'text/html', text: true, native: true, markup: true },
+  '.yaml': { kind: 'text', mime: 'application/yaml', text: true, native: true },
+  '.yml': { kind: 'text', mime: 'application/yaml', text: true, native: true },
   '.json': { kind: 'json', mime: 'application/json', text: true, native: true },
 });
 

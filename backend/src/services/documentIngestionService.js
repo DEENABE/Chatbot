@@ -1,17 +1,25 @@
 import fs from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { MAX_CHUNKS } from '../lib/chunkText.js';
 import { ValidationError } from '../lib/validate.js';
 import {
+  isArchive,
   isSupportedDocument,
   sanitizeDocumentName,
   validateDocumentMime,
 } from './documentService.js';
+import { expandArchive } from './archiveExtractor.js';
 import { prepareDocument } from '../docqa/ingest.js';
 import { saveDocumentStructure } from '../docqa/structuredStore.js';
 import { indexChunks } from './vectorService.js';
-import { appendDocuments, getDocument, deleteDocument } from './documentsStore.js';
+import {
+  appendDocuments,
+  getDocument,
+  deleteDocument,
+  findIndexedDocument,
+} from './documentsStore.js';
 import { discoverModels } from './modelRouter.js';
 import { keepOriginal } from '../docintel/originals.js';
 import {
@@ -53,6 +61,19 @@ function release() {
   waiting.shift()?.resolve();
 }
 
+/** Streamed SHA-256: identifies unchanged re-uploads without reading the file into memory. */
+export function hashFile(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    createReadStream(filePath)
+      .on('error', reject)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+const MAX_ATTACHMENT_DOCUMENTS = 20;
+
 export async function indexDocumentFiles(
   files,
   userId,
@@ -61,19 +82,42 @@ export async function indexDocumentFiles(
   const documents = [],
     skipped = [],
     warnings = [];
+  // Archives expand in place into their members; their temporary folders go at the end.
+  const work = [...files];
+  const extracted = [];
   let acquired = false;
   try {
     if (!['knowledge', 'attachment', 'workspace'].includes(purpose))
       throw new ValidationError('Invalid upload purpose.');
     await acquire(signal);
     acquired = true;
-    for (const original of files) {
+    for (let index = 0; index < work.length; index++) {
+      const original = work[index];
       signal?.throwIfAborted();
       let documentId;
       let previousDocumentId;
       let stored = false;
       try {
         const name = sanitizeDocumentName(original.originalname);
+        if (isArchive(name)) {
+          if (original.archive)
+            throw new ValidationError('Archives inside an archive are not opened.');
+          onProgress?.({
+            completed: documents.length + skipped.length,
+            total: work.length,
+            name,
+            status: 'extracting',
+          });
+          const opened = await expandArchive({ ...original, originalname: name }, { signal });
+          extracted.push(opened.dir);
+          work.splice(index + 1, 0, ...opened.members);
+          for (const message of opened.warnings) warnings.push({ name, message });
+          continue;
+        }
+        if (purpose === 'attachment' && documents.length >= MAX_ATTACHMENT_DOCUMENTS)
+          throw new ValidationError(
+            `Attach at most ${MAX_ATTACHMENT_DOCUMENTS} files to one message. Upload large archives in the Knowledge tab.`,
+          );
         if (purpose === 'attachment' && isSupportedChatImage(name)) {
           const image = await prepareImageAttachment({ ...original, originalname: name });
           let installed;
@@ -117,7 +161,7 @@ export async function indexDocumentFiles(
           documents.push(doc);
           onProgress?.({
             completed: documents.length + skipped.length,
-            total: files.length,
+            total: work.length,
             name,
             status: 'processed',
           });
@@ -127,7 +171,7 @@ export async function indexDocumentFiles(
           throw new ValidationError(
             /\.(png|jpe?g|gif|webp|bmp|webm|mp4)$/i.test(name)
               ? 'Images and videos cannot be indexed as text documents. Use screen sharing with a compatible local vision model.'
-              : 'Unsupported format. Use PDF, DOCX, TXT, Markdown, CSV or XLSX.',
+              : 'Unsupported format. Use PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, JSON, HTML, XML, ZIP or RAR.',
           );
         }
         const stat = await fs.stat(original.path);
@@ -135,9 +179,31 @@ export async function indexDocumentFiles(
           throw new ValidationError('File is larger than the allowed upload size.');
         const mimeType = validateDocumentMime(name, original.mimetype);
         const file = { ...original, originalname: name };
+        // Incremental indexing: an identical file already indexed in the same place is reused,
+        // and a changed file at the same folder path replaces its previous index.
+        const contentHash = await hashFile(original.path);
+        if (purpose !== 'attachment' && !original.documentId) {
+          const existing = findIndexedDocument(userId, {
+            purpose,
+            workspaceId,
+            name,
+            relativePath: original.relativePath,
+          });
+          if (existing?.contentHash === contentHash && existing.status !== 'failed') {
+            documents.push({ ...existing, unchanged: true });
+            onProgress?.({
+              completed: documents.length + skipped.length,
+              total: work.length,
+              name,
+              status: 'processed',
+            });
+            continue;
+          }
+          if (existing && original.relativePath) original.documentId = existing.id;
+        }
         onProgress?.({
           completed: documents.length + skipped.length,
-          total: files.length,
+          total: work.length,
           name,
           status: 'extracting',
         });
@@ -160,7 +226,7 @@ export async function indexDocumentFiles(
         let keywordOnly = false;
         onProgress?.({
           completed: documents.length + skipped.length,
-          total: files.length,
+          total: work.length,
           name,
           status: 'indexing',
         });
@@ -196,6 +262,11 @@ export async function indexDocumentFiles(
           sheets: tables.length,
           rows: tables.reduce((n, t) => n + t.rows.length, 0),
           relativePath: original.relativePath || undefined,
+          folder: original.relativePath?.includes('/')
+            ? original.relativePath.slice(0, original.relativePath.lastIndexOf('/'))
+            : undefined,
+          archive: original.archive || undefined,
+          contentHash,
           createdAt: new Date().toISOString(),
         };
         signal?.throwIfAborted();
@@ -217,10 +288,13 @@ export async function indexDocumentFiles(
         if (stored) await deleteDocument(documentId, userId);
         signal?.throwIfAborted();
         skipped.push({
-          name: String(original.originalname || 'File')
-            .split(/[\\/]/)
-            .at(-1)
-            .slice(0, 255),
+          // Archive members are named by their path inside the archive.
+          name: (original.archive
+            ? String(original.relativePath)
+            : String(original.originalname || 'File')
+                .split(/[\\/]/)
+                .at(-1)
+          ).slice(0, 255),
           reason:
             error instanceof ValidationError
               ? error.message
@@ -231,7 +305,7 @@ export async function indexDocumentFiles(
       }
       onProgress?.({
         completed: documents.length + skipped.length,
-        total: files.length,
+        total: work.length,
         status: 'processed',
       });
     }
@@ -245,6 +319,9 @@ export async function indexDocumentFiles(
     if (acquired) release();
     if (cleanupFiles)
       await Promise.all(files.map((f) => fs.rm(f.path, { force: true }).catch(() => {})));
+    await Promise.all(
+      extracted.map((dir) => fs.rm(dir, { recursive: true, force: true }).catch(() => {})),
+    );
   }
 }
 

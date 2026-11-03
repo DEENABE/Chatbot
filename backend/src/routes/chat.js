@@ -39,6 +39,7 @@ import { fileAgentDeps } from '../fileagent/runtime.js';
 import { listTables } from '../docqa/structuredStore.js';
 import { isTableCleanup } from '../fileagent/intent.js';
 import { runDocumentIntelligence } from '../docintel/agent.js';
+import { folderDocumentIds, knowledgeTaskScope } from '../docintel/knowledgeScope.js';
 import { docintelDeps } from '../docintel/runtime.js';
 
 export const chatRouter = Router();
@@ -223,6 +224,14 @@ chatRouter.post('/', requireAuth, async (request, response) => {
       (doc) => doc.id,
     );
   const hasAttachments = scopedDocumentIds.length > 0;
+  // Uploaded folders keep their hierarchy: "…in the Invoices folder" searches only those files.
+  let folderScopeIds = [];
+  if (!hasAttachments)
+    try {
+      folderScopeIds = await folderDocumentIds(userId, message, { workspaceId });
+    } catch (error) {
+      console.warn('[chat] folder scope unavailable:', error.message);
+    }
   const imageAttachmentIds = scopedDocumentIds.filter(
     (id) => getDocument(id, userId)?.kind === 'image',
   );
@@ -676,6 +685,18 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             fileTask &&
             (['organize', 'extract', 'auto'].includes(fileTask.kind) ||
               (fileTask.kind === 'table' && isTableCleanup(trimmedMessage)));
+          // Knowledge / workspace uploads answer exact data requests ("Show P110 to P115",
+          // "calculate total amount") only when the message names their real IDs or columns.
+          let knowledgeIds = [];
+          if (!hasAttachments && !computerRequest && !fileAgentFirst && trimmedMessage)
+            try {
+              knowledgeIds = await knowledgeTaskScope(userId, trimmedMessage, {
+                workspaceId,
+                ...(folderScopeIds.length ? { documentIds: folderScopeIds } : {}),
+              });
+            } catch (error) {
+              console.warn('[chat] knowledge task scope unavailable:', error.message);
+            }
           if (
             !computerRequest &&
             !fileAgentFirst &&
@@ -683,10 +704,26 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             process.env.DOCINTEL_CHAT !== '0' &&
             (hasTextAttachments || !hasAttachments)
           ) {
+            // The last answer and the request that produced it ("Generate PDF" exports that answer;
+            // "calculate total amount" continues its ID range).
+            const answerIndex = history.findLastIndex(
+              (item) =>
+                item?.role === 'assistant' &&
+                typeof item.content === 'string' &&
+                item.content.trim(),
+            );
             const docResult = await runDocumentIntelligence({
               message: trimmedMessage,
               userId,
-              documentIds: hasTextAttachments ? textDocumentIds : [],
+              documentIds: hasTextAttachments ? textDocumentIds : knowledgeIds,
+              previousAnswer: history[answerIndex]?.content,
+              previousRequest:
+                answerIndex > 0
+                  ? history
+                      .slice(0, answerIndex)
+                      .findLast((item) => item?.role === 'user' && typeof item.content === 'string')
+                      ?.content
+                  : undefined,
               signal,
               emit: (text) => send({ type: 'token', text }),
               status: (text) => send({ type: 'status', text }),
@@ -706,7 +743,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                       0,
                       200,
                     ),
-                  scope: 'attachment',
+                  scope: hasAttachments ? 'attachment' : 'knowledge',
                 }));
               if (docSources.length) send({ type: 'sources', sources: docSources });
               const saved = await appendHistory(
@@ -776,14 +813,22 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 signal,
                 skipPlanner: !!computerRequest,
                 // [] = no document search at all (normal chat); undefined = the whole knowledge base (explicit ask only).
-                documentIds: hasAttachments ? textDocumentIds : wantsKnowledge ? undefined : [],
+                documentIds: hasAttachments
+                  ? textDocumentIds
+                  : knowledgeIds.length
+                    ? knowledgeIds
+                    : folderScopeIds.length
+                      ? folderScopeIds
+                      : wantsKnowledge
+                        ? undefined
+                        : [],
                 // Same context size + keep-alive as the chat call: Ollama reloads the whole model whenever
                 // num_ctx changes between two requests.
                 numCtx: routing.options?.num_ctx,
                 keepAlive,
               })
             : [];
-          if (hasAttachments || wantsKnowledge)
+          if (hasAttachments || wantsKnowledge || knowledgeIds.length || folderScopeIds.length)
             console.log(
               `[chat] document retrieval ${Date.now() - retrievalStartedAt}ms · ${sources.length} source(s)`,
             );

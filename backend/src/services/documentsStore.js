@@ -26,6 +26,18 @@ export function getDocument(documentId, userId) {
   );
 }
 
+/** Latest indexed document with this name at the same folder path in one scope (incremental re-uploads). */
+export function findIndexedDocument(userId, { purpose, workspaceId = null, name, relativePath }) {
+  const rows = db
+    .prepare(
+      `SELECT * FROM documents WHERE userId = ? AND purpose = ? AND IFNULL(workspaceId, '') = ? AND name = ?
+       ORDER BY createdAt DESC LIMIT 50`,
+    )
+    .all(userId, purpose, workspaceId || '', name)
+    .map(decode);
+  return rows.find((doc) => (doc.relativePath || null) === (relativePath || null)) || null;
+}
+
 export async function getDocuments(
   userId,
   { purpose = 'knowledge', workspaceId, conversationId } = {},

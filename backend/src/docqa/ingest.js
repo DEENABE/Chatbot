@@ -3,6 +3,7 @@
 //   DOCX       → text chunks + any tables inside the document
 //   PDF        → page-tagged chunks ("[Page 3] ...") so answers can cite pages
 //   TXT / MD   → text chunks
+//   PPTX       → slide-tagged chunks ("[Slide 3] ..."); HTML/XML/LOG/YAML → text chunks
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import pdf from 'pdf-parse';
@@ -37,6 +38,30 @@ async function prepareWithDocIntel(file, { ocr } = {}) {
   const tables = doc.tables
     .map((t) => buildTable(t.name, [t.columns, ...t.rows.map((r) => r.values.map(formatValue))]))
     .filter(Boolean);
+  if (doc.metadata?.slides) {
+    // One chunk group per slide so answers can cite "slide 3".
+    const chunks = [];
+    let slide = 0;
+    let buffer = [];
+    const flush = () => {
+      for (const chunk of chunkText(buffer.join('\n\n'))) chunks.push(`[Slide ${slide}] ${chunk}`);
+      buffer = [];
+    };
+    for (const block of doc.blocks) {
+      const heading = block.type === 'heading' && String(block.text).match(/^Slide (\d+)/);
+      if (heading) {
+        if (buffer.length) flush();
+        slide = Number(heading[1]);
+      }
+      buffer.push(
+        block.type === 'table'
+          ? [block.columns.join(' | '), ...block.rows.map((r) => r.join(' | '))].join('\n')
+          : block.text,
+      );
+    }
+    if (buffer.length) flush();
+    return { text: doc.text, chunks, tables: [], warnings: doc.warnings };
+  }
   if (doc.pages) {
     const chunks = [];
     doc.pages.forEach((p) => {

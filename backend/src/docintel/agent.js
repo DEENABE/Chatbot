@@ -20,7 +20,13 @@ import {
   searchText,
   sortRows,
 } from './operations.js';
-import { routeDocumentTask, routeGenerateWithoutDocuments, routerContext } from './router.js';
+import {
+  routeDocumentTask,
+  routeGenerateWithoutDocuments,
+  routerContext,
+  parseIdRange,
+  wantedFormat,
+} from './router.js';
 import { convertDocument, documentBlocks } from './conversion.js';
 import { renderDocument, writeXlsx } from './generation.js';
 import { verifyOutput, verificationSummary } from './verify.js';
@@ -475,7 +481,16 @@ async function doAggregate(task, docs, ctx) {
       sources: [src],
     };
   }
-  let res = aggregate(table, table.rows, {
+  // A follow-up ("calculate total amount" right after "show P110 to P115") covers that range only.
+  const inScope = (t) =>
+    task.ids
+      ? idRange(t, { from: task.ids.from, to: task.ids.to, column: task.idColumn }).rows
+      : t.rows;
+  if (task.ids)
+    assumptions.push(
+      `Only ${task.ids.from}–${task.ids.to} from your previous request were used. Add "for all rows" to use the whole sheet.`,
+    );
+  let res = aggregate(table, inScope(table), {
     fn: task.fn,
     column: task.column,
     criteria: task.conditions || [],
@@ -490,7 +505,7 @@ async function doAggregate(task, docs, ctx) {
       const t2 = re.doc.tables.find((t) => t.name === table.name);
       if (t2) {
         table = t2;
-        res = aggregate(table, table.rows, {
+        res = aggregate(table, inScope(table), {
           fn: task.fn,
           column: task.column,
           criteria: task.conditions || [],
@@ -501,8 +516,8 @@ async function doAggregate(task, docs, ctx) {
     if (re.note) assumptions.push(re.note);
   }
   const scopeRows = res.conditions.length
-    ? filterRows(table, table.rows, task.conditions).rows
-    : table.rows;
+    ? filterRows(table, inScope(table), task.conditions).rows
+    : inScope(table);
   const src = sourceOf(
     doc,
     table,
@@ -528,7 +543,7 @@ async function doAggregate(task, docs, ctx) {
     table,
     scopeRows,
     res,
-    res.conditions.length ? filterRows(table, table.rows, task.conditions).conditions : [],
+    res.conditions.length ? filterRows(table, inScope(table), task.conditions).conditions : [],
   );
   if (formula && res.excelValue === undefined) lines.push(`- Excel equivalent: \`${formula}\``);
   else if (formula)
@@ -1014,6 +1029,161 @@ export function markdownBlocks(text) {
     else blocks.push({ type: 'paragraph', text: t.replace(/\n/g, ' ') });
   }
   return blocks;
+}
+
+// ------------------------------------------------- export of the previous chat answer
+
+const EXPORT_VERB =
+  /^\s*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|export|download|save|give(?:\s+me)?|convert|send|prepare|get)\b/i;
+const EXPORT_FILLER =
+  /\b(?:please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|result|results|response|reply|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|ms|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
+const REFERS_TO_ANSWER =
+  /\b(?:this|that|it|above|previous|last|same)\b|\b(?:the|your) (?:answer|result|results|response|reply|table|output|data|records|rows)\b/i;
+
+/**
+ * "Generate PDF", "export this to Excel", "save the above as Word": a file made from the
+ * previous chat answer (or the full rows behind its table) rather than a new document.
+ * Only bare requests qualify — anything describing new content goes to the normal router.
+ */
+export function routeAnswerExport(message) {
+  const text = String(message || '').trim();
+  if (!text || text.length > 160 || !EXPORT_VERB.test(text)) return null;
+  const output = wantedFormat(text);
+  if (!['pdf', 'docx', 'xlsx', 'csv', 'json', 'md', 'txt', 'html'].includes(output)) return null;
+  if (text.replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '')) return null;
+  return {
+    action: 'export',
+    output,
+    referential: REFERS_TO_ANSWER.test(text),
+    convertVerb: /\bconvert\b/i.test(text),
+  };
+}
+
+const cellText = (cell) =>
+  cell
+    .replace(/\\\|/g, '|')
+    .replace(/\*\*|__|`/g, '')
+    .trim();
+const plainText = (text) =>
+  String(text)
+    .replace(/\[([^\]]*)\]\(#chanakya-[^)]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1$2')
+    .trim();
+
+/** Chat Markdown → document blocks: headings, paragraphs, bullets and real tables. */
+export function answerBlocks(markdown) {
+  const blocks = [];
+  const tables = [];
+  const parts = String(markdown || '')
+    .replace(/\r/g, '')
+    // Download links, verification notes and pagers belong to the chat, not the file.
+    .split('\n')
+    .filter(
+      (line) => !/^\s*(?:\[[^\]]*\]\(#chanakya-output=[^)]*\)|_[✓ℹ⚠]|_Showing \d)/u.test(line),
+    )
+    .join('\n')
+    .split(/\n{2,}/);
+  for (const part of parts) {
+    const lines = part.split('\n').filter((l) => l.trim());
+    if (!lines.length) continue;
+    const start = lines.findIndex(
+      (l, i) => /^\s*\|/.test(l) && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1] || ''),
+    );
+    if (start < 0) {
+      for (const b of markdownBlocks(lines.join('\n')))
+        blocks.push(
+          b.type === 'bullets'
+            ? { ...b, items: b.items.map(plainText) }
+            : { ...b, text: plainText(b.text) },
+        );
+      continue;
+    }
+    if (start > 0)
+      blocks.push({ type: 'paragraph', text: plainText(lines.slice(0, start).join(' ')) });
+    const row = (l) =>
+      l
+        .trim()
+        .replace(/^\|/, '')
+        .replace(/(?<!\\)\|$/, '')
+        .split(/(?<!\\)\|/)
+        .map(cellText);
+    const columns = row(lines[start]);
+    const rows = [];
+    let i = start + 2;
+    for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) {
+      const r = row(lines[i]);
+      rows.push(columns.map((_, c) => r[c] ?? ''));
+    }
+    const table = { type: 'table', columns, rows };
+    blocks.push(table);
+    tables.push(table);
+    if (i < lines.length)
+      blocks.push({ type: 'paragraph', text: plainText(lines.slice(i).join(' ')) });
+  }
+  return { blocks: blocks.filter((b) => b.type !== 'paragraph' || b.text), tables };
+}
+
+async function doExport(task, docs, ctx) {
+  const answer = String(task.answer || '');
+  const output = task.output;
+  const heading =
+    answer.match(/^\s*#{1,6}\s+(.+)$/m)?.[1] || answer.match(/^\s*\*\*([^*\n]{3,80})\*\*/m)?.[1];
+  const title = plainText(heading || 'Chanakya response').slice(0, 80) || 'Chanakya response';
+  // A paged result: export every row behind the table, not only the rows shown in chat.
+  const pager = answer.match(/#chanakya-docintel=([0-9a-f-]{36})/i);
+  const stored = pager && ctx.results?.get(ctx.userId, pager[1]);
+  if (stored) {
+    const out = await tableOutput(ctx, {
+      output,
+      title: stored.title || title,
+      columns: stored.columns,
+      rows: stored.rows,
+      source: stored.source,
+      fileBase: title,
+    });
+    return {
+      markdown: `**${title}** — all ${plural(stored.rows.length, 'row')} exported as ${output.toUpperCase()}.\n\n${out.line}`,
+    };
+  }
+  const { blocks, tables } = answerBlocks(answer);
+  if (!blocks.length)
+    throw new DocIntelError(
+      'NOTHING_TO_EXPORT',
+      'The previous answer has no content to put in a file.',
+    );
+  if (['xlsx', 'csv', 'json'].includes(output)) {
+    if (!tables.length)
+      throw new DocIntelError(
+        'NOTHING_TO_EXPORT',
+        `The previous answer has no table to put in ${output === 'xlsx' ? 'an Excel sheet' : `a ${output.toUpperCase()} file`}. Ask for PDF or Word instead.`,
+      );
+    const [first] = tables;
+    const out = await tableOutput(ctx, {
+      output,
+      title,
+      columns: first.columns,
+      rows: first.rows,
+      fileBase: title,
+    });
+    return {
+      markdown: `**${title}** — ${plural(first.rows.length, 'row')} exported as ${output.toUpperCase()}.${tables.length > 1 ? ` Only the first of ${tables.length} tables is included.` : ''}\n\n${out.line}`,
+    };
+  }
+  const r = await renderDocument(output, { title, blocks, header: title }, ctx.pdfOptions);
+  const out = await saveVerified(ctx, {
+    name: withExtension(title, output),
+    buffer: r.buffer,
+    ext: output,
+    notes: r.notes,
+    expectations: {
+      contains: [title.slice(0, 40)],
+      ...(output === 'docx' && tables.length ? { tables: tables.length } : {}),
+    },
+  });
+  return {
+    markdown: `**${title}** — the previous answer as ${output === 'docx' ? 'Word' : output.toUpperCase()}.\n\n${out.line}`,
+  };
 }
 
 function comparisonMarkdown(c) {
@@ -1561,6 +1731,7 @@ const ACTIONS = {
   convert: doConvert,
   generate: doGenerate,
   edit: doEdit,
+  export: doExport,
 };
 
 /**
@@ -1640,13 +1811,57 @@ export async function runDocumentIntelligence({
   status,
   signal,
   deps,
+  previousAnswer,
+  previousRequest,
 }) {
+  // "Generate PDF" right after an answer exports that answer. With attached files, a plain
+  // "convert to PDF" still converts the file itself.
+  const exportTask = previousAnswer ? routeAnswerExport(message) : null;
+  const answerHasTable =
+    /^\s*\|.*\|\s*$/m.test(previousAnswer || '') ||
+    /#chanakya-docintel=/.test(previousAnswer || '');
+  if (
+    exportTask &&
+    (!documentIds.length || exportTask.referential || (!exportTask.convertVerb && answerHasTable))
+  )
+    return runTask({ ...exportTask, answer: previousAnswer }, [], {
+      message,
+      userId,
+      emit,
+      status,
+      signal,
+      deps,
+    });
   const docs = documentIds.length
     ? await deps.loadDocuments(userId, documentIds, { signal, status })
     : [];
   if (documentIds.length && !docs.length) return null;
-  const task = routeTask(message, docs);
+  let task = routeTask(message, docs);
   if (!task) return null;
+  const carried = followUpRange(task, message, previousRequest, previousAnswer);
+  if (carried) task = { ...task, ids: carried };
+  return runTask(task, docs, { message, userId, emit, status, signal, deps });
+}
+
+/**
+ * The ID range of the previous turn when this aggregate continues it: the previous answer
+ * was exactly that range, and this request names no range, condition or "all rows" scope.
+ */
+function followUpRange(task, message, previousRequest, previousAnswer) {
+  if (task.action !== 'aggregate' || task.fn === 'COUNTROWS' || task.ids) return null;
+  if (task.conditions?.length || parseIdRange(message)) return null;
+  if (/\b(?:all|whole|entire|overall|every|full|complete)\b/i.test(message)) return null;
+  const ids = previousRequest && parseIdRange(previousRequest);
+  if (!ids) return null;
+  const escaped = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\*\\*${escaped(ids.from)} to ${escaped(ids.to)}\\*\\* \\(inclusive\\)`).test(
+    previousAnswer || '',
+  )
+    ? ids
+    : null;
+}
+
+async function runTask(task, docs, { message, userId, emit, status, signal, deps }) {
   status?.(statusText(task));
   let streamed = '';
   const ctx = {
@@ -1692,6 +1907,7 @@ function statusText(task) {
       convert: 'Converting',
       generate: 'Creating the document',
       edit: 'Editing a copy of the file',
+      export: 'Creating the file from the previous answer',
     }[task.action] || 'Working on the documents'
   );
 }

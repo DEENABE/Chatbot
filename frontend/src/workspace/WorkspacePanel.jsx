@@ -3,6 +3,7 @@ import { Folder, FileText, RefreshCw, UploadCloud } from 'lucide-react';
 import * as apiService from '../services/api.js';
 import { useAppStore } from '../stores/useAppStore.js';
 import { formatBytes, DOCUMENT_ACCEPT } from '../utils/attachments.js';
+import { uploadResumable } from '../services/resumableUpload.js';
 
 export default function WorkspacePanel() {
   const user = useAppStore((state) => state.user);
@@ -160,29 +161,28 @@ export default function WorkspacePanel() {
       setError('Import at most 500 files at once.');
       return;
     }
-    const data = new FormData();
-    data.append('purpose', 'workspace');
-    data.append('workspaceId', active.id);
-    for (const file of files) data.append('documents', file, file.name);
-    data.append(
-      'relativePaths',
-      JSON.stringify(files.map((file) => file.webkitRelativePath || file.name)),
-    );
     const controller = new AbortController();
     uploadController.current = controller;
     await perform(async () => {
-      const result = await apiService.documents.upload(
-        data,
-        (event) =>
-          setProgress({
-            status: 'uploading',
-            completed: event.total ? Math.round((event.loaded * 100) / event.total) : 0,
-            total: 100,
-          }),
-        controller.signal,
-      );
+      // Chunked + resumable; indexing runs as a background job with per-file progress.
+      const result = await uploadResumable(apiService.api, files, {
+        purpose: 'workspace',
+        workspaceId: active.id,
+        relativePaths: files.map((file) => file.webkitRelativePath || file.name),
+        signal: controller.signal,
+        onProgress: (p) =>
+          setProgress(
+            p.phase === 'uploading'
+              ? {
+                  status: 'uploading',
+                  completed: Math.round((p.loaded * 100) / p.total),
+                  total: 100,
+                }
+              : { status: 'indexing', completed: p.completed, total: p.total, name: p.name },
+          ),
+      });
       setNotice(
-        `${result.data.documents?.length || 0} workspace documents imported.${result.data.skipped?.length ? ` ${result.data.skipped.length} skipped.` : ''}`,
+        `${result.documents?.length || 0} workspace documents imported.${result.skipped?.length ? ` ${result.skipped.length} skipped.` : ''}`,
       );
     }, '');
     uploadController.current = null;
