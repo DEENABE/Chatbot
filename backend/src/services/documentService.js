@@ -159,7 +159,7 @@ async function assertOfficeContainer(filePath, extension) {
     if (archive.readUInt16LE(cursor + 8) & 1)
       throw new ValidationError('Encrypted Office documents are unsupported.');
     expanded += archive.readUInt32LE(cursor + 24);
-    if (expanded > 100 * 1024 * 1024)
+    if (expanded > Number(process.env.DOCINTEL_MAX_EXPANDED_MB || 800) * 1024 * 1024)
       throw new ValidationError('Office document expands beyond the safe processing limit.');
     const length = archive.readUInt16LE(cursor + 28),
       extra = archive.readUInt16LE(cursor + 30),

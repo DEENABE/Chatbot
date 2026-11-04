@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ExecutionController } from '../orchestrator/ExecutionController.js';
@@ -15,6 +16,11 @@ import { digest, fail, plain } from './contracts.js';
 import { codingGuidance } from './CodingGuidance.js';
 import { RepeatGuard } from './RepeatGuard.js';
 import { planReactViteScaffold, wantsReactVite, SCAFFOLD_NOTE } from './ProjectScaffold.js';
+import { MultiModelPipeline } from './MultiModelPipeline.js';
+import { resolveModelRoles } from './ModelRoles.js';
+import { listLoadedModels, unloadModel } from '../services/ollamaService.js';
+import { getCachedHardwareProfile } from '../services/gpuProfile.js';
+import { inferenceGate } from '../services/inferenceGate.js';
 
 const launchOnly = (goal) =>
   /^\s*(?:please\s+)?(?:run|start|launch|open|preview)\s+(?:that file|this file|the file|it|(?:the |this |my )?(?:app|website|project)|[\w./\\-]+\.(?:html?|py|[cm]?js))\s*[.!?]*\s*$/i.test(
@@ -107,8 +113,17 @@ export class CodingAgentService {
     storage = path.join(config.appDataPath, 'storage', 'coding'),
     engine,
     starterProjects = true,
+    // Multi-model (Qwen3 reasoner + coder). An injected custom coder gets no reasoner unless one
+    // is injected too, so model-free tests and alternate adapters keep single-model behaviour.
+    pipeline,
   } = {}) {
     Object.assign(this, { repository, model, workspace, filesFactory, storage, starterProjects });
+    this.pipeline =
+      pipeline !== undefined
+        ? pipeline
+        : model instanceof CodingModelAdapter
+          ? new MultiModelPipeline()
+          : null;
     this.engine = engine || new CodingToolEngine({ repository });
     this.jobs = new Map();
     this.workspaceJobs = new Map();
@@ -117,7 +132,103 @@ export class CodingAgentService {
   }
   async models() {
     const result = await discoverCodingModels();
-    return { ...result, defaultModel: config.codingModel };
+    return {
+      ...result,
+      defaultModel: config.codingModel,
+      defaultReasonerModel: config.codingReasonerModel,
+      maxCorrections: config.codingMaxCorrections,
+      roles: resolveModelRoles(result.models, {
+        preferredCoder: config.codingModel,
+        preferredReasoner: config.codingReasonerModel,
+      }),
+    };
+  }
+  /** Live resource monitor for the coding limiter panel: memory, GPU, loaded models, limits. */
+  async resources(
+    userId,
+    { listLoaded = listLoadedModels, hardware = getCachedHardwareProfile } = {},
+  ) {
+    const loaded = (await listLoaded().catch(() => [])).map((item) => ({
+      name: item.name,
+      sizeBytes: item.size || 0,
+      vramBytes: item.size_vram || 0,
+      gpuPercent: item.size ? Math.round((100 * (item.size_vram || 0)) / item.size) : 0,
+      contextLength: item.context_length || null,
+      expiresAt: item.expires_at || null,
+    }));
+    const profile = hardware();
+    const gpu =
+      (profile?.gpus || []).find((item) => item.memoryVerified) || profile?.gpus?.[0] || null;
+    const cpus = os.cpus();
+    const totals = cpus.reduce(
+      (sum, cpu) => {
+        const times = Object.values(cpu.times);
+        sum.total += times.reduce((a, b) => a + b, 0);
+        sum.idle += cpu.times.idle;
+        return sum;
+      },
+      { total: 0, idle: 0 },
+    );
+    const previous = this.cpuSample;
+    this.cpuSample = totals;
+    const cpuPercent =
+      previous && totals.total > previous.total
+        ? Math.round(100 * (1 - (totals.idle - previous.idle) / (totals.total - previous.total)))
+        : null;
+    const active = [...this.jobs.values()]
+      .filter((job) => job.userId === userId)
+      .map((job) => ({
+        taskId: job.task.id,
+        workspaceId: job.task.workspaceId,
+        status: job.task.status,
+        stage: job.task.pipeline?.stages.find((stage) => stage.status === 'running')?.id || null,
+        corrections: job.task.pipeline?.corrections || 0,
+        maxCorrections: job.task.pipeline?.maxCorrections || null,
+        steps: job.execution.state.attempts?.length || 0,
+      }));
+    return {
+      at: new Date().toISOString(),
+      memory: { totalBytes: os.totalmem(), freeBytes: os.freemem() },
+      cpu: { cores: cpus.length, percent: cpuPercent },
+      gpu: gpu ? { name: gpu.name || 'GPU', vramMiB: gpu.vramMiB || null } : null,
+      loaded,
+      usedVramBytes: loaded.reduce((sum, item) => sum + item.vramBytes, 0),
+      queue: inferenceGate.status(),
+      limits: {
+        maxCorrections: config.codingMaxCorrections,
+        maxSteps: 40,
+        modelSwap: config.codingModelSwap,
+        coderTimeoutSeconds: Math.round(config.codingModelTimeoutMs / 1000),
+        reasonerTimeoutSeconds: Math.round(config.codingReasonerTimeoutMs / 1000),
+        keepAlive: config.ollamaKeepAlive,
+      },
+      active,
+    };
+  }
+  /** Free RAM/VRAM by unloading idle local models. Refused while any coding task is running. */
+  async freeModels(userId, { listLoaded = listLoadedModels, unload = unloadModel } = {}) {
+    if (this.jobs.size)
+      throw fail(
+        'CODING_BUSY',
+        'Wait for running coding tasks to finish before freeing models.',
+        409,
+      );
+    const loaded = await listLoaded().catch(() => []);
+    const freed = [];
+    for (const item of loaded) {
+      try {
+        await unload(item.name);
+        freed.push(item.name);
+      } catch {
+        /* reported as not freed */
+      }
+    }
+    try {
+      this.repository.audit(userId, 'system', null, { stage: 'models_freed', freed });
+    } catch {
+      /* auditing never blocks freeing memory */
+    }
+    return { freed };
   }
   async context(userId, workspaceId, { taskId, signal, files } = {}) {
     const workspace = await this.workspace(userId, workspaceId);
@@ -247,9 +358,16 @@ export class CodingAgentService {
       !plain(input) ||
       Object.keys(input).some(
         (k) =>
-          !['task', 'workspaceId', 'model', 'contextWindow', 'maxSteps', 'previousTaskId'].includes(
-            k,
-          ),
+          ![
+            'task',
+            'workspaceId',
+            'model',
+            'contextWindow',
+            'maxSteps',
+            'previousTaskId',
+            'reasonerModel',
+            'maxCorrections',
+          ].includes(k),
       ) ||
       typeof input.task !== 'string' ||
       !input.task.trim() ||
@@ -277,6 +395,19 @@ export class CodingAgentService {
       (!Number.isInteger(input.maxSteps) || input.maxSteps < 1 || input.maxSteps > 50)
     )
       throw fail('INVALID_CODING_TASK', 'Use a step limit from 1 to 50.');
+    if (
+      input.reasonerModel !== undefined &&
+      (typeof input.reasonerModel !== 'string' ||
+        !/^(?:auto|off|[A-Za-z0-9][A-Za-z0-9._:/-]{0,199})$/.test(input.reasonerModel))
+    )
+      throw fail('INVALID_CODING_TASK', 'Choose an installed reasoning model, auto or off.');
+    if (
+      input.maxCorrections !== undefined &&
+      (!Number.isInteger(input.maxCorrections) ||
+        input.maxCorrections < 1 ||
+        input.maxCorrections > 6)
+    )
+      throw fail('INVALID_CODING_TASK', 'Use a correction limit from 1 to 6.');
     const conversation = [];
     if (input.previousTaskId !== undefined) {
       if (typeof input.previousTaskId !== 'string' || input.previousTaskId.length > 100)
@@ -325,6 +456,10 @@ export class CodingAgentService {
       summary: '',
       createdAt: new Date().toISOString(),
     };
+    this.pipeline?.init(task, {
+      reasonerModel: input.reasonerModel || 'auto',
+      maxCorrections: input.maxCorrections,
+    });
     const execution = new ExecutionController(task.goal, {
       ownerId: userId,
       sessionId: task.id,
@@ -522,7 +657,14 @@ export class CodingAgentService {
         { tool: 'runtime.inspect', params: {} },
       ])
         job.repeat.check(seed, progressState(task));
+      // Starter files first, so the scan and the plan see the real project.
       if (!(await this.scaffold(job))) return;
+    }
+    // Project scanner → task classifier → reasoning-model plan (advisory, never blocking). Runs
+    // once, after the starter files and any approval pause, so it sees the real project.
+    if (this.pipeline && !job.pipelinePrepared) {
+      job.pipelinePrepared = true;
+      await this.pipeline.prepare(job, () => this.repository.save(job.userId, task));
     }
     if (
       !job.launchPrepared &&
@@ -557,6 +699,9 @@ export class CodingAgentService {
       job.controller.signal.throwIfAborted();
       if (isStepBudgetExhausted(execution.state))
         throw fail('STEP_LIMIT', 'The coding task reached its bounded action limit.');
+      // A new failed test/build starts the bounded analyse → correct loop.
+      if (this.pipeline)
+        await this.pipeline.observe(job, () => this.repository.save(job.userId, task));
       task.phase = 'plan';
       this.repository.save(job.userId, task);
       const history = execution.state.attempts
@@ -586,15 +731,17 @@ export class CodingAgentService {
         ...(job.scaffolded ? { projectScaffold: SCAFFOLD_NOTE } : {}),
         ...(job.verificationFeedback ? { verificationPending: job.verificationFeedback } : {}),
         ...(job.progressFeedback ? { noProgress: job.progressFeedback } : {}),
+        ...(this.pipeline ? this.pipeline.historyEntry(job) : {}),
       });
       const policy = this.repository.executionPolicy(job.userId, task.workspaceId, task.binding);
       history.push({ executionPolicy: policy });
       const result = await this.model.next({
         model: task.model,
-        task: task.goal,
+        task: this.pipeline ? this.pipeline.taskText(job) : task.goal,
         history,
         tools: this.engine.definitions(policy),
         guidance:
+          (this.pipeline ? this.pipeline.guidance(job) : '') +
           codingGuidance(task.goal) +
           ' Plain HTML uses preview.start with its relative path: no npm package or script is needed. Inspect package.json before using npm dev/start; never invent a missing start script.',
         contextWindow: task.contextWindow,
@@ -602,7 +749,8 @@ export class CodingAgentService {
       });
       const proposal = result.proposal || result;
       if (result.metrics) task.metrics.push(result.metrics);
-      if (proposal.plan) task.plan = proposal.plan;
+      // The reasoning model's plan stays authoritative for display when present.
+      if (proposal.plan && !task.pipeline?.plan) task.plan = proposal.plan;
       if (proposal.kind === 'finish') {
         const outcome = await this.tryFinish(job, policy);
         if (outcome !== 'continue') return;
@@ -708,6 +856,13 @@ export class CodingAgentService {
   /** The model (or the server, when it stalls) says the work is complete: verify, or run the next check. */
   async tryFinish(job, policy, { forced = false } = {}) {
     const { task } = job;
+    // Reasoning-model code review of the recorded diffs before final verification.
+    if (this.pipeline && !forced) {
+      const reviewed = await this.pipeline.review(job, () =>
+        this.repository.save(job.userId, task),
+      );
+      if (reviewed === 'continue') return 'continue';
+    }
     try {
       await this.verify(job);
       return 'done';
@@ -1054,6 +1209,7 @@ export class CodingAgentService {
     });
     job.task.status = 'done';
     job.task.summary = job.execution.state.verdict.summary;
+    if (this.pipeline) job.task.summary = this.pipeline.finalize(job, job.task.summary);
     if (launchOnly(job.task.goal) && job.task.launches?.length)
       job.task.summary = 'Project app started. Open Run & packages to view or stop it.';
     if (
@@ -1148,6 +1304,7 @@ export class CodingAgentService {
     job.task.reason = code;
     job.task.error = { code, message };
     job.task.summary = message;
+    this.pipeline?.abort(job.task, code);
     job.task.events.push({ type: 'coding_error', code, message, at: new Date().toISOString() });
     job.task.approvals = [];
     this.engine.runtime

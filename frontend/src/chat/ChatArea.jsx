@@ -78,7 +78,7 @@ export default function ChatArea({ activeTab }) {
               Drag & Drop files here, or click to browse
             </span>
             <span className="text-[9px] text-stone-600 mt-1">
-              Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, JSON, HTML up to 25MB · ZIP/RAR up to
+              Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, JSON, HTML up to 100MB · ZIP/RAR up to
               512MB
             </span>
           </label>

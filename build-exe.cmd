@@ -15,6 +15,14 @@ if not defined CHANAKYA_BUILD_NODE if exist "%USERPROFILE%\.cache\codex-runtimes
 if not defined CHANAKYA_BUILD_NODE goto :missing_node
 
 echo.
+rem Install any backend dependency that backend\package.json lists but the project or the
+rem isolated backend runtime does not have yet (only missing packages; npm cache first).
+rem Set CHANAKYA_NO_DEP_SYNC=1 to skip.
+if /i "%~1"=="--check" goto :build
+"%CHANAKYA_BUILD_NODE%" "%~dp0frontend\scripts\sync-backend-deps.cjs"
+set "CHANAKYA_BUILD_RESULT=%errorlevel%"
+if not "%CHANAKYA_BUILD_RESULT%"=="0" goto :fail
+:build
 "%CHANAKYA_BUILD_NODE%" "%~dp0frontend\scripts\build-release.cjs" %*
 set "CHANAKYA_BUILD_RESULT=%errorlevel%"
 if not "%CHANAKYA_BUILD_RESULT%"=="0" goto :fail

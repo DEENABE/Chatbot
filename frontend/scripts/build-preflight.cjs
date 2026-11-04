@@ -50,7 +50,16 @@ function checkBuildRequirements(
     );
   const electron = need('node_modules/electron/dist/electron.exe');
   const vite = need('node_modules/vite/bin/vite.js');
-  const builder = need('node_modules/electron-builder/cli.js');
+  const fixBuilder = 'Run once (needs internet): npm install -D electron-builder@^26.15.3 -w frontend';
+  const builderManifest = path.resolve(root, 'node_modules/electron-builder/package.json');
+  const builderVersion = fs.existsSync(builderManifest)
+    ? String(JSON.parse(fs.readFileSync(builderManifest, 'utf8')).version || '')
+    : '';
+  if (builderVersion && Number(builderVersion.split('.')[0]) < 24)
+    throw new Error(
+      `Installed electron-builder ${builderVersion} is too old to package Electron ${electronPackage.version} (needs 24 or newer). ${fixBuilder}`,
+    );
+  const builder = need('node_modules/electron-builder/cli.js', fixBuilder);
   need('frontend/electron/preload.cjs', 'Restore the desktop source before rebuilding.');
   need('frontend/scripts/prepare-backend.cjs', 'Restore the release scripts before rebuilding.');
   const expected = readJson('backend/package.json');

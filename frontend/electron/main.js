@@ -9,6 +9,11 @@ import * as ShortcutManager from './managers/ShortcutManager.js';
 import { waitForBackend } from './services/BackendHealth.js';
 import { logger } from './utils/logger.js';
 import { applyGpuSafeMode, installCrashGuard } from './utils/crashGuard.js';
+import { getPdfJobPath, preparePdfPrintMode, runPdfPrintJob } from './utils/pdfPrintJob.js';
+
+// Headless PDF printing for the backend (no Edge/Chrome/LibreOffice needed).
+const pdfJobPath = getPdfJobPath();
+if (pdfJobPath) preparePdfPrintMode(pdfJobPath);
 
 // Allows isolated QA profiles without touching the user's installed app data.
 if (process.env.CHANAKYA_USER_DATA_DIR) app.setPath('userData', process.env.CHANAKYA_USER_DATA_DIR);
@@ -35,8 +40,10 @@ import { registerAuthIPCHandlers } from './ipc/auth.ipc.js';
 // at owning the backend, racing over the same port with no coordination.
 // Only the first instance keeps running; anything after it exits immediately
 // and hands off to the first instance instead of starting its own world.
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) {
+const gotSingleInstanceLock = pdfJobPath ? false : app.requestSingleInstanceLock();
+if (pdfJobPath) {
+  runPdfPrintJob(pdfJobPath);
+} else if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {

@@ -12,7 +12,7 @@ import readXlsxFile from 'read-excel-file/node';
 import mammoth from 'mammoth';
 import { ValidationError } from '../lib/validate.js';
 
-const MAX_ROWS_PER_TABLE = 200_000;
+const MAX_ROWS_PER_TABLE = Number(process.env.DOCINTEL_MAX_ROWS || 1_000_000);
 const MAX_COLUMNS = 200;
 
 export function formatValue(value) {

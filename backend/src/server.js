@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { app } from './app.js';
 import { config } from './config.js';
@@ -88,6 +89,7 @@ let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
+  lifecycle(`shutdown signal=${signal}`);
   console.log(`\n${signal} received — shutting down (releasing port ${port})...`);
   const forceExitTimer = setTimeout(() => {
     console.warn('Graceful shutdown timed out after 5s — forcing exit.');
@@ -114,12 +116,35 @@ if (process.env.CHANAKYA_DESKTOP_CHILD === '1') {
 
 // Last-resort safety net: log the real cause instead of the process dying
 // silently (or hanging) with no trace of why the port never got released.
+// Persistent lifecycle log: in `npm run dev` the console is the only other record, so a crash
+// or an external restart (node --watch, taskkill) would otherwise leave no trace on disk.
+const lifecycleLog = path.join(config.appDataPath, 'storage', 'logs', 'backend-lifecycle.log');
+function lifecycle(line) {
+  try {
+    fs.mkdirSync(path.dirname(lifecycleLog), { recursive: true });
+    fs.appendFileSync(lifecycleLog, `[${new Date().toISOString()}] pid=${process.pid} ${line}\n`);
+  } catch {
+    /* diagnostics never break the server */
+  }
+}
+lifecycle(
+  `start node=${process.version} args=${process.execArgv.join(' ') || '-'} rssMB=${Math.round(process.memoryUsage().rss / 1048576)}`,
+);
+process.on('exit', (code) =>
+  lifecycle(
+    `exit code=${code} reason=${shuttingDown ? 'shutdown' : 'exit'} rssMB=${Math.round(process.memoryUsage().rss / 1048576)}`,
+  ),
+);
+process.on('warning', (warning) => lifecycle(`warning ${warning.name}: ${warning.message}`));
+
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception:', err);
+  lifecycle(`uncaughtException ${err?.stack || err}`);
   shutdown('uncaughtException');
 });
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled promise rejection:', reason);
+  lifecycle(`unhandledRejection ${reason?.stack || reason}`);
 });
 
 // Non-blocking readiness check for the IndicTrans2 translation service —
