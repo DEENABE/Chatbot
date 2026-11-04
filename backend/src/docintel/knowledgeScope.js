@@ -71,7 +71,11 @@ export async function folderDocumentIds(userId, message, { workspaceId, document
  * ordinary chat. Grounding: an ID range / list must exist in the indexed rows (FTS5), otherwise
  * the message must name a real column; the deterministic router must then agree it is a data task.
  */
-export async function knowledgeTaskScope(userId, message, { workspaceId, documentIds } = {}) {
+export async function knowledgeTaskScope(
+  userId,
+  message,
+  { workspaceId, documentIds, continuing = false } = {},
+) {
   const text = String(message || '').trim();
   if (!text) return [];
   const ids = documentIds ?? (await scopeDocuments(userId, workspaceId)).map((doc) => doc.id);
@@ -114,6 +118,8 @@ export async function knowledgeTaskScope(userId, message, { workspaceId, documen
   candidates = candidates.filter((c) => grounded.has(c.id)).slice(0, MAX_DOCUMENTS);
   if (!candidates.length) return [];
   const task = routeDocumentTask(text, { documents: candidates });
-  if (!task || !DATA_ACTIONS.has(task.action)) return [];
+  // Mid-conversation about these files, a clarifying question ("which sheet?") is an answer too.
+  if (!task || !(DATA_ACTIONS.has(task.action) || (continuing && task.action === 'clarify')))
+    return [];
   return task.documents?.length ? task.documents : candidates.map((c) => c.id);
 }

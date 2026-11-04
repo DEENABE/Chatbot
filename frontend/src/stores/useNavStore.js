@@ -17,7 +17,8 @@ export const WORKSPACE_TABS = [
   'apps',
   'diagnostics',
 ];
-export const SETTINGS_TABS = ['profile', 'models', 'appearance', 'software'];
+// The chat model, effort and context limit live in the composer's model picker, not here.
+export const SETTINGS_TABS = ['profile', 'appearance', 'software'];
 
 const STORAGE_KEYS = {
   workspace: 'chanakya-nav-workspace',

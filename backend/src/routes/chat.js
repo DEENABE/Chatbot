@@ -687,11 +687,19 @@ chatRouter.post('/', requireAuth, async (request, response) => {
               (fileTask.kind === 'table' && isTableCleanup(trimmedMessage)));
           // Knowledge / workspace uploads answer exact data requests ("Show P110 to P115",
           // "calculate total amount") only when the message names their real IDs or columns.
+          // The last answer and the request that produced it ("Generate PDF" exports that answer;
+          // "calculate total amount" continues its ID range and sheet).
+          const answerIndex = history.findLastIndex(
+            (item) =>
+              item?.role === 'assistant' && typeof item.content === 'string' && item.content.trim(),
+          );
+          const previousAnswer = history[answerIndex]?.content;
           let knowledgeIds = [];
           if (!hasAttachments && !computerRequest && !fileAgentFirst && trimmedMessage)
             try {
               knowledgeIds = await knowledgeTaskScope(userId, trimmedMessage, {
                 workspaceId,
+                continuing: /_Source: /.test(previousAnswer || ''),
                 ...(folderScopeIds.length ? { documentIds: folderScopeIds } : {}),
               });
             } catch (error) {
@@ -704,19 +712,11 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             process.env.DOCINTEL_CHAT !== '0' &&
             (hasTextAttachments || !hasAttachments)
           ) {
-            // The last answer and the request that produced it ("Generate PDF" exports that answer;
-            // "calculate total amount" continues its ID range).
-            const answerIndex = history.findLastIndex(
-              (item) =>
-                item?.role === 'assistant' &&
-                typeof item.content === 'string' &&
-                item.content.trim(),
-            );
             const docResult = await runDocumentIntelligence({
               message: trimmedMessage,
               userId,
               documentIds: hasTextAttachments ? textDocumentIds : knowledgeIds,
-              previousAnswer: history[answerIndex]?.content,
+              previousAnswer,
               previousRequest:
                 answerIndex > 0
                   ? history

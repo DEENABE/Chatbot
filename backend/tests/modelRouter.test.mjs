@@ -47,7 +47,9 @@ test('discovers actual local tags and capabilities without static whitelist', as
 test('general and attachment requests use completion route without OS capability', () => {
   const route = selectModelRoute({ models, hasAttachments: true });
   assert.equal(route.route, 'general');
-  assert.equal(route.model, 'qwen:latest');
+  // The installed Qwen 3.5 is the default chat model.
+  assert.equal(route.model, 'qwen3.5:9b');
+  assert.equal(route.selection, 'default');
   assert.equal(route.keepAlive, '30s');
 });
 test('Windows requires discovered native tools and compounds carry the General model', () => {

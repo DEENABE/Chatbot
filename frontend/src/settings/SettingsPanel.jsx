@@ -3,7 +3,6 @@ import { Palette, UserRound, Cpu, X } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
 import ProfileSettings from '../profile/ProfileSettings.jsx';
-import ModelSettings from './ModelSettings.jsx';
 import AppearanceSettings from './AppearanceSettings.jsx';
 import SoftwareSourcesPanel from './SoftwareSourcesPanel.jsx';
 
@@ -11,7 +10,6 @@ import SoftwareSourcesPanel from './SoftwareSourcesPanel.jsx';
 // accessible names of the tabs.
 const SECTIONS = [
   { id: 'profile', icon: UserRound },
-  { id: 'models', icon: Cpu },
   { id: 'appearance', icon: Palette },
   { id: 'software', icon: Cpu },
 ];
@@ -42,9 +40,7 @@ export default function SettingsPanel() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-white">Settings</h2>
-            <p className="mt-1 text-xs text-stone-500">
-              Profile, model routing, software sources and appearance.
-            </p>
+            <p className="mt-1 text-xs text-stone-500">Profile, appearance and software sources.</p>
           </div>
           <button
             type="button"
@@ -91,7 +87,6 @@ export default function SettingsPanel() {
           className="pb-6"
         >
           {current === 'profile' && <ProfileSettings />}
-          {current === 'models' && <ModelSettings />}
           {current === 'appearance' && <AppearanceSettings />}
           {current === 'software' && <SoftwareSourcesPanel />}
         </div>

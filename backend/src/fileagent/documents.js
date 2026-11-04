@@ -18,7 +18,9 @@ import { zip } from './writers.js';
 // ---------- Markdown → blocks ----------
 export function markdownToBlocks(markdown) {
   const blocks = [];
-  const lines = String(markdown || '').replace(/\r/g, '').split('\n');
+  const lines = String(markdown || '')
+    .replace(/\r/g, '')
+    .split('\n');
   let para = [];
   let bullets = null;
   const flushPara = () => {
@@ -41,7 +43,11 @@ export function markdownToBlocks(markdown) {
     if (heading) {
       flushPara();
       flushBullets();
-      blocks.push({ type: 'heading', level: Math.min(3, heading[1].length), text: heading[2].trim() });
+      blocks.push({
+        type: 'heading',
+        level: Math.min(3, heading[1].length),
+        text: heading[2].trim(),
+      });
       continue;
     }
     const boldHeading = trimmed.match(/^\*\*([^*]{2,80})\*\*:?$/);
@@ -77,7 +83,8 @@ export function markdownToBlocks(markdown) {
     if (/^_.*_$/.test(trimmed) || /^---+$/.test(trimmed)) {
       flushPara();
       flushBullets();
-      if (!/^---+$/.test(trimmed)) blocks.push({ type: 'paragraph', text: trimmed.slice(1, -1), italic: true });
+      if (!/^---+$/.test(trimmed))
+        blocks.push({ type: 'paragraph', text: trimmed.slice(1, -1), italic: true });
       continue;
     }
     flushBullets();
@@ -115,7 +122,8 @@ const xml = (s) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-const FONT = '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Nirmala UI" w:eastAsia="Calibri"/>';
+const FONT =
+  '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Nirmala UI" w:eastAsia="Calibri"/>';
 const runXml = ({ text, bold }, extra = '') =>
   `<w:r><w:rPr>${FONT}${bold ? '<w:b/><w:bCs/>' : ''}${extra}</w:rPr><w:t xml:space="preserve">${xml(text)}</w:t></w:r>`;
 const paraXml = (text, { style, extra = '', italic = false } = {}) =>
@@ -130,7 +138,8 @@ function tableXml(block) {
     `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${header ? '<w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>' : ''}</w:tcPr><w:p><w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>${runXml({ text: String(text ?? ''), bold: header }, '<w:sz w:val="18"/><w:szCs w:val="18"/>')}</w:p></w:tc>`;
   const row = (cells, header) =>
     `<w:tr>${header ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${Array.from({ length: cols }, (_, i) => cell(cells[i], header)).join('')}</w:tr>`;
-  const border = '<w:top w:val="single" w:sz="4" w:color="A6A6A6"/><w:left w:val="single" w:sz="4" w:color="A6A6A6"/><w:bottom w:val="single" w:sz="4" w:color="A6A6A6"/><w:right w:val="single" w:sz="4" w:color="A6A6A6"/><w:insideH w:val="single" w:sz="4" w:color="A6A6A6"/><w:insideV w:val="single" w:sz="4" w:color="A6A6A6"/>';
+  const border =
+    '<w:top w:val="single" w:sz="4" w:color="A6A6A6"/><w:left w:val="single" w:sz="4" w:color="A6A6A6"/><w:bottom w:val="single" w:sz="4" w:color="A6A6A6"/><w:right w:val="single" w:sz="4" w:color="A6A6A6"/><w:insideH w:val="single" w:sz="4" w:color="A6A6A6"/><w:insideV w:val="single" w:sz="4" w:color="A6A6A6"/>';
   return (
     `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${border}</w:tblBorders></w:tblPr>` +
     `<w:tblGrid>${Array.from({ length: cols }, () => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>` +
@@ -168,12 +177,21 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
   for (const b of blocks) {
     if (b.type === 'heading') body.push(paraXml(b.text, { style: `Heading${b.level || 1}` }));
     else if (b.type === 'paragraph') body.push(paraXml(b.text, { italic: b.italic }));
-    else if (b.type === 'bullets') for (const item of b.items) body.push(paraXml(item, { style: 'ListBullet' }));
+    // Code: one paragraph per line so indentation and line breaks survive.
+    else if (b.type === 'code')
+      for (const line of String(b.text).split('\n')) body.push(paraXml(line || ' '));
+    else if (b.type === 'bullets')
+      for (const item of b.items) body.push(paraXml(item, { style: 'ListBullet' }));
     else if (b.type === 'table') body.push(tableXml(b));
     else if (b.type === 'pagebreak') body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
     else if (b.type === 'chart') {
       if (b.title) body.push(paraXml(b.title, { style: 'Heading3' }));
-      body.push(tableXml({ columns: [b.labelTitle || 'Item', b.valueTitle || 'Value'], rows: b.labels.map((l, i) => [l, b.values[i]]) }));
+      body.push(
+        tableXml({
+          columns: [b.labelTitle || 'Item', b.valueTitle || 'Value'],
+          rows: b.labels.map((l, i) => [l, b.values[i]]),
+        }),
+      );
     }
   }
   const withHeader = typeof header === 'string' && header.trim();
@@ -209,8 +227,12 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
         '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
         '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
-        (withHeader ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : '') +
-        (pageNumbers ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : '') +
+        (withHeader
+          ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>'
+          : '') +
+        (pageNumbers
+          ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
+          : '') +
         '</Types>',
     },
     {
@@ -225,8 +247,12 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
         '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
-        (withHeader ? '<Relationship Id="rIdHdr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' : '') +
-        (pageNumbers ? '<Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' : '') +
+        (withHeader
+          ? '<Relationship Id="rIdHdr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>'
+          : '') +
+        (pageNumbers
+          ? '<Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
+          : '') +
         '</Relationships>',
     },
     { name: 'word/document.xml', data: document },
@@ -243,15 +269,21 @@ const html = (s) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-const inlineHtml = (text) => runs(text).map((r) => (r.bold ? `<b>${html(r.text)}</b>` : html(r.text))).join('');
+const inlineHtml = (text) =>
+  runs(text)
+    .map((r) => (r.bold ? `<b>${html(r.text)}</b>` : html(r.text)))
+    .join('');
 
 export function toHtml({ title, blocks }) {
   const body = [];
   if (title) body.push(`<h1 class="title">${html(title)}</h1>`);
   for (const b of blocks) {
-    if (b.type === 'heading') body.push(`<h${(b.level || 1) + 1}>${inlineHtml(b.text)}</h${(b.level || 1) + 1}>`);
-    else if (b.type === 'paragraph') body.push(`<p${b.italic ? ' class="note"' : ''}>${inlineHtml(b.text)}</p>`);
-    else if (b.type === 'bullets') body.push(`<ul>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ul>`);
+    if (b.type === 'heading')
+      body.push(`<h${(b.level || 1) + 1}>${inlineHtml(b.text)}</h${(b.level || 1) + 1}>`);
+    else if (b.type === 'paragraph')
+      body.push(`<p${b.italic ? ' class="note"' : ''}>${inlineHtml(b.text)}</p>`);
+    else if (b.type === 'bullets')
+      body.push(`<ul>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ul>`);
     else if (b.type === 'table')
       body.push(
         `<table><thead><tr>${b.columns.map((c) => `<th>${html(c)}</th>`).join('')}</tr></thead><tbody>${b.rows
@@ -281,11 +313,19 @@ export function findBrowser(env = process.env, exists = fsSync.existsSync) {
     path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'),
   ]);
   if (process.platform !== 'win32')
-    candidates.push('/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge');
+    candidates.push(
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/usr/bin/google-chrome',
+      '/usr/bin/microsoft-edge',
+    );
   return candidates.find((c) => exists(c)) || null;
 }
 
-export async function htmlToPdf(htmlText, { browser = findBrowser(), timeoutMs = 90_000, spawnImpl = spawn } = {}) {
+export async function htmlToPdf(
+  htmlText,
+  { browser = findBrowser(), timeoutMs = 90_000, spawnImpl = spawn } = {},
+) {
   if (!browser) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-pdf-'));
   const input = path.join(dir, 'report.html');
@@ -364,7 +404,13 @@ export function tableReportBlocks(tables, { maxRows = 500 } = {}) {
       type: 'paragraph',
       text: `${t.rows.length.toLocaleString('en-IN')} row(s), ${t.columns.length} column(s).${t.rows.length > maxRows ? ` The first ${maxRows} rows are shown; the Excel file has all rows.` : ''}`,
     });
-    blocks.push({ type: 'table', columns: t.columns.map(String), rows: t.rows.slice(0, maxRows).map((r) => r.map((v) => (v === null || v === undefined ? '' : String(v)))) });
+    blocks.push({
+      type: 'table',
+      columns: t.columns.map(String),
+      rows: t.rows
+        .slice(0, maxRows)
+        .map((r) => r.map((v) => (v === null || v === undefined ? '' : String(v)))),
+    });
   }
   return blocks;
 }

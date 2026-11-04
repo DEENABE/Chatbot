@@ -239,6 +239,18 @@ export function validateModelPreferences(value, models) {
 }
 
 const order = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+// The house default for everyday chat when nothing is pinned: an installed Qwen 3.5 that fits the
+// memory estimate is chosen before the size / GPU-fit heuristics (override with DEFAULT_CHAT_MODEL).
+const defaultChatModel = () =>
+  String(process.env.DEFAULT_CHAT_MODEL ?? 'qwen3.5')
+    .trim()
+    .toLowerCase();
+const defaultChatRank = (item) => {
+  const wanted = defaultChatModel();
+  return wanted && !CODE_MODEL.test(item.id) && String(item.id).toLowerCase().startsWith(wanted)
+    ? 0
+    : 1;
+};
 const CODE_MODEL = /coder|codellama|starcoder|codestral|codegemma|devstral/i;
 export const codeModelRank = (item) => (CODE_MODEL.test(`${item.id} ${item.family}`) ? 1 : 0);
 
@@ -282,8 +294,20 @@ export function selectModelRoute({
         ? 0
         : 1
       : 0;
+  // Without a saved or requested choice, everyday chat uses the default chat model when it is installed and fits.
+  // A specialist agent whose recommended family is installed (Documents → Gemma, Repair → Phi) keeps its own pick.
+  const specialistHinted =
+    agent &&
+    agent.id !== 'general-chat' &&
+    fitting.some((item) => Number.isFinite(hintRank(agent, item)));
+  const defaultPin =
+    route === 'general' && !hasImages && !specialistHinted
+      ? fitting.find((item) => defaultChatRank(item) === 0)?.id || ''
+      : '';
   const routePin =
-    preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] || requestedModel;
+    preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] ||
+    requestedModel ||
+    defaultPin;
   const agentPin = agent ? preferences.agentModels?.[agent.id] || '' : '';
   // Explicit choices win, most specific first: the agent's own pin, then the General / Windows model.
   const pins = [agentPin, routePin].filter(Boolean);
@@ -294,7 +318,7 @@ export function selectModelRoute({
   for (const tag of pins) {
     selected = fitting.find((item) => matches(item, tag));
     if (selected) {
-      source = tag === agentPin ? 'pinned-agent' : 'pinned';
+      source = tag === agentPin ? 'pinned-agent' : tag === defaultPin ? 'default' : 'pinned';
       break;
     }
   }
@@ -356,7 +380,8 @@ export function selectModelRoute({
       (a, b) =>
         codeModelRank(a) - codeModelRank(b) ||
         Number(/^qwen/i.test(b.family) || /^qwen/i.test(b.id)) -
-          Number(/^qwen/i.test(a.family) || /^qwen/i.test(a.id)) || a.size - b.size,
+          Number(/^qwen/i.test(a.family) || /^qwen/i.test(a.id)) ||
+        a.size - b.size,
     );
   const general =
     generalCandidates.find((item) => item.id === preferences.generalModel) || generalCandidates[0];

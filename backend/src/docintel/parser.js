@@ -10,7 +10,7 @@ import { DocIntelError } from './errors.js';
 import { LIMITS, validateFile } from './formats.js';
 import { display, isBlank } from './values.js';
 import { sofficeConvert } from './libreoffice.js';
-import { markupToText, parsePptx } from './presentation.js';
+import { decodeEntities, markupToText, parsePptx } from './presentation.js';
 
 /**
  * DocumentParser: one structured model for every supported format.
@@ -171,7 +171,131 @@ function cellValue(cell) {
   return { value: String(v) };
 }
 
+// Workbooks above this size are read with ExcelJS's streaming reader: the in-memory
+// model needs minutes (and gigabytes) for a 13 MB / 200k-row file, streaming ~15 s.
+const STREAMING_WORKBOOK_BYTES = 4 * 1024 * 1024;
+
+/** Sheet order, names and visibility from xl/workbook.xml (+ rels), keyed by sheetN.xml number. */
+async function workbookSheets(filePath) {
+  const zip = await JSZip.loadAsync(await fs.readFile(filePath));
+  const book = (await zip.file('xl/workbook.xml')?.async('string')) || '';
+  const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) || '';
+  const targets = new Map(
+    [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [
+      m[0].match(/\bId="([^"]+)"/)?.[1],
+      m[0].match(/\bTarget="([^"]+)"/)?.[1] || '',
+    ]),
+  );
+  return [...book.matchAll(/<sheet\b[^>]*>/g)].map((m, order) => {
+    const attr = (name) => m[0].match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
+    const target = targets.get(attr('r:id')) || '';
+    return {
+      order,
+      file: Number(target.match(/sheet(\d+)\.xml$/i)?.[1]),
+      name: decodeEntities(attr('name') || `Sheet${order + 1}`),
+      state: attr('state') || 'visible',
+    };
+  });
+}
+
+/** Values-only workbook read for large files: real sheet row numbers, formula results, no styles/merges. */
+async function parseWorkbookStreaming(filePath, warnings) {
+  let meta;
+  try {
+    meta = await workbookSheets(filePath);
+  } catch {
+    meta = [];
+  }
+  const sheets = new Map();
+  let uncalculated = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const reader = new ExcelJS.stream.xlsx.WorkbookReader();
+      reader.on('worksheet', (ws) => {
+        const matrix = [];
+        sheets.set(ws.id, matrix);
+        ws.on('row', (row) => {
+          if (row.number > LIMITS.maxRows + 50) {
+            reject(
+              new DocIntelError(
+                'TOO_LARGE',
+                `A sheet has more than ${LIMITS.maxRows.toLocaleString('en-IN')} rows — too many to process safely.`,
+                { status: 413 },
+              ),
+            );
+            return;
+          }
+          const values = [];
+          let formulas = null;
+          let errors = null;
+          const cells = row.values || [];
+          const width = Math.min(cells.length - 1, LIMITS.maxColumns);
+          for (let c = 1; c <= width; c++) {
+            const info = cellValue({ value: cells[c] });
+            values.push(info.value);
+            if (info.formula) (formulas ||= {})[c - 1] = info.formula;
+            if (info.uncalculated) uncalculated++;
+            if (info.error) (errors ||= {})[c - 1] = info.error;
+          }
+          matrix.push({
+            ref: row.number,
+            values,
+            ...(formulas ? { formulas } : {}),
+            ...(errors ? { errors } : {}),
+          });
+        });
+      });
+      reader.on('end', resolve);
+      reader.on('error', reject);
+      reader.read(filePath, {
+        entries: 'emit',
+        sharedStrings: 'cache',
+        styles: 'cache',
+        hyperlinks: 'ignore',
+        worksheets: 'emit',
+      });
+    });
+  } catch (error) {
+    if (error instanceof DocIntelError) throw error;
+    throw new DocIntelError(
+      'CORRUPT_FILE',
+      'The workbook could not be opened. It may be damaged, encrypted, or not a real Excel file.',
+      { details: { reason: String(error?.message).slice(0, 200) } },
+    );
+  }
+  const ordered = [...sheets.keys()]
+    .map((id) => ({ id, info: meta.find((m) => m.file === Number(id)) }))
+    .sort((a, b) => (a.info?.order ?? a.id) - (b.info?.order ?? b.id));
+  const tables = [];
+  const summary = [];
+  for (const { id, info } of ordered) {
+    const name = info?.name || `Sheet${id}`;
+    const table = buildTable(name, sheets.get(id), { kind: 'sheet', sheet: name });
+    summary.push({
+      name,
+      state: info?.state || 'visible',
+      rows: table ? table.rows.length : 0,
+      columns: table ? table.columns.length : 0,
+      empty: !table,
+    });
+    if (!table) continue;
+    if (info?.state && info.state !== 'visible')
+      table.warnings.push(`Sheet "${name}" is hidden in Excel.`);
+    tables.push(table);
+  }
+  warnings.push(
+    'Large workbook: read in fast mode (values and formula results only; merged-cell layout is not checked).',
+  );
+  if (uncalculated)
+    warnings.push(
+      `${uncalculated} formula cell(s) have no saved result (the workbook was never recalculated). Those cells are reported as blank; recalculate in Excel/LibreOffice for exact values.`,
+    );
+  return { tables, metadata: { sheets: summary } };
+}
+
 async function parseWorkbook(filePath, ext, warnings) {
+  if ((await fs.stat(filePath)).size > STREAMING_WORKBOOK_BYTES)
+    return parseWorkbookStreaming(filePath, warnings);
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.readFile(filePath, {

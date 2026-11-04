@@ -1035,8 +1035,11 @@ export function markdownBlocks(text) {
 
 const EXPORT_VERB =
   /^\s*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|export|download|save|give(?:\s+me)?|convert|send|prepare|get)\b/i;
+// "PDF venum", "pdf la kudu", "I need this in Word": a wish instead of a verb.
+const EXPORT_WISH =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|send)\b/i;
 const EXPORT_FILLER =
-  /\b(?:please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|result|results|response|reply|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|ms|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|la|le|ah|aa|i|my|code|vba|macro|script|program|content|details|info|information|please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|result|results|response|reply|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|ms|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
 const REFERS_TO_ANSWER =
   /\b(?:this|that|it|above|previous|last|same)\b|\b(?:the|your) (?:answer|result|results|response|reply|table|output|data|records|rows)\b/i;
 
@@ -1047,7 +1050,16 @@ const REFERS_TO_ANSWER =
  */
 export function routeAnswerExport(message) {
   const text = String(message || '').trim();
-  if (!text || text.length > 160 || !EXPORT_VERB.test(text)) return null;
+  if (
+    !text ||
+    text.length > 160 ||
+    !(
+      EXPORT_VERB.test(text) ||
+      EXPORT_WISH.test(text) ||
+      /^\W*(?:pdf|word|docx|excel|xlsx|csv)\b/i.test(text)
+    )
+  )
+    return null;
   const output = wantedFormat(text);
   if (!['pdf', 'docx', 'xlsx', 'csv', 'json', 'md', 'txt', 'html'].includes(output)) return null;
   if (text.replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '')) return null;
@@ -1075,6 +1087,23 @@ const plainText = (text) =>
 export function answerBlocks(markdown) {
   const blocks = [];
   const tables = [];
+  // Fenced code keeps its lines (and blank lines) as one code block.
+  const segments = String(markdown || '')
+    .replace(/\r/g, '')
+    .split(/^```[^\n]*\n([\s\S]*?)^```[ \t]*$/m);
+  if (segments.length > 1) {
+    for (const [i, segment] of segments.entries()) {
+      if (i % 2) {
+        const code = segment.replace(/\n$/, '');
+        if (code.trim()) blocks.push({ type: 'code', text: code });
+        continue;
+      }
+      const part = answerBlocks(segment);
+      blocks.push(...part.blocks);
+      tables.push(...part.tables);
+    }
+    return { blocks, tables };
+  }
   const parts = String(markdown || '')
     .replace(/\r/g, '')
     // Download links, verification notes and pagers belong to the chat, not the file.
@@ -1837,6 +1866,12 @@ export async function runDocumentIntelligence({
     : [];
   if (documentIds.length && !docs.length) return null;
   let task = routeTask(message, docs);
+  // A follow-up stays on the sheet the previous answer used instead of asking "which sheet?".
+  const previousSheet = String(previousAnswer || '').match(/_Source: [^\n]*› sheet "([^"]+)"/)?.[1];
+  if (task?.action === 'clarify' && previousSheet && !/\bsheet\b/i.test(message)) {
+    const retry = routeTask(`${message} in sheet "${previousSheet}"`, docs);
+    if (retry && retry.action !== 'clarify') task = retry;
+  }
   if (!task) return null;
   const carried = followUpRange(task, message, previousRequest, previousAnswer);
   if (carried) task = { ...task, ids: carried };

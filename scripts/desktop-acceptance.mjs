@@ -252,11 +252,9 @@ try {
     'Profile edits persist in authenticated API',
     (await api('/auth/me')).user.displayName === 'QA Updated',
   );
-  await page.getByRole('tab', { name: 'models', exact: true }).click();
-  await page.getByText('Windows Agent', { exact: true }).waitFor();
   check(
-    'Windows Agent model and keep-alive selectors visible',
-    (await page.locator('form select').count()) >= 2,
+    'Settings has no model section (models are chosen in the composer)',
+    (await page.getByRole('tab', { name: 'models', exact: true }).count()) === 0,
   );
   await page.getByRole('button', { name: 'Close settings', exact: true }).click();
   check(

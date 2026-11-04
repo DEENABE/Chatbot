@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { config } from '../config.js';
-import { MAX_CHUNKS } from '../lib/chunkText.js';
+import { MAX_CHUNKS, MAX_STORED_CHUNKS, sampleEvenly } from '../lib/chunkText.js';
 import { ValidationError } from '../lib/validate.js';
 import {
   isArchive,
@@ -207,11 +207,28 @@ export async function indexDocumentFiles(
           name,
           status: 'extracting',
         });
-        const { text, chunks, tables } = await prepareDocument(file);
+        const prepared = await prepareDocument(file);
+        const { text, tables } = prepared;
+        let { chunks } = prepared;
         signal?.throwIfAborted();
         if (!chunks.length) throw new ValidationError('No extractable text was found.');
-        if (chunks.length > MAX_CHUNKS)
+        const rowCount = tables.reduce((n, t) => n + t.rows.length, 0);
+        // Large workbooks: every row is stored below (exact lookup, filters, totals, FTS5);
+        // their row chunks only feed semantic search, so an even sample is kept.
+        if (tables.length && chunks.length > MAX_CHUNKS)
+          chunks = sampleEvenly(chunks.length, MAX_CHUNKS).map((i) => chunks[i]);
+        if (chunks.length > MAX_STORED_CHUNKS)
           throw new ValidationError('Document is too large to index safely.');
+        // Long text documents: every chunk is keyword-searchable, a sample is embedded.
+        const embedIndexes =
+          chunks.length > MAX_CHUNKS ? sampleEvenly(chunks.length, MAX_CHUNKS) : null;
+        if (prepared.chunks.length > MAX_CHUNKS)
+          warnings.push({
+            name,
+            message: rowCount
+              ? `All ${rowCount.toLocaleString('en-IN')} rows are indexed for exact search and calculations; semantic search uses a representative sample.`
+              : 'All text is indexed for keyword search; semantic search uses a representative sample of this long document.',
+          });
         // Reindex into a fresh staging identity. The previous usable index
         // remains available through extraction, embedding and cancellation.
         documentId = randomUUID();
@@ -231,12 +248,19 @@ export async function indexDocumentFiles(
           status: 'indexing',
         });
         try {
-          const embedSignal = signal
-            ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
-            : AbortSignal.timeout(30_000);
-          await indexChunks({ documentId, filename: name, chunks }, userId, {
-            signal: embedSignal,
-          });
+          // Embedding time grows with the number of chunks (up to MAX_CHUNKS).
+          const embedTimeout = AbortSignal.timeout(Math.max(30_000, chunks.length * 60));
+          const embedSignal = signal ? AbortSignal.any([signal, embedTimeout]) : embedTimeout;
+          await indexChunks(
+            {
+              documentId,
+              filename: name,
+              chunks: embedIndexes ? embedIndexes.map((i) => chunks[i]) : chunks,
+              chunkIndexes: embedIndexes || undefined,
+            },
+            userId,
+            { signal: embedSignal },
+          );
         } catch (error) {
           signal?.throwIfAborted();
           keywordOnly = true;
@@ -260,7 +284,7 @@ export async function indexDocumentFiles(
           characters: text.length,
           chunks: chunks.length,
           sheets: tables.length,
-          rows: tables.reduce((n, t) => n + t.rows.length, 0),
+          rows: rowCount,
           relativePath: original.relativePath || undefined,
           folder: original.relativePath?.includes('/')
             ? original.relativePath.slice(0, original.relativePath.lastIndexOf('/'))

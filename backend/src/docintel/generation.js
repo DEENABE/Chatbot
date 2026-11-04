@@ -148,6 +148,7 @@ export function blocksToHtml({ title, blocks, header, footer = true }) {
         `<table><thead><tr>${b.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r) => `<tr>${b.columns.map((_, i) => `<td>${esc(display(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`,
       );
     else if (b.type === 'chart') body.push(`<figure>${barChartSvg(b)}</figure>`);
+    else if (b.type === 'code') body.push(`<pre class="code">${esc(b.text)}</pre>`);
     else if (b.type === 'pagebreak') body.push('<div class="pb"></div>');
   }
   const headerCss = header
@@ -167,6 +168,7 @@ p { margin: 0 0 7pt; } p.note { color: #57606a; font-style: italic; } ul { margi
 table { border-collapse: collapse; width: 100%; margin: 6pt 0 12pt; font-size: 8.5pt; } thead { display: table-header-group; } tr { page-break-inside: avoid; }
 th { background: #d9e2f3; text-align: left; } th, td { border: 1px solid #a6a6a6; padding: 3pt 5pt; vertical-align: top; }
 tbody tr:nth-child(even) td { background: #f6f8fa; } figure { margin: 8pt 0 12pt; page-break-inside: avoid; } .pb { page-break-after: always; }
+pre.code { font-family: Consolas, "Courier New", monospace; font-size: 9pt; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 4pt; padding: 6pt 8pt; white-space: pre-wrap; word-break: break-word; margin: 4pt 0 10pt; }
 </style></head><body>${body.join('\n')}</body></html>`;
 }
 
@@ -181,6 +183,7 @@ export function blocksToText({ title, blocks }, { markdown = false } = {}) {
           : `\n${b.text}\n${'-'.repeat(Math.min(60, b.text.length))}`,
       );
     else if (b.type === 'paragraph') out.push(b.text);
+    else if (b.type === 'code') out.push(markdown ? `\`\`\`\n${b.text}\n\`\`\`` : b.text);
     else if (b.type === 'bullets') out.push(b.items.map((i) => `- ${i}`).join('\n'));
     else if (b.type === 'table')
       out.push(

@@ -469,3 +469,51 @@ test('ordinary chat is unchanged: no Knowledge lookups without real IDs or colum
   assert.equal(routeAnswerExport('Generate PDF').action, 'export');
   chatReplies = [];
 });
+
+test('"PDF venum" after a code answer exports that answer, code lines intact', async () => {
+  for (const phrase of [
+    'pdf venum',
+    'I need this in PDF',
+    'give this code as pdf',
+    'PDF la kudu',
+    'convert it to pdf',
+  ])
+    assert.equal(routeAnswerExport(phrase)?.output, 'pdf', phrase);
+  assert.equal(routeAnswerExport('write a VBA macro that sorts a sheet'), null);
+  const vba = [
+    'Here is the VBA macro:',
+    '',
+    '```vba',
+    'Sub SortSheet()',
+    '',
+    '    Range("A1").Sort Key1:=Range("A2")',
+    'End Sub',
+    '```',
+    '',
+    'Run it with Alt+F8.',
+  ].join('\n');
+  chatReplies = ['THE MODEL SHOULD NOT BE ASKED'];
+  const r = await chat({
+    message: 'pdf venum',
+    history: [
+      { role: 'user', content: 'write a VBA macro that sorts a sheet' },
+      { role: 'assistant', content: vba },
+    ],
+  });
+  chatReplies = [];
+  const id = r.text.match(/#chanakya-output=([0-9a-f-]{36})/)?.[1];
+  assert.ok(id, r.text);
+  const word = await chat({
+    message: 'save it as word',
+    history: [
+      { role: 'user', content: 'write a VBA macro that sorts a sheet' },
+      { role: 'assistant', content: vba },
+    ],
+  });
+  const wordId = word.text.match(/#chanakya-output=([0-9a-f-]{36})/)?.[1];
+  const file = await fetch(`${base}/api/file-agent/outputs/${wordId}`, { headers: auth() });
+  const docx = await JSZip.loadAsync(Buffer.from(await file.arrayBuffer()));
+  const xml = await docx.file('word/document.xml').async('string');
+  assert.match(xml, /Sub SortSheet\(\)/);
+  assert.match(xml, /xml:space="preserve">    Range\(&quot;A1&quot;\)/);
+});
