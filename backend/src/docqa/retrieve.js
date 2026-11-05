@@ -18,6 +18,7 @@ import {
 } from './structuredStore.js';
 import { knowledgeDocumentIds } from '../services/documentsStore.js';
 import { answerWithPlanner, isAnalyticalQuestion } from './queryPlanner.js';
+import { coveredTokens, subjectTokens } from './queryRouter.js';
 
 const CONTEXT_BUDGET = Number(process.env.DOCQA_CONTEXT_CHARS || 7_000);
 const SMALL_TABLE_CHARS = 5_000;
@@ -85,6 +86,15 @@ export async function retrieveDocumentContext({
   documentIds,
   numCtx,
   keepAlive,
+  // Passages whose cosine similarity to the question is below this are not context, they are
+  // noise; null keeps every vector hit (the knowledge base and older callers).
+  minSimilarity = null,
+  // The question is about the documents as a whole ("summarize this"): an even sample of
+  // passages stands in when nothing matches its words.
+  broad = false,
+  // Text used for passage search when the question itself is elliptical ("what about the
+  // second point?" searches together with the question it follows).
+  searchText,
 }) {
   const question = String(message || '').trim();
   if (!question) return [];
@@ -210,8 +220,9 @@ export async function retrieveDocumentContext({
   }
 
   // 3) Text chunks: vector + keyword, fused with Reciprocal Rank Fusion
-  const [vectorHits, keywordHits] = await Promise.all([
-    searchChunks(question, Math.max(config.ragTopK, 6) + 2, userId, {
+  const passageQuery = String(searchText || '').trim() || question;
+  let [vectorHits, keywordHits] = await Promise.all([
+    searchChunks(passageQuery, Math.max(config.ragTopK, 6) + 2, userId, {
       documentIds: scopedIds,
       signal,
     }).catch((error) => {
@@ -219,8 +230,32 @@ export async function retrieveDocumentContext({
       console.error('[docqa] vector search failed:', error.message);
       return [];
     }),
-    Promise.resolve(searchTextChunks(question, userId, 8, scopedIds)),
+    Promise.resolve(searchTextChunks(passageQuery, userId, 8, scopedIds)),
   ]);
+  // The nearest vectors always exist, relevant or not. Without a cut-off an unrelated
+  // question pulls in arbitrary passages; a passage the keyword index also found stays.
+  if (minSimilarity != null && !broad) {
+    // The keyword index ORs every word, so "does this report mention the CEO's salary?"
+    // finds any passage containing "report". A passage counts only when it holds the
+    // question's subject words (one of up to two, two of more).
+    const subject = subjectTokens(passageQuery);
+    if (subject.length) {
+      const needed = subject.length <= 2 ? 1 : 2;
+      keywordHits = keywordHits.filter((hit) => coveredTokens(subject, hit.text).length >= needed);
+    }
+    const keywordKeys = new Set(keywordHits.map((hit) => `${hit.documentId}:${hit.chunkIndex}`));
+    const before = vectorHits.length;
+    vectorHits = vectorHits.filter(
+      (hit) =>
+        typeof hit.similarity !== 'number' ||
+        hit.similarity >= minSimilarity ||
+        keywordKeys.has(`${hit.documentId}:${hit.chunkIndex}`),
+    );
+    if (before !== vectorHits.length)
+      console.log(
+        `[docqa] relevance cut-off ${minSimilarity}: kept ${vectorHits.length}/${before} passage(s)`,
+      );
+  }
   const fused = new Map();
   const add = (list, weight) =>
     list.forEach((hit, rank) => {
@@ -231,7 +266,8 @@ export async function retrieveDocumentContext({
     });
   add(vectorHits, 1);
   add(keywordHits, 1);
-  if (!fused.size && documentIds) add(getDocumentChunks(scopedIds, userId, 6), 0.5);
+  if (!fused.size && documentIds && (broad || minSimilarity == null))
+    add(getDocumentChunks(scopedIds, userId, 6), 0.5);
   const ranked = [...fused.values()]
     .sort((a, b) => b.score - a.score)
     // A table doc already answered by exact rows / computed result needs no fuzzy row chunks.

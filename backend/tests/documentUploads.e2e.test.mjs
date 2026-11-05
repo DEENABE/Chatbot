@@ -517,3 +517,59 @@ test('"PDF venum" after a code answer exports that answer, code lines intact', a
   assert.match(xml, /Sub SortSheet\(\)/);
   assert.match(xml, /xml:space="preserve">    Range\(&quot;A1&quot;\)/);
 });
+
+test('a follow-up without new files answers from the latest upload, not an earlier one', async () => {
+  const conversationId = crypto.randomUUID();
+  const policy = await resumableUpload(
+    [
+      {
+        name: 'leave-policy.txt',
+        bytes: Buffer.from('Casual leave: every employee gets 12 days of casual leave a year.'),
+      },
+    ],
+    { purpose: 'attachment' },
+  );
+  const staff = await resumableUpload(
+    [
+      {
+        name: 'staff.csv',
+        bytes: Buffer.from(
+          'Employee,Department,Casual Leave Taken\nKavya,Sales,8\nRavi,Accounts,3\n',
+        ),
+      },
+    ],
+    { purpose: 'attachment' },
+  );
+  const sourceNames = (reply) =>
+    (reply.events.find((e) => e.type === 'sources')?.sources || []).map((s) => s.filename);
+
+  chatReplies = ['Twelve days.'];
+  const first = await chat({
+    conversationId,
+    message: 'how many casual leave days do employees get?',
+    attachmentIds: [policy.documents[0].id],
+  });
+  assert.deepEqual([...new Set(sourceNames(first))], ['leave-policy.txt']);
+  chatReplies = ['Kavya took 8.'];
+  const second = await chat({
+    conversationId,
+    message: 'how much casual leave did Kavya take?',
+    attachmentIds: [staff.documents[0].id],
+  });
+  assert.deepEqual([...new Set(sourceNames(second))], ['staff.csv']);
+
+  // No files on this turn: the earlier policy text matches "casual leave" too, but the
+  // question belongs to the spreadsheet uploaded last.
+  chatReplies = ['Ravi took 3.'];
+  const followUp = await chat({ conversationId, message: 'how much casual leave did Ravi take?' });
+  assert.deepEqual([...new Set(sourceNames(followUp))], ['staff.csv'], followUp.text);
+
+  // Naming the earlier file brings it back.
+  chatReplies = ['Twelve days.'];
+  const named = await chat({
+    conversationId,
+    message: 'what does the leave policy say about casual leave?',
+  });
+  assert.deepEqual([...new Set(sourceNames(named))], ['leave-policy.txt'], named.text);
+  chatReplies = [];
+});

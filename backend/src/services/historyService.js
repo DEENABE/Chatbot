@@ -55,8 +55,49 @@ export function getMessages(chatId) {
   }));
 }
 
+/**
+ * The latest question/answer pair of one of this user's conversations, and how that answer
+ * used the chat's uploads. Older answers without a stored route count as document answers
+ * when they cited sources.
+ * @returns {{question:string, mode:'document'|'general'|'hybrid'}|null}
+ */
+export function previousTurn(userId, conversationId) {
+  const rows = db
+    .prepare(
+      `SELECT m.role, m.content, m.sources, m.route FROM messages m JOIN chats c ON c.id = m.chatId
+       WHERE m.chatId = ? AND c.userId = ? AND m.role IN ('user','assistant')
+       ORDER BY m.createdAt DESC LIMIT 6`,
+    )
+    .all(conversationId, userId);
+  const answerAt = rows.findIndex(
+    (row) => row.role === 'assistant' && String(row.content || '').trim(),
+  );
+  if (answerAt < 0) return null;
+  const answer = rows[answerAt];
+  const question = rows.slice(answerAt + 1).find((row) => row.role === 'user')?.content || '';
+  let sources = [];
+  try {
+    sources = JSON.parse(answer.sources || '[]');
+  } catch {}
+  if (!Array.isArray(sources)) sources = [];
+  return {
+    question,
+    mode: answer.route || (sources.length ? 'document' : 'general'),
+    // The uploads that answer cited: a follow-up about it stays on them.
+    documentIds: [...new Set(sources.map((source) => source?.documentId).filter(Boolean))],
+  };
+}
+
 export async function appendHistory(entry, userId) {
-  const { conversationId, role, content, sources, attachmentIds = [], userMessageId } = entry;
+  const {
+    conversationId,
+    role,
+    content,
+    sources,
+    attachmentIds = [],
+    userMessageId,
+    route,
+  } = entry;
   const now = new Date().toISOString();
   if (userMessageId && (role !== 'user' || !isValidUuid(userMessageId)))
     throw new ValidationError('Invalid userMessageId.');
@@ -120,10 +161,19 @@ export async function appendHistory(entry, userId) {
     const attached = claimAttachments(attachmentIds, userId, conversationId);
     db.prepare(
       `
-    INSERT INTO messages (id, chatId, role, content, sources, createdAt,attachments)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO messages (id, chatId, role, content, sources, createdAt,attachments,route)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
-    ).run(messageId, conversationId, role, content, sourcesStr, now, JSON.stringify(attached));
+    ).run(
+      messageId,
+      conversationId,
+      role,
+      content,
+      sourcesStr,
+      now,
+      JSON.stringify(attached),
+      ['document', 'general', 'hybrid'].includes(route) ? route : null,
+    );
     return attached;
   })();
   try {

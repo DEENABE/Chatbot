@@ -3,6 +3,7 @@ import { listInstalledModels, showModel, listLoadedModels } from './ollamaServic
 import { getDb } from '../db/connection.js';
 import { agentProfile, hintRank } from './agentProfiles.js';
 import { isRemoteModel } from './localModelPolicy.js';
+import { emptyModelListHint } from './ollamaModelStore.js';
 import {
   getHardwareProfile,
   getCachedHardwareProfile,
@@ -353,11 +354,14 @@ export function selectModelRoute({
       'No installed local model with the required capabilities fits the available memory estimate. Close other memory-heavy apps or install a smaller local model. No computer action was performed.',
       503,
     );
-  if (!selected)
+  if (!selected) {
+    // Ollama answering with no models at all usually means it reads another models folder.
+    const hint = models.length ? '' : emptyModelListHint();
     throw fail(
-      `No installed local model supports ${required.join(' and ')} for the ${route === 'windows' ? 'Windows Agent' : 'General'} route. No computer action was performed.`,
+      `No installed local model supports ${required.join(' and ')} for the ${route === 'windows' ? 'Windows Agent' : 'General'} route. ${hint ? `${hint} ` : ''}No computer action was performed.`,
       503,
     );
+  }
   const requestedContext = Math.min(
     preferences.contextWindow || 8192,
     selected.contextWindow || 8192,

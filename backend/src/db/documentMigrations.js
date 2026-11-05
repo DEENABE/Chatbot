@@ -7,7 +7,9 @@ export function migrateDocuments(db) {
       workspaceId: 'TEXT',
       metadata: "TEXT NOT NULL DEFAULT '{}'",
     },
-    messages: { attachments: 'TEXT' },
+    // route: how an assistant answer used the chat's uploads (document / general / hybrid),
+    // so a follow-up continues in the same mode. NULL for older messages.
+    messages: { attachments: 'TEXT', route: 'TEXT' },
   })) {
     const existing = new Set(
       db

@@ -99,11 +99,32 @@ export async function searchChunks(
   if (!(await connection.tableNames()).includes(TABLE_NAME)) return [];
   const [queryVector] = await embed(query, { signal });
   const table = await connection.openTable(TABLE_NAME);
-  if (!documentIds) return table.vectorSearch(queryVector).limit(limit).toArray();
-  // This LanceDB version has camelCase filter issues. Filter via stable UUID
-  // row IDs before vector ranking, so unrelated documents cannot crowd out
-  // the attached file and never enter the model context.
-  return scopedVectorSearch(table, queryVector, documentIds, limit);
+  const hits = documentIds
+    ? // This LanceDB version has camelCase filter issues. Filter via stable UUID
+      // row IDs before vector ranking, so unrelated documents cannot crowd out
+      // the attached file and never enter the model context.
+      await scopedVectorSearch(table, queryVector, documentIds, limit)
+    : await table.vectorSearch(queryVector).limit(limit).toArray();
+  // `_distance` is squared L2, which only reads as relevance for unit vectors. Cosine
+  // similarity is comparable across embedding models, so relevance thresholds use it.
+  return hits.map((hit) => ({ ...hit, similarity: cosineSimilarity(queryVector, hit.vector) }));
+}
+
+/** Cosine similarity of two vectors (arrays or Arrow vectors); null when either is unusable. */
+export function cosineSimilarity(a, b) {
+  if (!a || !b) return null;
+  const x = Array.from(a);
+  const y = Array.from(b);
+  if (!x.length || x.length !== y.length) return null;
+  let dot = 0,
+    nx = 0,
+    ny = 0;
+  for (let i = 0; i < x.length; i++) {
+    dot += x[i] * y[i];
+    nx += x[i] * x[i];
+    ny += y[i] * y[i];
+  }
+  return nx && ny ? dot / Math.sqrt(nx * ny) : null;
 }
 
 export async function scopedVectorSearch(table, queryVector, documentIds, limit) {

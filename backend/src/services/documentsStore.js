@@ -4,6 +4,7 @@ import { deleteDocumentStructure } from '../docqa/structuredStore.js';
 import { forgetOriginal } from '../docintel/originals.js';
 import { ValidationError } from '../lib/validate.js';
 import { isValidUuid } from '../lib/validateUuid.js';
+import { pickConversationDocuments } from '../docqa/conversationScope.js';
 
 function decode(row) {
   if (!row) return null;
@@ -149,6 +150,44 @@ export function conversationDocumentIds(userId, conversationId) {
     )
     .all(userId, conversationId)
     .map((r) => r.id);
+}
+
+/** This user's uploads in one conversation, newest first (never another user's or chat's). */
+export function conversationDocuments(userId, conversationId) {
+  return db
+    .prepare(
+      "SELECT id, name, metadata FROM documents WHERE userId = ? AND purpose = 'attachment' AND conversationId = ? ORDER BY createdAt DESC LIMIT 100",
+    )
+    .all(userId, conversationId)
+    .map(({ id, name, metadata }) => {
+      let kind;
+      try {
+        kind = JSON.parse(metadata || '{}').kind;
+      } catch {}
+      return { id, name, kind };
+    });
+}
+
+/** Uploads a follow-up question is about: the files it names, else the latest upload. */
+export function conversationFocusDocumentIds(userId, conversationId, message, preferredIds = []) {
+  const documents = db
+    .prepare(
+      "SELECT id, name FROM documents WHERE userId = ? AND purpose = 'attachment' AND conversationId = ? ORDER BY createdAt DESC LIMIT 100",
+    )
+    .all(userId, conversationId);
+  if (documents.length <= 1) return documents.map((doc) => doc.id);
+  const latest = db
+    .prepare(
+      `SELECT m.attachments FROM messages m JOIN chats c ON c.id = m.chatId
+       WHERE m.chatId = ? AND c.userId = ? AND m.role = 'user' AND IFNULL(m.attachments, '[]') != '[]'
+       ORDER BY m.createdAt DESC LIMIT 1`,
+    )
+    .get(conversationId, userId);
+  let latestIds = [];
+  try {
+    latestIds = JSON.parse(latest?.attachments || '[]').map((a) => a?.id);
+  } catch {}
+  return pickConversationDocuments(documents, latestIds, message, preferredIds);
 }
 
 export function knowledgeDocumentIds(userId) {
