@@ -1,4 +1,5 @@
 // Application-independent admission. No executable path is derived here.
+import { isCommandReference } from './CommandReference.js';
 // Windows item names that contain "and" but are one name, not two steps.
 export const AND_NAMED_ITEM = /^(?:programs and features|apps and features|devices and printers)$/i;
 // Politeness/filler around the app name. Only removes words; the remainder is still just a name to be resolved.
@@ -22,6 +23,8 @@ function normaliseRequest(text) {
   return text.trim();
 }
 export function appLaunchTask(message) {
+  // Only a genuine imperative launches an app: "open notepad போன்ற கட்டளைகள்..." cites the command as an example.
+  if (isCommandReference(String(message || ''))) return null;
   const text = normaliseRequest(String(message || '').trim());
   if (
     /^(?:please\s+)?(?:refresh|rescan|reload) (?:the )?(?:installed )?app(?:lication)?(?:s| registry| list)?[.!]?$/i.test(

@@ -255,5 +255,72 @@ export function compareDocuments(a, b) {
     }
   }
   const text = a.kind === 'spreadsheet' && b.kind === 'spreadsheet' ? null : compareText(a, b);
-  return { a: a.name, b: b.name, text, tables };
+  const sections = compareSections(a, b);
+  const schema = a.kind === 'json' && b.kind === 'json' ? compareJsonSchemas(a.text, b.text) : null;
+  return { a: a.name, b: b.name, text, tables, ...(sections ? { sections } : {}), ...(schema ? { schema } : {}) };
 }
+
+/** Section-by-section differences for documents with headings (DOCX, Markdown, PPTX, RTF). */
+export function compareSections(a, b) {
+  if (!a.sections?.length || !b.sections?.length || !a.blocks || !b.blocks) return null;
+  const body = (doc, s) =>
+    doc.blocks
+      .filter((x) => x.index > s.start - (s.level ? 0 : 1) && x.index <= s.end && x.type !== 'heading')
+      .map((x) => clean(x.type === 'list' ? x.items.join(' ') : x.type === 'table' ? x.rows.map((r) => r.join(' ')).join(' ') : x.text))
+      .join(' ');
+  const mapB = new Map(b.sections.map((s) => [normKey(s.title), s]));
+  const seen = new Set();
+  const added = [];
+  const removed = [];
+  const changed = [];
+  let same = 0;
+  for (const s of a.sections) {
+    const k = normKey(s.title);
+    const other = mapB.get(k);
+    if (!other) {
+      removed.push(s.title);
+      continue;
+    }
+    seen.add(k);
+    const ta = body(a, s);
+    const tb = body(b, other);
+    if (ta === tb) same++;
+    else changed.push({ section: s.title, similarity: Math.round(similarity(ta, tb) * 100), before: ta.slice(0, 300), after: tb.slice(0, 300) });
+  }
+  for (const s of b.sections) if (!seen.has(normKey(s.title))) added.push(s.title);
+  return { same, added, removed, changed, counts: { added: added.length, removed: removed.length, changed: changed.length } };
+}
+
+/** Structure of a JSON value: path → type set ("$.items[].price" → number). */
+export function jsonSchema(value, prefix = '$', out = new Map(), depth = 0) {
+  const type = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  if (!out.has(prefix)) out.set(prefix, new Set());
+  out.get(prefix).add(type);
+  if (depth > 12) return out;
+  if (type === 'array') for (const item of value.slice(0, 500)) jsonSchema(item, `${prefix}[]`, out, depth + 1);
+  else if (type === 'object')
+    for (const [k, v] of Object.entries(value).slice(0, 500)) jsonSchema(v, `${prefix}.${k}`, out, depth + 1);
+  return out;
+}
+
+/** Schema check between two JSON documents: fields added, removed and with changed types. */
+export function compareJsonSchemas(textA, textB) {
+  let a;
+  let b;
+  try {
+    a = JSON.parse(textA);
+    b = JSON.parse(textB);
+  } catch {
+    return null;
+  }
+  const sa = jsonSchema(a);
+  const sb = jsonSchema(b);
+  const types = (s) => [...s].sort().join('|');
+  const added = [...sb.keys()].filter((k) => !sa.has(k));
+  const removed = [...sa.keys()].filter((k) => !sb.has(k));
+  const changed = [...sa.keys()]
+    .filter((k) => sb.has(k) && types(sa.get(k)) !== types(sb.get(k)))
+    .map((path) => ({ path, before: types(sa.get(path)), after: types(sb.get(path)) }));
+  return { compatible: !removed.length && !changed.length, added, removed, changed, fields: { a: sa.size, b: sb.size } };
+}
+

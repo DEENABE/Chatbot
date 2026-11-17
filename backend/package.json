@@ -6,7 +6,13 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "router:dataset": "node src/router/ml/dataset/build.js",
+    "router:dataset:check": "node src/router/ml/dataset/build.js --check",
+    "router:train": "node src/router/ml/train.js",
+    "router:eval": "node src/router/ml/evaluation.js",
+    "router:predict": "node src/router/ml/predict.js",
+    "router:test": "node --test tests/hybridRouter.test.mjs tests/hybridRouting.e2e.test.mjs"
   },
   "dependencies": {
     "@lancedb/lancedb": "^0.18.2",

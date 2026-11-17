@@ -176,7 +176,13 @@ export class AppDiscoveryService {
           {
             windowsHide: true,
             env: desktopHelperEnvironment(),
-            timeout: 40000,
+            // A full scan (first launch, periodic refresh) measured 107 s on a busy 16-thread laptop; 40 s made it fail
+            // and leave only built-in system entries. Targeted lookups stop early and keep the short limit.
+            timeout: query
+              ? 40000
+              : Number(process.env.APP_DISCOVERY_TIMEOUT_MS) > 0
+                ? Number(process.env.APP_DISCOVERY_TIMEOUT_MS)
+                : 120000,
             maxBuffer: 8 * 1024 * 1024,
             encoding: 'utf8',
           },

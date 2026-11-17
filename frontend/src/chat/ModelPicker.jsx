@@ -78,8 +78,10 @@ export default function ModelPicker() {
     }
   };
 
-  const name = modelId ? shortModelName(modelId) : 'No model';
-  const summary = `${name} · ${effort.label} effort · ${contextLabel(context)} context`;
+  // The trigger never names a model: answers are routed per question (complex ones may use several local
+  // models), so one model name would be misleading. The menu still lets the person pin a model.
+  const automatic = !preferences?.generalModel;
+  const summary = `${effort.label} effort · ${contextLabel(context)} context`;
 
   return (
     <div ref={rootRef} className="relative min-w-0">
@@ -89,16 +91,13 @@ export default function ModelPicker() {
         disabled={!user}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Model: ${summary}`}
+        aria-label={`Answer settings: ${summary}`}
         title={summary}
         className="flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-[11px] text-stone-400 transition-colors hover:bg-white/5 hover:text-stone-200 disabled:opacity-40 cursor-pointer"
       >
-        <Cpu size={13} className="shrink-0 min-[420px]:hidden" />
-        <span className="hidden min-w-0 truncate font-medium text-stone-300 min-[420px]:inline max-w-[8rem] sm:max-w-[10rem]">
-          {name}
-        </span>
-        <span className="hidden shrink-0 whitespace-nowrap text-stone-500 sm:inline">
-          · {effort.label} · {contextLabel(context)}
+        <Cpu size={13} className="shrink-0" />
+        <span className="hidden shrink-0 whitespace-nowrap text-stone-400 min-[420px]:inline">
+          {effort.label} · {contextLabel(context)}
         </span>
         {busy ? (
           <LoaderCircle
@@ -133,14 +132,34 @@ export default function ModelPicker() {
                     : 'No local model found. Start Ollama.'}
                 </p>
               )}
+              {installed.length > 0 && (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={automatic}
+                  disabled={saving}
+                  onClick={() => !automatic && save({ generalModel: '' })}
+                  className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-stone-300 hover:bg-white/5 disabled:opacity-60 cursor-pointer"
+                >
+                  <span className="min-w-0 flex-1 truncate">Automatic</span>
+                  <span className="shrink-0 text-[10px] text-stone-600">best per question</span>
+                  <Check
+                    size={12}
+                    className={`shrink-0 ${automatic ? '' : 'invisible'}`}
+                    style={{ color: accent }}
+                  />
+                </button>
+              )}
               {installed.map((model) => (
                 <button
                   key={model.id}
                   type="button"
                   role="menuitemradio"
-                  aria-checked={model.id === modelId}
+                  aria-checked={!automatic && model.id === modelId}
                   disabled={saving}
-                  onClick={() => model.id !== modelId && save({ generalModel: model.id })}
+                  onClick={() =>
+                    (automatic || model.id !== modelId) && save({ generalModel: model.id })
+                  }
                   className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-stone-300 hover:bg-white/5 disabled:opacity-60 cursor-pointer"
                 >
                   <span className="min-w-0 flex-1 truncate">{shortModelName(model.id)}</span>
@@ -151,7 +170,7 @@ export default function ModelPicker() {
                   )}
                   <Check
                     size={12}
-                    className={`shrink-0 ${model.id === modelId ? '' : 'invisible'}`}
+                    className={`shrink-0 ${!automatic && model.id === modelId ? '' : 'invisible'}`}
                     style={{ color: accent }}
                   />
                 </button>

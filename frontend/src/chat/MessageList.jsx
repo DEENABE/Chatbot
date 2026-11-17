@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import RichMessage from './RichMessage.jsx';
+import GenerationStatus from './GenerationStatus.jsx';
 import { hasMarkdownTable } from './markdownTables.js';
 import { useAppStore } from '../stores/useAppStore.js';
 import { presets } from '../animations/presets.js';
@@ -22,7 +23,6 @@ export default function MessageList() {
   const messages = useAppStore((state) => state.activeMessages);
   const isGenerating = useAppStore((state) => state.isGenerating);
   const settings = useAppStore((state) => state.settings);
-  const generationStatus = useAppStore((state) => state.generationStatus);
   const setInputText = useAppStore((state) => state.setInputText);
   const pendingRepairFeedback = useAppStore((state) => state.pendingRepairFeedback);
   const submitRepairFeedback = useAppStore((state) => state.submitRepairFeedback);
@@ -209,11 +209,7 @@ export default function MessageList() {
                     <div className="space-y-2">
                       <div className="markdown prose prose-invert select-text">
                         <RichMessage content={message.content || ''} accent={accent} />
-                        {isGenerating && isLast && !message.content && (
-                          <span className="text-stone-400" role="status">
-                            {generationStatus}…
-                          </span>
-                        )}
+                        {isGenerating && isLast && !message.content && <GenerationStatus />}
                         {isGenerating && isLast && (
                           <motion.span
                             animate={{ opacity: [0, 1, 0] }}
@@ -222,6 +218,8 @@ export default function MessageList() {
                             style={{ backgroundColor: accent }}
                           />
                         )}
+                        {/* While text streams: "Generating…", then "Almost done…" on a long answer. */}
+                        {isGenerating && isLast && message.content && <GenerationStatus hasContent />}
                       </div>
 
                       {/* Action buttons */}

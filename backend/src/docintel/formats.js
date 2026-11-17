@@ -89,12 +89,56 @@ export const FORMATS = Object.freeze({
   '.yaml': { kind: 'text', mime: 'application/yaml', text: true, native: true },
   '.yml': { kind: 'text', mime: 'application/yaml', text: true, native: true },
   '.json': { kind: 'json', mime: 'application/json', text: true, native: true },
+  // One JSON value per line (logs, exports); each object line is a record.
+  '.jsonl': { kind: 'json', mime: 'application/jsonl', text: true, native: true, lines: true },
+  '.ndjson': { kind: 'json', mime: 'application/x-ndjson', text: true, native: true, lines: true },
+  // Rich Text: control words are stripped; text, paragraphs and simple tables are kept.
+  '.rtf': {
+    kind: 'word',
+    mime: 'application/rtf',
+    signatures: [Buffer.from('{\\rtf')],
+    text: true,
+    native: true,
+    rtf: true,
+  },
+  '.ppt': {
+    kind: 'text',
+    mime: 'application/vnd.ms-powerpoint',
+    signatures: OLE,
+    native: false,
+    via: '.pptx',
+    presentation: true,
+  },
 });
+
+/**
+ * Plain-language reason for a file type that cannot be read, with what to do instead.
+ * Used for uploads and chat requests so an unsupported file is explained, never a crash.
+ */
+const UNSUPPORTED_HINTS = [
+  [/^\.(?:exe|dll|msi|bat|cmd|ps1|vbs|scr|com|sys|jar|apk|app|dmg|so|bin)$/, 'is a program or script. Programs are never opened or run here.'],
+  [/^\.(?:mp3|wav|aac|flac|ogg|m4a|wma)$/, 'is an audio file. Audio cannot be read as a document.'],
+  [/^\.(?:mp4|avi|mkv|mov|wmv|webm|flv)$/, 'is a video file. Videos cannot be read as documents.'],
+  [/^\.(?:png|jpe?g|gif|bmp|webp|tiff?|heic|svg)$/, 'is an image. Attach it in chat with a vision model selected to ask about it, or put it inside a PDF for OCR.'],
+  [/^\.(?:7z|tar|gz|tgz|bz2|xz|zst|cab|iso)$/, 'is an archive type that is not opened here. Use ZIP or RAR, or extract it first.'],
+  [/^\.(?:dwg|dxf|psd|ai|indd|sketch|fig|blend|max|skp)$/, 'is a design/CAD file. Export it to PDF first.'],
+  [/^\.(?:odt|ods|odp|pages|numbers|key|wps|wpd)$/, 'is not a supported office format. Save it as DOCX, XLSX or PPTX first.'],
+  [/^\.(?:db|sqlite|mdb|accdb|sql|bak)$/, 'is a database file. Export the table to CSV or Excel first.'],
+  [/^\.(?:eml|msg|pst|ost)$/, 'is an e-mail file. Save the message as PDF or text first.'],
+];
+export function explainUnsupported(name) {
+  const ext = extOf(name);
+  const supported = 'PDF, DOC/DOCX, RTF, TXT, MD, XLS/XLSX/XLSM, CSV, TSV, JSON, JSONL, XML, HTML, YAML, PPT/PPTX, ZIP and RAR';
+  if (!ext) return `"${name}" has no file extension, so its type is unknown. Supported: ${supported}.`;
+  const hint = UNSUPPORTED_HINTS.find(([re]) => re.test(ext))?.[1];
+  return `${ext.toUpperCase().slice(1)} files are not supported${hint ? `: "${name}" ${hint}` : '.'} Supported: ${supported}.`;
+}
 
 export const OUTPUT_MIME = Object.freeze({
   pdf: 'application/pdf',
   docx: FORMATS['.docx'].mime,
   xlsx: FORMATS['.xlsx'].mime,
+  pptx: FORMATS['.pptx'].mime,
   csv: 'text/csv; charset=utf-8',
   tsv: 'text/tab-separated-values; charset=utf-8',
   txt: 'text/plain; charset=utf-8',
@@ -216,11 +260,7 @@ export function inspectZipContainer(buffer, { required } = {}) {
 export async function validateFile(filePath, originalName, { mime } = {}) {
   const ext = extOf(originalName);
   const format = FORMATS[ext];
-  if (!format)
-    throw new DocIntelError(
-      'UNSUPPORTED_FORMAT',
-      `"${ext || 'no extension'}" files are not supported. Supported: ${Object.keys(FORMATS).join(', ')}.`,
-    );
+  if (!format) throw new DocIntelError('UNSUPPORTED_FORMAT', explainUnsupported(originalName));
   let stat;
   try {
     stat = await fs.stat(filePath);

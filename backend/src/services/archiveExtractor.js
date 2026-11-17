@@ -22,7 +22,117 @@ export const ARCHIVE_LIMITS = Object.freeze({
   maxExpandedBytes: Number(process.env.ARCHIVE_MAX_EXPANDED_MB || 2_048) * 1024 * 1024,
   maxInMemoryZipBytes: 200 * 1024 * 1024,
   timeoutMs: 5 * 60_000,
+  // One entry expanding more than this many times (and past 1 MB) is treated as a zip bomb.
+  maxEntryRatio: Number(process.env.ARCHIVE_MAX_RATIO || 200),
+  minRatioCheckBytes: 1024 * 1024,
 });
+
+/** Entry name that would land outside the extraction folder (Zip Slip) or is otherwise unsafe. */
+export function unsafeEntryName(name) {
+  const n = String(name || '').replace(/\\/g, '/');
+  return (
+    !n ||
+    n.startsWith('/') ||
+    /^[a-z]:/i.test(n) ||
+    n.split('/').includes('..') ||
+    /[\x00-\x1f]/.test(n) ||
+    n.length > 1024
+  );
+}
+
+/**
+ * Reads a ZIP central directory without inflating anything: entry count, declared sizes,
+ * per-entry compression ratio, unsafe names and encrypted entries. Throws before extraction.
+ */
+export async function inspectZipDirectory(filePath) {
+  const handle = await fs.open(filePath, 'r');
+  try {
+    const { size } = await handle.stat();
+    const tailSize = Math.min(size, 65_557);
+    const tail = Buffer.alloc(tailSize);
+    await handle.read(tail, 0, tailSize, size - tailSize);
+    let end = -1;
+    for (let i = tail.length - 22; i >= 0; i--)
+      if (tail.readUInt32LE(i) === 0x06054b50) {
+        end = i;
+        break;
+      }
+    if (end < 0) throw new ValidationError('The ZIP file is damaged and could not be opened.');
+    const count = tail.readUInt16LE(end + 10);
+    const dirSize = tail.readUInt32LE(end + 12);
+    const dirOffset = tail.readUInt32LE(end + 16);
+    if (count === 0xffff || dirOffset === 0xffffffff || count > ARCHIVE_LIMITS.maxEntries)
+      throw new ValidationError(
+        `The archive has more than ${ARCHIVE_LIMITS.maxEntries.toLocaleString('en-IN')} entries or is too large (ZIP64) to open safely.`,
+      );
+    if (dirOffset + dirSize > size || dirSize > 64 * 1024 * 1024)
+      throw new ValidationError('The ZIP file is damaged and could not be opened.');
+    const dir = Buffer.alloc(dirSize);
+    await handle.read(dir, 0, dirSize, dirOffset);
+    let cursor = 0;
+    let expanded = 0;
+    let entries = 0;
+    let encrypted = 0;
+    for (let i = 0; i < count; i++) {
+      if (cursor + 46 > dir.length || dir.readUInt32LE(cursor) !== 0x02014b50)
+        throw new ValidationError('The ZIP file is damaged and could not be opened.');
+      const flags = dir.readUInt16LE(cursor + 8);
+      const compressed = dir.readUInt32LE(cursor + 20);
+      const uncompressed = dir.readUInt32LE(cursor + 24);
+      const nameLength = dir.readUInt16LE(cursor + 28);
+      const extra = dir.readUInt16LE(cursor + 30);
+      const comment = dir.readUInt16LE(cursor + 32);
+      const name = dir.subarray(cursor + 46, cursor + 46 + nameLength).toString('utf8');
+      cursor += 46 + nameLength + extra + comment;
+      if (unsafeEntryName(name))
+        throw new ValidationError(
+          `The archive contains an unsafe file path ("${name.slice(0, 80)}") that points outside the archive folder. It was not opened.`,
+        );
+      if (name.endsWith('/')) continue;
+      entries++;
+      if (flags & 1) encrypted++;
+      if (uncompressed === 0xffffffff || compressed === 0xffffffff)
+        throw new ValidationError('The archive contains an entry too large to open safely.');
+      if (
+        uncompressed > ARCHIVE_LIMITS.minRatioCheckBytes &&
+        uncompressed / Math.max(1, compressed) > ARCHIVE_LIMITS.maxEntryRatio
+      )
+        throw new ValidationError(
+          `"${name.slice(0, 80)}" expands ${Math.round(uncompressed / Math.max(1, compressed))}× — this looks like a decompression bomb, so the archive was not opened.`,
+        );
+      expanded += uncompressed;
+    }
+    assertWithinLimits({ entries, expanded });
+    return { entries, expanded, encrypted };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function folderBytes(dir) {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const current = stack.pop();
+    let items;
+    try {
+      items = await fs.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const item of items) {
+      const full = path.join(current, item.name);
+      if (item.isDirectory()) stack.push(full);
+      else
+        try {
+          total += (await fs.lstat(full)).size;
+        } catch {
+          /* removed meanwhile */
+        }
+    }
+  }
+  return total;
+}
 
 const ZIP_SIGNATURES = [
   Buffer.from([0x50, 0x4b, 0x03, 0x04]),
@@ -101,6 +211,12 @@ export function parseListing(stdout) {
     entries++;
     if (m[1] === 'l' || m[1] === 'h' || / (?:->|link to) /.test(line))
       throw new ValidationError('The archive contains links, which are not opened for safety.');
+    // bsdtar -tv: mode links owner group size month day time|year name
+    const name = line.trim().split(/\s+/).slice(8).join(' ');
+    if (name && unsafeEntryName(name))
+      throw new ValidationError(
+        `The archive contains an unsafe file path ("${name.slice(0, 80)}") that points outside the archive folder. It was not opened.`,
+      );
     expanded += Number(m[2]);
   }
   return { entries, expanded };
@@ -126,7 +242,33 @@ async function extractWithTool(tool, archivePath, dir, signal) {
         : 'The archive is damaged or in an unsupported variant and could not be opened.',
     );
   assertWithinLimits(parseListing(listing.stdout));
-  const result = await run(tool, ['-xf', archivePath, '-C', dir], { signal });
+  // Declared sizes can lie: watch the real bytes written and stop extraction past the limit.
+  const stop = new AbortController();
+  let overflow = false;
+  const watch = setInterval(async () => {
+    if ((await folderBytes(dir)) > ARCHIVE_LIMITS.maxExpandedBytes) {
+      overflow = true;
+      stop.abort(new ValidationError('size limit'));
+    }
+  }, 500);
+  let result;
+  try {
+    result = await run(tool, ['-xf', archivePath, '-C', dir], {
+      signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal,
+    });
+  } catch (error) {
+    if (overflow)
+      throw new ValidationError(
+        `The archive expanded past ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB while opening (its size headers were wrong). It was not opened.`,
+      );
+    throw error;
+  } finally {
+    clearInterval(watch);
+  }
+  if ((await folderBytes(dir)) > ARCHIVE_LIMITS.maxExpandedBytes)
+    throw new ValidationError(
+      `The archive expands to more than ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB — too large to open safely.`,
+    );
   if (result.timedOut) throw new ValidationError('Opening the archive took too long.');
   // A partial extraction (one damaged member) still yields the readable files.
   return result.code === 0
@@ -192,6 +334,8 @@ export async function expandArchive(file, { signal } = {}) {
   const ext = path.extname(file.originalname).toLowerCase();
   if (!kind || `.${kind}` !== ext)
     throw new ValidationError(`File content does not match its ${ext} extension.`);
+  // ZIP: names, entry count, sizes and per-entry ratios are checked before anything is written.
+  if (kind === 'zip') await inspectZipDirectory(file.path);
   const dir = path.join(config.uploadDir, `extract-${randomUUID()}`);
   await fs.mkdir(dir, { recursive: true });
   try {

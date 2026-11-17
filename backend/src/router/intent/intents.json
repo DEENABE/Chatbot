@@ -1,0 +1,190 @@
+{
+  "version": 1,
+  "fallbackIntent": "GENERAL_CHAT",
+  "intents": [
+    {
+      "id": "GENERAL_CHAT",
+      "description": "Greetings, small talk, thanks, opinions, jokes and anything conversational.",
+      "examples": ["hi there", "how are you today", "tell me a joke", "thanks a lot"],
+      "subIntents": ["GREETING", "SMALL_TALK", "THANKS", "OPINION", "JOKE"],
+      "targetAgent": "general-chat",
+      "requiresComputer": false,
+      "priority": 10,
+      "enabled": true
+    },
+    {
+      "id": "GENERAL_KNOWLEDGE",
+      "description": "Factual questions about the world, concepts, people, places and how things work.",
+      "examples": ["what is wifi", "who invented the telephone", "how does networking work"],
+      "subIntents": ["DEFINITION", "FACT", "HOW_IT_WORKS", "COMPARISON"],
+      "targetAgent": "general-chat",
+      "requiresComputer": false,
+      "priority": 20,
+      "enabled": true
+    },
+    {
+      "id": "TEACHING",
+      "description": "The person wants to learn: lessons, step-by-step tutoring, practice questions, quizzes.",
+      "examples": [
+        "teach me python from scratch",
+        "explain recursion step by step for a beginner",
+        "quiz me on fractions"
+      ],
+      "subIntents": ["LESSON", "STEP_BY_STEP", "QUIZ", "PRACTICE"],
+      "targetAgent": "general-chat",
+      "requiresComputer": false,
+      "priority": 30,
+      "enabled": true
+    },
+    {
+      "id": "DOCUMENT_INTELLIGENCE",
+      "description": "Read, summarise, analyse, compare, edit or convert documents, PDFs, spreadsheets and presentations.",
+      "examples": [
+        "summarize this pdf",
+        "calculate total sales in excel",
+        "convert pdf to word",
+        "compare two documents"
+      ],
+      "subIntents": [
+        "READ",
+        "SUMMARIZE",
+        "ANALYZE_TABLE",
+        "CONVERT",
+        "COMPARE",
+        "GENERATE",
+        "EDIT"
+      ],
+      "targetAgent": "document-intelligence",
+      "requiresComputer": false,
+      "priority": 60,
+      "enabled": true
+    },
+    {
+      "id": "MEMORY",
+      "description": "Remember, recall or forget facts about the person and their preferences.",
+      "examples": [
+        "remember that my birthday is in may",
+        "what do you know about me",
+        "forget my address"
+      ],
+      "subIntents": ["REMEMBER", "RECALL", "FORGET"],
+      "targetAgent": "general-chat",
+      "requiresComputer": false,
+      "priority": 50,
+      "enabled": true
+    },
+    {
+      "id": "APP_CONTROL",
+      "description": "Open, close, switch or control desktop applications and simple Windows settings.",
+      "examples": ["open calculator", "launch vlc", "close chrome", "turn up the volume"],
+      "subIntents": [
+        "OPEN_APPLICATION",
+        "CLOSE_APPLICATION",
+        "INSTALL_APPLICATION",
+        "SYSTEM_SETTING",
+        "MEDIA_CONTROL"
+      ],
+      "targetAgent": "app-automation",
+      "requiresComputer": true,
+      "priority": 80,
+      "enabled": true
+    },
+    {
+      "id": "FILE_MANAGEMENT",
+      "description": "Create, move, copy, rename, delete, find, organise, compress or extract files and folders, and download files.",
+      "examples": [
+        "create a folder on the desktop",
+        "move my photos to d drive",
+        "extract this zip"
+      ],
+      "subIntents": [
+        "CREATE",
+        "MOVE",
+        "COPY",
+        "RENAME",
+        "DELETE",
+        "FIND",
+        "ORGANIZE",
+        "COMPRESS",
+        "EXTRACT",
+        "FILE_DOWNLOAD"
+      ],
+      "targetAgent": "os-control",
+      "requiresComputer": true,
+      "priority": 75,
+      "enabled": true
+    },
+    {
+      "id": "BROWSER_CONTROL",
+      "description": "Open websites, search the web, manage tabs and bookmarks in the browser.",
+      "examples": ["open youtube", "search google for weather in chennai", "open a new tab"],
+      "subIntents": ["OPEN_WEBSITE", "WEB_SEARCH", "TAB_CONTROL", "BOOKMARK"],
+      "targetAgent": "app-automation",
+      "requiresComputer": true,
+      "priority": 70,
+      "enabled": true
+    },
+    {
+      "id": "WINDOWS_REPAIR",
+      "description": "Something on the PC is broken or misbehaving and the person wants it diagnosed or fixed.",
+      "examples": ["fix my wifi", "my bluetooth headset is not working", "printer is not printing"],
+      "subIntents": [
+        "NETWORK",
+        "BLUETOOTH",
+        "PRINTER",
+        "AUDIO",
+        "DISPLAY",
+        "PERFORMANCE",
+        "UPDATE",
+        "STARTUP",
+        "APPLICATION_CRASH"
+      ],
+      "targetAgent": "windows-repair",
+      "requiresComputer": false,
+      "priority": 90,
+      "enabled": true
+    },
+    {
+      "id": "CODING",
+      "description": "Write, debug, explain, refactor or review code, scripts, queries and programming errors.",
+      "examples": [
+        "create a python application",
+        "debug this javascript code",
+        "explain this compiler error"
+      ],
+      "subIntents": [
+        "WRITE_CODE",
+        "DEBUG",
+        "EXPLAIN_ERROR",
+        "REFACTOR",
+        "REVIEW",
+        "CREATE_PROJECT"
+      ],
+      "targetAgent": "general-chat",
+      "preferredRole": "coding",
+      "requiresComputer": false,
+      "priority": 40,
+      "enabled": true
+    },
+    {
+      "id": "TRANSLATION",
+      "description": "Translate text between languages or ask how to say something in another language.",
+      "examples": ["translate good morning to tamil", "how do you say thank you in hindi"],
+      "subIntents": ["TRANSLATE_TEXT", "WORD_MEANING"],
+      "targetAgent": "general-chat",
+      "requiresComputer": false,
+      "priority": 45,
+      "enabled": true
+    },
+    {
+      "id": "SYSTEM_INFORMATION",
+      "description": "Questions about this PC itself: hardware, usage, storage, battery, network address, Windows version.",
+      "examples": ["how much ram do i have", "what is my cpu usage", "how much disk space is left"],
+      "subIntents": ["HARDWARE", "USAGE", "STORAGE", "BATTERY", "NETWORK_INFO", "OS_VERSION"],
+      "targetAgent": "os-control",
+      "requiresComputer": true,
+      "priority": 65,
+      "enabled": true
+    }
+  ]
+}

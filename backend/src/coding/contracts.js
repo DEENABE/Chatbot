@@ -282,6 +282,18 @@ const specs = [
     object({ checkpointId: str(100) }, ['checkpointId']),
   ],
   ['checkpoint.list', 'READ', 'List owned workspace file checkpoints.', object()],
+  [
+    'project.analyze',
+    'READ',
+    'Read-only architecture report of the authorized workspace: file types and sizes, languages and lines, frameworks, folder structure, entry points, dependencies, tests, duplicate files and largest files. Credential files are never read.',
+    object(),
+  ],
+  [
+    'project.search',
+    'READ',
+    'Search text across the workspace files (bounded; credential files and binaries skipped). Returns file, line and the matching line.',
+    object({ query: str(200) }, ['query']),
+  ],
 ];
 export const CODING_TOOLS = Object.freeze(
   specs.map(([name, risk, description, inputSchema]) =>

@@ -352,7 +352,105 @@ export async function getHardwareProfile({
   });
 }
 
-/** Conservative heuristics; Ollama still selects CPU/GPU offload for this host. */
+/**
+ * Layer count and f16 KV-cache bytes per token from Ollama's /api/show `model_info`. Per-layer KV head arrays (hybrid
+ * and sliding-window models) are summed, so layers without attention cost nothing. Unknown values stay null: the
+ * offload planner then leaves placement to Ollama instead of guessing.
+ */
+export function modelArchitecture(info) {
+  const values = info && typeof info === 'object' ? info : {};
+  const arch =
+    typeof values['general.architecture'] === 'string' ? values['general.architecture'] : '';
+  const read = (key) => values[`${arch}.${key}`];
+  const layers =
+    Number.isSafeInteger(read('block_count')) && read('block_count') > 0
+      ? read('block_count')
+      : null;
+  const heads = positive(read('attention.head_count'));
+  const width = positive(read('embedding_length'));
+  const keyLength = positive(read('attention.key_length')) || (heads && width ? width / heads : 0);
+  const valueLength = positive(read('attention.value_length')) || keyLength;
+  const kvHeads = read('attention.head_count_kv');
+  const totalKvHeads = Array.isArray(kvHeads)
+    ? kvHeads.reduce((sum, value) => sum + positive(value), 0)
+    : positive(kvHeads ?? heads) * (layers || 0);
+  const kvBytesPerToken =
+    layers && totalKvHeads && keyLength
+      ? Math.round(totalKvHeads * (keyLength + valueLength) * 2)
+      : null;
+  return { layers, kvBytesPerToken };
+}
+
+// Share of total VRAM the planner may fill, and fixed CUDA/compute overhead on top of weights + KV cache.
+const GPU_VRAM_SHARE = 0.9;
+const GPU_FIXED_OVERHEAD_BYTES = 192 * MiB;
+// Token embeddings stay in host memory, so slightly less than the file size lands in VRAM.
+const GPU_WEIGHT_SHARE = 0.95;
+// Shrinking context to keep every layer on the GPU never goes below this unless the caller asked for less.
+const GPU_FIT_MIN_CONTEXT = 4096;
+const offloadFailures = new Set();
+
+/** A model whose explicit GPU layer count failed falls back to Ollama's own placement for this process. */
+export function noteGpuOffloadFailure(modelId) {
+  if (typeof modelId === 'string' && modelId) offloadFailures.add(modelId);
+}
+export function resetGpuOffloadFailures() {
+  offloadFailures.clear();
+}
+
+/**
+ * Fit a model into verified VRAM. Full offload when weights + KV cache fit (shrinking context down to `floor` if that is
+ * what it takes), otherwise as many layers as fit (partial). Returns null when the GPU cannot hold even one layer.
+ */
+export function gpuOffloadPlan({
+  vramBytes,
+  modelSizeBytes,
+  modelLayers,
+  kvBytesPerToken,
+  context,
+  floor,
+}) {
+  const budget = positive(vramBytes) * GPU_VRAM_SHARE - GPU_FIXED_OVERHEAD_BYTES;
+  const weights = positive(modelSizeBytes) * GPU_WEIGHT_SHARE;
+  const totalLayers = modelLayers + 1; // repeating blocks + output layer, as Ollama counts them
+  if (budget <= 0 || !weights) return null;
+  if (weights + context * kvBytesPerToken <= budget)
+    return {
+      offload: 'gpu',
+      numGpu: totalLayers,
+      totalLayers,
+      context,
+      vramBytes: weights + context * kvBytesPerToken,
+    };
+  const fitContext = Math.floor((budget - weights) / kvBytesPerToken / 1024) * 1024;
+  if (fitContext >= floor && fitContext >= 2048)
+    return {
+      offload: 'gpu',
+      numGpu: totalLayers,
+      totalLayers,
+      context: Math.min(context, fitContext),
+      vramBytes: weights + Math.min(context, fitContext) * kvBytesPerToken,
+    };
+  // Partial: KV cache for a layer lives with that layer, so each GPU layer costs its weights plus its KV share.
+  const perLayer = (weights + context * kvBytesPerToken) / totalLayers;
+  const layers = Math.min(totalLayers - 1, Math.floor(budget / perLayer));
+  if (layers < 1) return null;
+  return { offload: 'partial', numGpu: layers, totalLayers, context, vramBytes: layers * perLayer };
+}
+
+/** One log line describing where a model will run. */
+export function describeOffload(model, plan) {
+  const gib = (bytes) => (bytes / GiB).toFixed(1);
+  const detail =
+    plan.offload === 'gpu' || plan.offload === 'partial'
+      ? `${plan.gpuLayers}/${plan.totalLayers} layers on GPU, ctx ${plan.contextWindow}, ~${gib(plan.vramEstimateBytes)} GiB VRAM`
+      : plan.offload === 'cpu'
+        ? `no usable GPU, CPU only, ctx ${plan.contextWindow}`
+        : `Ollama decides placement, ctx ${plan.contextWindow}`;
+  return `[gpu] ${model}: ${plan.offload} (${detail})`;
+}
+
+/** Conservative heuristics plus a VRAM-based layer plan when the GPU memory and model shape are known. */
 export function inferencePlanForHardware(
   profile,
   {
@@ -361,6 +459,10 @@ export function inferencePlanForHardware(
     modelContextWindow = 32768,
     requiredContext = 0,
     modelId,
+    modelLayers = 0,
+    kvBytesPerToken = 0,
+    // The planner may shrink context to keep every layer on the GPU, never below this (default: min(request, 4096)).
+    gpuContextFloor = 0,
   } = {},
 ) {
   const total = positive(profile?.memory?.totalBytes);
@@ -417,12 +519,44 @@ export function inferencePlanForHardware(
   maxContext = Math.min(maxContext, positive(profile?.contextOverride) || 32768);
   const requested = Math.max(512, Math.floor(positive(contextWindow) || 8192));
   const supported = Math.max(512, Math.floor(positive(modelContextWindow) || 32768));
-  const chosen = Math.min(requested, supported, maxContext);
+  let chosen = Math.min(requested, supported, maxContext);
+  // Explicit layer placement only with verified VRAM (nvidia-smi) and a known model shape. AMD/Intel adapters without
+  // a memory probe, and models whose explicit placement already failed, keep Ollama's own automatic offload.
+  const offloadPlan =
+    vramBytes > 0 &&
+    !profile?.detectionDisabled &&
+    acceleration.mode !== 'cpu' &&
+    positive(estimate) &&
+    Number.isSafeInteger(modelLayers) &&
+    modelLayers > 0 &&
+    positive(kvBytesPerToken) &&
+    !(typeof modelId === 'string' && offloadFailures.has(modelId))
+      ? gpuOffloadPlan({
+          vramBytes,
+          modelSizeBytes: estimate,
+          modelLayers,
+          kvBytesPerToken,
+          context: chosen,
+          floor: Math.max(
+            positive(requiredContext),
+            Math.min(chosen, positive(gpuContextFloor) || GPU_FIT_MIN_CONTEXT),
+          ),
+        })
+      : null;
+  if (offloadPlan) chosen = offloadPlan.context;
+  const offload = offloadPlan
+    ? offloadPlan.offload
+    : profile?.detectionDisabled ||
+        (!profile?.adapterDetected && !observedGpu) ||
+        acceleration.mode === 'cpu'
+      ? 'cpu'
+      : 'auto';
   const modelBudgetBytes = Math.max(cpuModelBudgetBytes, gpuModelBudgetBytes);
   return {
     options: {
       num_ctx: chosen,
-      num_batch: expectedGpu || observedGpu ? 256 : 128,
+      ...(offloadPlan ? { num_gpu: offloadPlan.numGpu } : {}),
+      num_batch: expectedGpu || observedGpu || offloadPlan ? 256 : 128,
       num_thread: Math.max(
         1,
         Math.min(
@@ -433,6 +567,11 @@ export function inferencePlanForHardware(
     },
     contextWindow: chosen,
     maxContext,
+    // Planned placement: gpu (all layers), partial (some layers), cpu (no usable GPU) or auto (Ollama decides).
+    offload,
+    gpuLayers: offloadPlan?.numGpu ?? null,
+    totalLayers: offloadPlan?.totalLayers ?? null,
+    vramEstimateBytes: offloadPlan?.vramBytes ?? 0,
     mode: acceleration.mode,
     accelerationVerified: acceleration.verified === true,
     adapterDetected: profile?.adapterDetected === true,
@@ -441,8 +580,11 @@ export function inferencePlanForHardware(
     gpuModelBudgetBytes,
     modelFitsEstimate: !estimate || estimate <= modelBudgetBytes,
     fitsRequiredContext: !positive(requiredContext) || requiredContext <= chosen,
-    reason:
-      acceleration.mode === 'cpu'
+    reason: offloadPlan
+      ? offloadPlan.offload === 'gpu'
+        ? 'The model and its context fit in GPU memory; every layer is placed on the GPU.'
+        : 'The model is larger than GPU memory; as many layers as fit run on the GPU, the rest on the CPU.'
+      : acceleration.mode === 'cpu'
         ? 'Ollama reports CPU execution; context and batching follow available system memory.'
         : observedGpu
           ? 'Ollama reports GPU or mixed execution; memory limits remain host-specific.'

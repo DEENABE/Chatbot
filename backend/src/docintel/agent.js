@@ -40,7 +40,17 @@ import {
   parseReplace,
 } from './edit.js';
 import { findSoffice, sofficeConvert } from './libreoffice.js';
+import { focusedBlocks, focusedCopy, focusedMarkdown, wantsFocusedCopy } from './focused.js';
 import { display, normKey } from './values.js';
+import { ACTION_INTENT, routeIntelligence } from './intents.js';
+import {
+  comparisonFile,
+  doAnalyze,
+  doMerge,
+  doProject,
+  doSplit,
+  doValidate,
+} from './intelActions.js';
 
 /**
  * Document Intelligence Agent: one entry point for read / search / filter /
@@ -75,8 +85,16 @@ export function routeTask(message, docs) {
   const usable = docs.filter((d) => !d.failed);
   if (!usable.length) {
     if (docs.length) return { action: 'failed', documents: docs.map((d) => d.id) };
+    // A folder path with "analyze / report / architecture" is a project analysis.
+    const project = routeIntelligence(message, []);
+    if (project) return project;
     const g = routeGenerateWithoutDocuments(message);
-    if (g && !/^\s*(?:how|what|why|can|could|should|is|does|do)\b|\?\s*$/i.test(message)) return g;
+    // "How do I make a PDF?" is a question; "Can you make a PDF about X?" is a request.
+    const politeRequest = /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b/i.test(message);
+    const question =
+      /^\s*(?:how|what|why|should|is|does|do)\b|^\s*(?:can|could)\s+(?:i|we)\b/i.test(message) ||
+      (/\?\s*$/.test(message) && !politeRequest);
+    if (g && !question) return g;
     return null;
   }
   const replace = parseReplace(message);
@@ -87,6 +105,9 @@ export function routeTask(message, docs) {
       edit: { kind: 'replace', ...replace },
       documents: [words.length === 1 ? words[0].id : pickNamed(message, words)?.id || words[0].id],
     };
+  // Analyze / validate / merge / split / consolidated or slide reports (intents.js).
+  const smart = routeIntelligence(message, usable);
+  if (smart) return smart;
   const task = routeDocumentTask(message, routerContext(usable, columnTypes));
   if (!task) return null;
   // Open questions ("who joined in 2021?") stay with the conversational document Q&A.
@@ -192,8 +213,9 @@ function excelEquivalent(table, rows, res, conditions) {
   )
     return null;
   const refs = rows.map((r) => r.ref);
-  const first = Math.min(...refs);
-  const last = Math.max(...refs);
+  // reduce, not Math.min(...refs): a 100k+ row range would overflow the call stack
+  const first = refs.reduce((m, n) => (n < m ? n : m), Infinity);
+  const last = refs.reduce((m, n) => (n > m ? n : m), -Infinity);
   if (last - first + 1 !== refs.length) return null;
   const col = table.columnLetters[table.columns.indexOf(res.column)];
   const range = (letter) => `${letter}${first}:${letter}${last}`;
@@ -973,7 +995,7 @@ async function doExplain(task, docs, ctx) {
       status: ctx.status,
       signal: ctx.signal,
     });
-    if (task.output && ['docx', 'pdf', 'md', 'txt', 'html'].includes(task.output)) {
+    if (task.output && ['docx', 'pdf', 'pptx', 'md', 'txt', 'html'].includes(task.output)) {
       const title = `${task.action === 'explain' ? 'Explanation' : 'Summary'} — ${doc.name.replace(/\.[^.]+$/, '')}`;
       const blocks = markdownBlocks(text);
       const r = await renderDocument(
@@ -1036,10 +1058,11 @@ export function markdownBlocks(text) {
 const EXPORT_VERB =
   /^\s*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|export|download|save|give(?:\s+me)?|convert|send|prepare|get)\b/i;
 // "PDF venum", "pdf la kudu", "I need this in Word": a wish instead of a verb.
+// "above response give to pdf format", "this ah pdf ah maathu", "output as pdf": the verb need not come first.
 const EXPORT_WISH =
-  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|send)\b/i;
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|send|give|convert|export|save|download|change|maathu|maathi|mathu|maattru|output|share|provide)\b/i;
 const EXPORT_FILLER =
-  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|la|le|ah|aa|i|my|code|vba|macro|script|program|content|details|info|information|please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|result|results|response|reply|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|ms|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|change|maathu|maathi|mathu|maattru|oru|about|la|le|ah|aa|i|my|code|vba|macro|script|program|content|details|info|information|please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|result|results|response|reply|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|ms|query|question|otherwise|instead|or|then|just|kindly|chat|conversation|message|explanation|whole|entire|complete|share|provide|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
 const REFERS_TO_ANSWER =
   /\b(?:this|that|it|above|previous|last|same)\b|\b(?:the|your) (?:answer|result|results|response|reply|table|output|data|records|rows)\b/i;
 
@@ -1049,6 +1072,17 @@ const REFERS_TO_ANSWER =
  * Only bare requests qualify — anything describing new content goes to the normal router.
  */
 export function routeAnswerExport(message) {
+  const whole = exportRequest(message);
+  if (whole) return whole;
+  // "what is this!!! i want this as a word doc": the request is the last sentence.
+  const sentences = String(message || '')
+    .split(/[.!?]+\s*|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return sentences.length > 1 ? exportRequest(sentences.at(-1)) : null;
+}
+
+function exportRequest(message) {
   const text = String(message || '').trim();
   if (
     !text ||
@@ -1253,6 +1287,22 @@ function comparisonMarkdown(c) {
         );
     }
   }
+  if (c.sections && (c.sections.counts.added || c.sections.counts.removed || c.sections.counts.changed))
+    out.push(
+      '',
+      `**Sections** — ${c.sections.counts.changed} changed, ${c.sections.counts.added} added, ${c.sections.counts.removed} removed, ${c.sections.same} unchanged`,
+      ...c.sections.added.slice(0, 15).map((s) => `- Added: ${s}`),
+      ...c.sections.removed.slice(0, 15).map((s) => `- Removed: ${s}`),
+      ...c.sections.changed.slice(0, 15).map((s) => `- Changed: ${s.section} (${s.similarity}% similar)`),
+    );
+  if (c.schema)
+    out.push(
+      '',
+      `**JSON schema** — ${c.schema.compatible ? 'compatible (no field removed or retyped)' : 'changed in a breaking way'}`,
+      ...c.schema.added.slice(0, 20).map((p) => `- Field added: \`${p}\``),
+      ...c.schema.removed.slice(0, 20).map((p) => `- Field removed: \`${p}\``),
+      ...c.schema.changed.slice(0, 20).map((x) => `- Type changed: \`${x.path}\` ${x.before} → ${x.after}`),
+    );
   for (const t of c.tables) {
     out.push(
       '',
@@ -1339,6 +1389,12 @@ async function doCompare(task, docs, ctx) {
     });
     ctx.emit?.(`\n\n${out.line}`);
     text += `\n\n${out.line}`;
+  } else if (task.output && ['xlsx', 'pptx', 'csv', 'json'].includes(task.output)) {
+    // Excel: summary + changed cells + added/removed sheets; PowerPoint: the same as slides.
+    const out = await comparisonFile(c, task, ctx);
+    if (out.partial) ctx.partial = true;
+    ctx.emit?.(out.line);
+    text += out.line;
   }
   return {
     markdown: text,
@@ -1388,6 +1444,66 @@ async function doConvert(task, docs, ctx) {
 }
 
 /** Report from attached table data (or text docs → summary report). */
+/**
+ * The requested part of each document (skills, projects, a section), point by point, copied and
+ * verified word by word against the file (focused.js); saved as a file when a format was asked for.
+ * Falls back to the summary when nothing verifiable is found.
+ */
+async function doFocused(task, docs, ctx) {
+  const targets = docsFor(task, docs).slice(0, 5);
+  if (!ctx.completeJSON || !targets.length)
+    return doExplain({ ...task, action: 'summarize' }, docs, ctx);
+  const parts = [];
+  for (const doc of targets) {
+    ctx.status?.(`Copying from ${doc.name}`);
+    const copy = await focusedCopy({
+      doc,
+      request: ctx.message,
+      completeJSON: ctx.completeJSON,
+      signal: ctx.signal,
+    });
+    if (copy) parts.push({ doc, copy });
+  }
+  if (!parts.length) return doExplain({ ...task, action: 'summarize' }, docs, ctx);
+  const title = parts.length === 1 ? parts[0].copy.title : 'Extract';
+  const sections = parts.flatMap(({ doc, copy }) =>
+    parts.length === 1
+      ? copy.sections
+      : copy.sections.map((s) => ({ ...s, heading: `${doc.name}${s.heading ? ` — ${s.heading}` : ''}` })),
+  );
+  const dropped = parts.reduce((n, p) => n + p.copy.dropped, 0);
+  const points = sections.reduce((n, s) => n + s.items.length, 0);
+  const notes = [
+    parts.some((p) => p.copy.fallback)
+      ? `${plural(points, 'line')} copied as they appear in ${parts.map((p) => p.doc.name).join(', ')} (the local model could not list them completely).`
+      : `${plural(points, 'point')} copied from ${parts.map((p) => p.doc.name).join(', ')}; every point was checked against the file.`,
+    ...(dropped
+      ? [`${plural(dropped, 'line')} the model wrote that ${dropped === 1 ? 'is' : 'are'} not in the file ${dropped === 1 ? 'was' : 'were'} left out.`]
+      : []),
+  ];
+  let markdown = focusedMarkdown({ title, sections });
+  const format = { xlsx: 'docx', csv: 'docx', json: 'docx' }[task.output] || task.output;
+  if (['docx', 'pdf', 'md', 'txt', 'html', 'pptx'].includes(format)) {
+    const r = await renderDocument(
+      format,
+      { title, blocks: focusedBlocks({ title, sections }), header: title },
+      ctx.pdfOptions,
+    );
+    const out = await saveVerified(ctx, {
+      name: withExtension(title, format),
+      buffer: r.buffer,
+      ext: format,
+      notes: [...r.notes, ...notes],
+      expectations: { contains: [sections[0].items[0].slice(0, 30)] },
+    });
+    markdown += `\n\n${out.line}`;
+  } else markdown += `\n\n_${notes.join(' ')}_`;
+  return {
+    markdown,
+    sources: parts.map(({ doc }) => ({ file: doc.name, where: 'whole document' })),
+  };
+}
+
 async function doGenerate(task, docs, ctx) {
   const targets = docsFor(task, docs);
   const output = task.output || 'docx';
@@ -1402,6 +1518,7 @@ async function doGenerate(task, docs, ctx) {
     const spec = await draftDocumentSpec({
       request: ctx.message,
       output,
+      language: task.language,
       completeJSON: ctx.completeJSON,
       signal: ctx.signal,
     });
@@ -1759,8 +1876,14 @@ const ACTIONS = {
   compare: doCompare,
   convert: doConvert,
   generate: doGenerate,
+  focused: doFocused,
   edit: doEdit,
   export: doExport,
+  analyze: doAnalyze,
+  validate: doValidate,
+  merge: doMerge,
+  split: doSplit,
+  project: doProject,
 };
 
 /**
@@ -1806,7 +1929,8 @@ export async function executeTask(task, docs, ctx) {
       markdown += `\n\n${warnings.map((w) => `_⚠️ ${w}_`).join('\n\n')}`;
     return {
       action: task.action,
-      status: local.partial || r.partial ? 'partial' : 'ok',
+      intent: task.intent || ACTION_INTENT[task.action] || 'QA',
+      status: r.clarify ? 'clarify' : local.partial || r.partial ? 'partial' : 'ok',
       markdown,
       sources: r.sources || [],
       streamed: !!r.streamed,
@@ -1873,6 +1997,22 @@ export async function runDocumentIntelligence({
     if (retry && retry.action !== 'clarify') task = retry;
   }
   if (!task) return null;
+  // "Create a PDF with all the skills from resume.pdf", "add the projects point by point": copy
+  // that part of a text document (checked against it) instead of summarising the whole file.
+  if (['generate', 'summarize', 'explain'].includes(task.action) && wantsFocusedCopy(message)) {
+    const textDocs = docsFor(task, docs).filter(
+      (d) => !(d.tables?.length && ['spreadsheet', 'json'].includes(d.kind)),
+    );
+    if (textDocs.length)
+      task = {
+        ...task,
+        action: 'focused',
+        intent: 'EXTRACT_DATA',
+        documents: textDocs.map((d) => d.id),
+        output: task.output || wantedFormat(message),
+      };
+  }
+  task.intent ||= ACTION_INTENT[task.action] || 'QA';
   const carried = followUpRange(task, message, previousRequest, previousAnswer);
   if (carried) task = { ...task, ids: carried };
   return runTask(task, docs, { message, userId, emit, status, signal, deps });
@@ -1941,8 +2081,14 @@ function statusText(task) {
       compare: 'Comparing the documents',
       convert: 'Converting',
       generate: 'Creating the document',
+      focused: 'Copying the requested part of the document',
       edit: 'Editing a copy of the file',
       export: 'Creating the file from the previous answer',
+      analyze: 'Analysing every row of the data',
+      validate: 'Checking the data quality',
+      merge: 'Merging the files',
+      split: 'Splitting the table',
+      project: 'Scanning the folder (read-only)',
     }[task.action] || 'Working on the documents'
   );
 }

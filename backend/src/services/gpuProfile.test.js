@@ -10,6 +10,10 @@ import {
   inferencePlanForHardware,
   accelerationForResidency,
   observeResidency,
+  modelArchitecture,
+  describeOffload,
+  noteGpuOffloadFailure,
+  resetGpuOffloadFailures,
 } from './gpuProfile.js';
 const GiB = 1024 ** 3;
 const host = {
@@ -296,4 +300,180 @@ test('hardware discovery cancellation returns promptly without changing the defa
   });
   controller.abort();
   await assert.rejects(pending, { name: 'AbortError' });
+});
+
+// Real /api/show metadata: qwen3:8b (dense, 36 blocks) and qwen3.5:9b (hybrid, KV heads on every 4th block).
+const qwen3 = {
+  modelSizeBytes: Math.round(4.87 * GiB),
+  ...modelArchitecture({
+    'general.architecture': 'qwen3',
+    'qwen3.block_count': 36,
+    'qwen3.attention.head_count': 32,
+    'qwen3.attention.head_count_kv': 8,
+    'qwen3.attention.key_length': 128,
+    'qwen3.attention.value_length': 128,
+    'qwen3.embedding_length': 4096,
+  }),
+};
+const qwen35 = {
+  modelSizeBytes: Math.round(6.14 * GiB),
+  ...modelArchitecture({
+    'general.architecture': 'qwen35',
+    'qwen35.block_count': 32,
+    'qwen35.attention.head_count': 16,
+    'qwen35.attention.head_count_kv': Array.from({ length: 32 }, (_, i) => (i % 4 === 3 ? 4 : 0)),
+    'qwen35.attention.key_length': 256,
+    'qwen35.attention.value_length': 256,
+  }),
+};
+const planFor = (profile, model, extra = {}) =>
+  inferencePlanForHardware(profile, {
+    contextWindow: 8192,
+    modelSizeBytes: model.modelSizeBytes,
+    modelLayers: model.layers,
+    kvBytesPerToken: model.kvBytesPerToken,
+    ...extra,
+  });
+const smi = (line) => async (file) => ({
+  status: file === 'nvidia-smi' ? 0 : 1,
+  stdout: file === 'nvidia-smi' ? `${line}\n` : '',
+});
+
+test('model shape from Ollama metadata: layer count and f16 KV bytes per token', () => {
+  assert.deepEqual({ layers: qwen3.layers, kv: qwen3.kvBytesPerToken }, { layers: 36, kv: 147456 });
+  // Only the 8 attention blocks of the hybrid model carry a KV cache.
+  assert.deepEqual(
+    { layers: qwen35.layers, kv: qwen35.kvBytesPerToken },
+    { layers: 32, kv: 32768 },
+  );
+  // Head size falls back to embedding_length / head_count when key_length is absent.
+  assert.equal(
+    modelArchitecture({
+      'general.architecture': 'phi3',
+      'phi3.block_count': 32,
+      'phi3.attention.head_count': 24,
+      'phi3.attention.head_count_kv': 8,
+      'phi3.embedding_length': 3072,
+    }).kvBytesPerToken,
+    131072,
+  );
+  assert.deepEqual(modelArchitecture({}), { layers: null, kvBytesPerToken: null });
+});
+
+test('GPU present: a model that fits VRAM gets every layer on the GPU at the requested context', async () => {
+  const profile = await getHardwareProfile({
+    run: smi('NVIDIA GeForce RTX 4070, 12288'),
+    env: {},
+    platform: 'linux',
+    ...host,
+    residency: [],
+  });
+  const plan = planFor(profile, qwen3);
+  assert.equal(plan.offload, 'gpu');
+  assert.equal(plan.options.num_gpu, 37); // 36 blocks + output layer
+  assert.equal(plan.options.num_ctx, 8192);
+  assert.equal(plan.options.num_batch, 256);
+  assert.match(
+    describeOffload('qwen3:8b', plan),
+    /^\[gpu\] qwen3:8b: gpu \(37\/37 layers on GPU, ctx 8192/,
+  );
+});
+
+test('GPU present: context is capped so the whole model stays in a 6 GB card', async () => {
+  const profile = await getHardwareProfile({
+    run: smi('NVIDIA GeForce RTX 3050 6GB Laptop GPU, 6144'),
+    env: {},
+    platform: 'win32',
+    ...host,
+    totalMemory: 32 * GiB,
+    freeMemory: 20 * GiB,
+    residency: [],
+  });
+  const plan = planFor(profile, qwen3);
+  assert.equal(plan.offload, 'gpu');
+  assert.equal(plan.options.num_gpu, 37);
+  assert.equal(plan.options.num_ctx, 4096);
+  assert.ok(plan.vramEstimateBytes <= 6144 * 1024 ** 2 * 0.9);
+  // A caller whose prompt is already sized for 8192 keeps it: layers are fitted around it instead.
+  const kept = planFor(profile, qwen3, { gpuContextFloor: 8192 });
+  assert.equal(kept.offload, 'partial');
+  assert.equal(kept.options.num_ctx, 8192);
+  assert.equal(kept.options.num_gpu, 33);
+  // So does a request that needs more context than the GPU-fit cap.
+  assert.equal(planFor(profile, qwen3, { requiredContext: 6000 }).options.num_ctx, 8192);
+});
+
+test('small VRAM: a model larger than the card is partly offloaded, never forced to CPU', async () => {
+  const profile = await getHardwareProfile({
+    run: smi('NVIDIA GeForce GTX 1650, 4096'),
+    env: {},
+    platform: 'win32',
+    ...host,
+    residency: [],
+  });
+  const plan = planFor(profile, qwen35);
+  assert.equal(plan.offload, 'partial');
+  assert.equal(plan.options.num_gpu, 18);
+  assert.equal(plan.totalLayers, 33);
+  assert.equal(plan.options.num_ctx, 4096);
+  assert.ok(plan.vramEstimateBytes <= 4096 * 1024 ** 2 * 0.9);
+  assert.match(describeOffload('qwen3.5:9b', plan), /partial \(18\/33 layers on GPU/);
+});
+
+test('no GPU: CPU plan with no forced num_gpu, and Ollama placement when VRAM is unverified', async () => {
+  const profile = await getHardwareProfile({
+    run: noGpu,
+    env: {},
+    platform: 'linux',
+    ...host,
+    residency: [],
+  });
+  const plan = planFor(profile, qwen3);
+  assert.equal(plan.offload, 'cpu');
+  assert.equal(plan.options.num_gpu, undefined);
+  assert.equal(plan.options.num_ctx, 4096);
+  assert.equal(plan.options.num_batch, 128);
+  assert.match(describeOffload('qwen3:8b', plan), /cpu \(no usable GPU, CPU only, ctx 4096\)/);
+  // GPU_PROFILE=off behaves the same even with a working NVIDIA card.
+  const off = await getHardwareProfile({
+    run: nvidia,
+    env: { GPU_PROFILE: 'off' },
+    platform: 'linux',
+    ...host,
+    residency: [],
+  });
+  assert.equal(planFor(off, qwen3).offload, 'cpu');
+  assert.equal(planFor(off, qwen3).options.num_gpu, undefined);
+  // AMD/Intel inventory without a memory probe: Ollama keeps its own automatic offload.
+  const amd = await getHardwareProfile({
+    run: async (file) =>
+      file === 'nvidia-smi'
+        ? { status: 1, stdout: '' }
+        : { status: 0, stdout: '{"Name":"AMD Radeon RX 7800 XT","AdapterRAM":4294967295}' },
+    env: {},
+    platform: 'win32',
+    ...host,
+    residency: [],
+  });
+  assert.equal(planFor(amd, qwen3).offload, 'auto');
+  assert.equal(planFor(amd, qwen3).options.num_gpu, undefined);
+});
+
+test('a model whose explicit GPU placement failed goes back to Ollama auto offload', async () => {
+  const profile = await getHardwareProfile({
+    run: nvidia,
+    env: {},
+    platform: 'linux',
+    ...host,
+    residency: [],
+  });
+  try {
+    noteGpuOffloadFailure('qwen3:8b');
+    const plan = planFor(profile, qwen3, { modelId: 'qwen3:8b' });
+    assert.equal(plan.offload, 'auto');
+    assert.equal(plan.options.num_gpu, undefined);
+    assert.equal(planFor(profile, qwen3, { modelId: 'other:7b' }).offload, 'gpu');
+  } finally {
+    resetGpuOffloadFailures();
+  }
 });

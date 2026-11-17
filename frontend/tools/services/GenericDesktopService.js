@@ -353,12 +353,15 @@ export class GenericDesktopService extends BaseToolService {
     if (!open && !session && opened?.appId === app.id && opened.taskId === context.taskId)
       launch = opened;
     // After the first read the exact window is pinned, so an app with several windows never becomes ambiguous mid-task.
-    const read = (windowId) =>
+    const read = (
+      windowId,
+      processId = session?.processId || (settingsApp ? 0 : launch?.processId),
+    ) =>
       this.reader({
         action: 'observe',
         executablePath: app.executablePath,
         appUserModelId: app.appUserModelId,
-        processId: session?.processId || (settingsApp ? 0 : launch?.processId),
+        processId,
         windowId,
         rootWindowId: session?.rootWindowId,
         followOwned: true,
@@ -366,6 +369,8 @@ export class GenericDesktopService extends BaseToolService {
         focus: open,
       });
     let raw;
+    // True when the window was found by package identity because the launched process owns no top-level window.
+    let framedPackage = false;
     try {
       raw = await read(
         settingsApp && !session
@@ -375,13 +380,37 @@ export class GenericDesktopService extends BaseToolService {
             : session?.windowId || launch?.windowId || 0,
       );
     } catch (error) {
+      if (session || error?.code !== 'WINDOW_NOT_FOUND') throw error;
       // A window reported by the launcher may have been replaced already; fall back to choosing the app's foreground window.
-      if (!session && launch?.windowId && error?.code === 'WINDOW_NOT_FOUND') raw = await read(0);
-      else throw error;
+      if (launch?.windowId)
+        try {
+          raw = await read(0);
+        } catch (retry) {
+          if (retry?.code !== 'WINDOW_NOT_FOUND') throw retry;
+        }
+      // Last resort for packaged (Store) apps whose launched process is gone (a launcher stub): find the window by package
+      // identity (AUMID / package family), as Settings already is. The launcher's HWND first; an identity scan of several
+      // open instances fails as AMBIGUOUS_WINDOW rather than guessing. Never used once a session window is pinned.
+      if (!raw && app.appUserModelId) {
+        for (const windowId of launch?.windowId ? [launch.windowId, 0] : [0])
+          try {
+            raw = await read(windowId, 0);
+            break;
+          } catch (retry) {
+            if (retry?.code !== 'WINDOW_NOT_FOUND' || windowId === 0) throw retry;
+          }
+        framedPackage = true;
+      }
+      if (!raw) throw error;
     }
     if (!raw.success || !Number.isInteger(raw.processId) || !raw.windowId)
       throw failure('UI_INSPECTION_FAILED');
-    if (!settingsApp && launch?.processId && raw.processId !== launch.processId)
+    // Packaged apps (Calculator, Windows 11 Notepad...) may be drawn inside an ApplicationFrameHost frame: the reader
+    // matched the frame because its hosted content belongs to the launched process (DesktopAccessibility.Window), so the
+    // window's own process id is the frame host's. The session pins that exact frame below.
+    if (app.appUserModelId && launch?.processId && raw.processId !== launch.processId)
+      framedPackage = true;
+    if (!settingsApp && !framedPackage && launch?.processId && raw.processId !== launch.processId)
       throw failure('TARGET_PROCESS_CHANGED');
     if (session && raw.processId !== session.processId) throw failure('TARGET_PROCESS_CHANGED');
     this.sessions.set(scope, {

@@ -346,6 +346,24 @@ for (const target of ['docx', 'pdf', 'html', 'txt', 'md'])
     run: async ({ doc }, opts) => [await rendered(target, doc, {}, opts?.pdfOptions)],
   });
 
+// ---- RTF, presentations, markup: rebuilt from the extracted content ----
+const REBUILT = ['.rtf', '.pptx', '.ppt', '.html', '.htm', '.xml', '.log', '.yaml', '.yml'];
+for (const target of ['docx', 'pdf', 'html', 'txt', 'md'])
+  reg(REBUILT, target, {
+    engine: target === 'pdf' ? 'browser-or-libreoffice' : 'built-in',
+    notes: ['Rebuilt from the extracted text and tables: fonts, images and exact layout are not kept.'],
+    run: async ({ doc }, opts) => [await rendered(target, doc, {}, opts?.pdfOptions)],
+  });
+reg(['.rtf'], 'xlsx', { engine: 'built-in', run: async ({ doc }) => (needTables(doc), [await rendered('xlsx', doc)]) });
+
+// ---- PowerPoint from any readable file: headings open slides, tables split across slides ----
+for (const source of ['.pdf', '.docx', '.doc', '.rtf', '.txt', '.md', '.json', '.xlsx', '.xlsm', '.xls', '.csv', '.tsv', '.html', '.htm'])
+  reg([source], 'pptx', {
+    engine: 'built-in',
+    notes: ['Slides are built from the content (one topic or table part per slide); the original page layout is not kept.'],
+    run: async ({ doc }) => [await rendered('pptx', doc)],
+  });
+
 function tableJson(t) {
   return {
     name: t.name,
@@ -390,6 +408,11 @@ async function rendered(format, doc, expect = {}, pdfOptions) {
   if (format === 'md' || format === 'txt' || format === 'html') delete expectations.tables;
   return { ext: format, buffer, notes, expectations };
 }
+
+// JSON Lines converts like JSON (its records are already a table).
+for (const [key, def] of [...REGISTRY])
+  if (key.startsWith('.json>'))
+    for (const ext of ['.jsonl', '.ndjson']) REGISTRY.set(`${ext}>${key.slice('.json>'.length)}`, def);
 
 /** All supported targets for a source extension. */
 export function supportedTargets(ext) {

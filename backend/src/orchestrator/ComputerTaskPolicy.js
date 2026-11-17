@@ -6,6 +6,7 @@ import { freeformDesktopTask, setInstalledApps } from './FreeformDesktopTask.js'
 import { astraTask } from './AstraTask.js';
 import { softwareTask } from './SoftwareTask.js';
 import { calculatorTask } from './CalculatorTask.js';
+import { isCommandReference } from './CommandReference.js';
 export { setInstalledApps };
 import { sameTarget, targetEvidence } from './ApplicationGoal.js';
 export function compoundAppTask(message) {
@@ -183,9 +184,14 @@ function astraGoalTask(desktop, text) {
     },
   };
 }
+const DOCUMENT_REQUEST =
+  /\b(?:create|make|generate|prepare|build|write|draft|produce|export|convert)\b[^.?!\n]{0,60}?\b(?:pdf|word|docx?|excel|xlsx|csv|powerpoint|pptx?|slides?|presentation|document|report|resume|cv|spreadsheet|summary)\b/i;
 /** Tool-first admission for desktop actions. This never evaluates user expressions. */
 export function computerTask(message) {
   const text = String(message || '').trim();
+  // A command quoted or cited as an example / test ("\"open notepad\" போன்ற கட்டளைகளுக்கு ... வருகிறதா") is a
+  // question about the command, never an instruction to run it.
+  if (isCommandReference(text)) return null;
   const software = softwareTask(text);
   if (software) return { requiresTools: true, requiresSoftware: true, software };
   const browser = browserTask(text);
@@ -290,6 +296,13 @@ export function computerTask(message) {
     )
   )
     return { requiresTools: true, requiresUI: true };
+  // "Create a PDF with the skills from resume.pdf", "make a Word report": the document engine writes
+  // files. Desktop automation only when an app (matched above), drive, folder or the desktop is named.
+  if (
+    DOCUMENT_REQUEST.test(text) &&
+    !/[A-Za-z]:[\\/]|\b(?:desktop|folders?|directory|drives?)\b/i.test(text)
+  )
+    return null;
   const action =
     /\b(?:open|launch|start|run|close|click|double.click|type|write|create|edit|set|adjust|update|paste|press|select|scroll|drag|move|resize|minimize|maximize|switch|save|delete|rename|copy|install|uninstall|change|enable|disable|refresh|read|list|show|get|check|inspect|find|search|running|installed|current|my)\b/i;
   const target =

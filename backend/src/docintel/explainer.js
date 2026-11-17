@@ -180,11 +180,12 @@ export async function explainComparison({
  * proposes the text; the structure is validated before anything is written.
  * Spreadsheets get headers only — rows are never invented.
  */
-export async function draftDocumentSpec({ request, output, completeJSON, signal }) {
+export async function draftDocumentSpec({ request, output, completeJSON, signal, language }) {
   const spreadsheet = output === 'xlsx' || output === 'csv';
+  const lang = language === 'ta' ? ' Write all titles and text in Tamil.' : '';
   const system = spreadsheet
-    ? 'Design an empty spreadsheet template for the request. Reply with JSON: {"title": string, "sheets": [{"name": string, "columns": string[], "numericColumns": string[]}]}. 1–4 sheets, 2–15 columns each. Do NOT include any data rows.'
-    : 'Write the document the user asks for. Reply with JSON: {"title": string, "blocks": [{"type": "heading", "level": 1|2|3, "text": string} | {"type": "paragraph", "text": string} | {"type": "bullets", "items": string[]} | {"type": "table", "columns": string[], "rows": string[][]}]}. Use placeholders like [Name] or [Date] for facts the user did not give; never invent personal data, figures or records.';
+    ? `Design an empty spreadsheet template for the request. Reply with JSON: {"title": string, "sheets": [{"name": string, "columns": string[], "numericColumns": string[]}]}. 1–4 sheets, 2–15 columns each. Do NOT include any data rows.${lang}`
+    : `Write the complete document the user asks for — the real content, not an outline. Reply with JSON: {"title": string, "blocks": [{"type": "heading", "level": 1|2|3, "text": string} | {"type": "paragraph", "text": string} | {"type": "bullets", "items": string[]} | {"type": "table", "columns": string[], "rows": string[][]}]}. For a topic (an explainer, essay, notes or report on a subject), write an introduction, several headed sections with full paragraphs, key facts as bullets or a table where useful, and a conclusion. For letters, forms and personal documents, use placeholders like [Name] or [Date] for facts the user did not give; never invent personal data, figures or records.${lang}`;
   const raw = await completeJSON({ system, prompt: `Request: ${request}`, signal });
   return validateSpec(raw, spreadsheet);
 }

@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Download, FolderCheck, Undo2, Loader2 } from 'lucide-react';
+import {
+  Download,
+  File,
+  FileJson,
+  FileSpreadsheet,
+  FileText,
+  FolderCheck,
+  Loader2,
+  Presentation,
+  Undo2,
+} from 'lucide-react';
 import * as apiService from '../services/api.js';
 import DocIntelResultPager from './DocIntelResultPager.jsx';
 
@@ -63,16 +73,56 @@ function DownloadButton({ id, label }) {
       setBusy(false);
     }
   };
+  // "report.xlsx (18 KB)" → name, size and a type badge for the card.
+  const match = text.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+  const name = match ? match[1] : text;
+  const size = match ? match[2] : '';
+  const ext = (name.match(/\.([a-z0-9]{2,5})$/i)?.[1] || '').toLowerCase();
+  const kind = FILE_KINDS[ext] || { icon: File, label: ext.toUpperCase() || 'File', color: '#a8a29e' };
+  const Icon = kind.icon;
   return (
-    <span className="inline-flex flex-col">
-      <button type="button" className={button} onClick={download} disabled={busy} title="Download">
-        {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-        {text}
+    <span className="not-prose my-2 flex max-w-md flex-col">
+      <button
+        type="button"
+        onClick={download}
+        disabled={busy}
+        title={`Download ${name}`}
+        className="group flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left transition-colors hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-60"
+      >
+        <span
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+          style={{ backgroundColor: `${kind.color}22`, color: kind.color }}
+        >
+          <Icon size={18} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium text-stone-100">{name}</span>
+          <span className="block text-[11px] text-stone-500">
+            {kind.label}
+            {size ? ` · ${size}` : ''}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-stone-200 group-hover:bg-white/[0.12]">
+          {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+          {busy ? 'Saving' : 'Download'}
+        </span>
       </button>
-      {error && <span className="text-xs text-red-400">{error}</span>}
+      {error && <span className="mt-1 text-xs text-red-400">{error}</span>}
     </span>
   );
 }
+
+const FILE_KINDS = {
+  pdf: { icon: FileText, label: 'PDF document', color: '#f87171' },
+  docx: { icon: FileText, label: 'Word document', color: '#60a5fa' },
+  xlsx: { icon: FileSpreadsheet, label: 'Excel workbook', color: '#4ade80' },
+  csv: { icon: FileSpreadsheet, label: 'CSV table', color: '#4ade80' },
+  pptx: { icon: Presentation, label: 'PowerPoint deck', color: '#fb923c' },
+  json: { icon: FileJson, label: 'JSON data', color: '#facc15' },
+  md: { icon: FileText, label: 'Markdown', color: '#a8a29e' },
+  txt: { icon: FileText, label: 'Text file', color: '#a8a29e' },
+  html: { icon: FileText, label: 'Web page', color: '#a8a29e' },
+};
 
 function PlanButtons({ id }) {
   const [plan, setPlan] = useState(null);

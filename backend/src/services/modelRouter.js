@@ -8,6 +8,7 @@ import {
   getHardwareProfile,
   getCachedHardwareProfile,
   inferencePlanForHardware,
+  modelArchitecture,
 } from './gpuProfile.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -51,6 +52,8 @@ export function normalizeDiscoveredModel(item, detail = {}) {
       detail.details?.quantization_level || item.details?.quantization_level || 'unknown',
     capabilities: capabilities.filter((value) => typeof value === 'string'),
     contextWindow: Number.isSafeInteger(context) ? context : null,
+    // Layer count and KV-cache cost per token, used to fit the model into GPU memory (null when unknown).
+    ...modelArchitecture(info),
     capabilityVerified: Array.isArray(detail.capabilities) || Array.isArray(item.capabilities),
     // Where the capability list came from: "ollama" (declared by /api/show now), "cached" (declared earlier for
     // the identical build, see discoverModels) or "unknown". Never inferred from a model name.
@@ -121,6 +124,8 @@ export async function discoverModels({
               quantization: earlier.quantization,
               capabilities: [...earlier.capabilities],
               contextWindow: earlier.contextWindow ?? null,
+              layers: earlier.layers ?? null,
+              kvBytesPerToken: earlier.kvBytesPerToken ?? null,
               capabilityVerified: true,
               capabilitySource: 'cached',
               showFailed: true,
@@ -372,6 +377,8 @@ export function selectModelRoute({
         modelSizeBytes: selected.size,
         modelContextWindow: selected.contextWindow || 8192,
         modelId: selected.id,
+        modelLayers: selected.layers || 0,
+        kvBytesPerToken: selected.kvBytesPerToken || 0,
       })
     : null;
   const contextWindow = inference?.contextWindow || requestedContext;
@@ -414,6 +421,8 @@ export function selectModelRoute({
       freeBytes: hardware?.memory?.freeBytes ?? freeMemory,
       modelDiskBytes: selected.size,
     },
+    modelLayers: selected.layers || null,
+    kvBytesPerToken: selected.kvBytesPerToken || null,
     capabilities: selected.capabilities,
     thinking: preferences.thinking !== false,
     // Agent routing (additive): which agent asked, how the model was chosen, and the next-best eligible model.

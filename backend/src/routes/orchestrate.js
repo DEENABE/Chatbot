@@ -9,6 +9,7 @@ import { executionRequestSignal } from '../orchestrator/requestSignal.js';
  *
  * Event types streamed to the client:
  *   router_decision   { mode, taskType, confidence, via }
+ *   intent_route      { intent, subIntent, confidence, source, requiresPlanning, steps[] } (advisory; hybrid router)
  *   phase_transition  { phase, stepIndex? }
  *   plan              { summary, steps[] }
  *   step_start        { stepIndex, tool, action, params, description }
@@ -39,6 +40,9 @@ import { reviewCheckpoint, renewCheckpointConfirmation } from '../orchestrator/M
 import { ExecutionController } from '../orchestrator/ExecutionController.js';
 import { claimSession } from '../orchestrator/ExecutionSessions.js';
 import { cancelToolConfirmation } from '../orchestrator/ToolEngineBridge.js';
+import { hybridRouter } from '../router/services/hybridRouter.js';
+import { logRouting } from '../router/services/routingLog.js';
+import { routerMode } from '../router/config.js';
 
 // The orchestrator always runs on the approved-tools route; the agent only picks which installed model suits the task.
 const agentFor = (task) => {
@@ -242,6 +246,36 @@ orchestrateRouter.post('/', requireAuth, memoryRequest, async (request, response
       // Client disconnected mid-stream — ignore.
     }
   };
+
+  // ── Advisory intent analysis (hybrid router) ─────────────────────────────
+  // Labels the request and its steps for the client and the routing log. The orchestrator's own planner,
+  // admission and permission checks are unchanged; nothing here executes or authorises anything.
+  if (routerMode() !== 'legacy')
+    try {
+      const route = await hybridRouter().route(String(task).trim(), { signal, allowFallback: false });
+      const logId = logRouting(route, {
+        userId: request.userId,
+        query: String(task).trim(),
+        mode: `${routerMode()}:orchestrate`,
+        legacyAgent: agentFor(task) || null,
+      });
+      send({
+        type: 'intent_route',
+        payload: {
+          intent: route.intent,
+          subIntent: route.subIntent,
+          confidence: route.confidence,
+          source: route.source,
+          decision: route.decision,
+          requiresPlanning: route.requiresPlanning,
+          steps: route.steps.map(({ intent, subIntent, description }) => ({ intent, subIntent, description })),
+          ...(logId ? { feedbackId: logId } : {}),
+        },
+      });
+    } catch (error) {
+      if (signal.aborted) return response.end();
+      console.warn('[intent-router] advisory routing failed:', error.message);
+    }
 
   // ── Run the orchestrator ──────────────────────────────────────────────────
   try {

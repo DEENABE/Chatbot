@@ -24,6 +24,9 @@ const publicApp = (a) => ({
   available: a.available,
   capabilities: capabilitiesFor(a),
 });
+// Words after an application name that start an instruction rather than continue the name (see leadingWordsMatch).
+const LEADING_INSTRUCTION =
+  /^(?:and|then|to|paste|pasted|type|typed|write|enter|add|calculate|compute|multiply|divide|subtract|play|open|load|go|navigate|visit|show|search|find|look|save|create|make|new|edit|select|click|press|scroll|print|copy|send|start|watch|listen)\b|[\d+*/=×]/i;
 export class AppService extends BaseToolService {
   constructor(gate, options = {}) {
     super('app', gate);
@@ -379,6 +382,24 @@ export class AppService extends BaseToolService {
     if (fresh?.appCandidates?.length) return fresh.appCandidates;
     return fresh?.success && fresh.app ? [toCandidate(fresh.app, fresh.score)] : [];
   }
+  /**
+   * Free-form requests often run the application name straight into the instruction ("notepad pasted 1,000 for
+   * 500+500", "vlc player play the movie"), so the whole phrase names no application. Try the leading 1-4 words
+   * against the installed-app registry, longest first. Accept only a unique EXACT registry match, and only when the
+   * remaining words read as an instruction (a verb or numbers), never as more of a name. No per-app rules.
+   */
+  leadingWordsMatch(query) {
+    const words = String(query).trim().split(/\s+/);
+    for (let n = Math.min(words.length - 1, 4); n >= 1; n--) {
+      const head = words.slice(0, n).join(' ');
+      const rest = words.slice(n).join(' ');
+      if (!LEADING_INSTRUCTION.test(rest) || !validAppQuery(head)) continue;
+      const r = this.resolver.resolve(head, this.registry.apps, this.registry.aliases);
+      if (r.success && r.code === 'MATCHED_EXACT')
+        return { ...r, matchedQuery: head, ignoredWords: rest };
+    }
+    return null;
+  }
   async resolve(query, { refreshOnMiss = true } = {}) {
     if (!validAppQuery(query))
       return {
@@ -423,9 +444,16 @@ export class AppService extends BaseToolService {
         code: 'REGISTRY_REFRESHED_AND_MATCHED',
         registryRefreshed: true,
       };
-    if (!result.success && this.registry.errors.includes('discovery_unavailable'))
+    // A failed discovery script leaves only built-in system entries: "not found" would then wrongly mean "not installed"
+    // (and lead to an install attempt for an app that is installed). Report the registry failure instead.
+    if (
+      !result.success &&
+      this.registry.errors.some((e) => e === 'discovery_unavailable' || e === 'discovery_script_failed')
+    )
       return refreshFailure();
     if (result.status === 'APP_NOT_FOUND') {
+      const leading = this.leadingWordsMatch(query);
+      if (leading) return leading;
       const blocked = this.resolver.resolve(
         query,
         this.registry.apps

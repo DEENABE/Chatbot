@@ -22,6 +22,7 @@ import {
 } from './documentsStore.js';
 import { discoverModels } from './modelRouter.js';
 import { keepOriginal } from '../docintel/originals.js';
+import { explainUnsupported } from '../docintel/formats.js';
 import {
   isSupportedChatImage,
   prepareImageAttachment,
@@ -168,10 +169,11 @@ export async function indexDocumentFiles(
           continue;
         }
         if (!isSupportedDocument(name)) {
+          // A clear reason and what to do instead (formats.js) — never a crash or a silent skip.
           throw new ValidationError(
             /\.(png|jpe?g|gif|webp|bmp|webm|mp4)$/i.test(name)
               ? 'Images and videos cannot be indexed as text documents. Use screen sharing with a compatible local vision model.'
-              : 'Unsupported format. Use PDF, DOCX, PPTX, XLSX, CSV, TXT, Markdown, JSON, HTML, XML, ZIP or RAR.',
+              : explainUnsupported(name),
           );
         }
         const stat = await fs.stat(original.path);

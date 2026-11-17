@@ -218,8 +218,8 @@ function reduceNumbers(operation, numbers) {
   let value;
   if (operation === 'sum') value = numbers.reduce((a, b) => a + b, 0);
   else if (operation === 'avg') value = numbers.reduce((a, b) => a + b, 0) / numbers.length;
-  else if (operation === 'min') value = Math.min(...numbers);
-  else value = Math.max(...numbers);
+  else if (operation === 'min') value = numbers.reduce((m, n) => (n < m ? n : m), Infinity);
+  else value = numbers.reduce((m, n) => (n > m ? n : m), -Infinity);
   return Math.round(value * 100) / 100;
 }
 

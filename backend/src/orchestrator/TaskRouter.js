@@ -67,6 +67,9 @@ function keywordRoute(task, { workspaceId } = {}) {
   if (coding) return coding;
   if (computerTask(text)?.software)
     return { mode: 'agentic', taskType: 'software_management', confidence: 1, via: 'keyword' };
+  // Drives and folders (chat already runs these through ExplorerTask; the orchestrator now does too).
+  if (computerTask(text)?.explorer)
+    return { mode: 'agentic', taskType: 'file_explorer', confidence: 1, via: 'keyword' };
   if (computerTask(text)?.call?.tool === 'app')
     return {
       mode: 'agentic',

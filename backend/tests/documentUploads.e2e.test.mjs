@@ -467,7 +467,27 @@ test('ordinary chat is unchanged: no Knowledge lookups without real IDs or colum
   assert.equal(count.text, 'Twelve.');
   assert.equal(routeAnswerExport('create a leave letter in Word'), null);
   assert.equal(routeAnswerExport('Generate PDF').action, 'export');
+  // The verb can come anywhere; a request that names a new topic is not an export.
+  assert.equal(routeAnswerExport('above response give to pdf format')?.output, 'pdf');
+  assert.equal(routeAnswerExport('Chandrayaan-3 pathi oru PDF venum'), null);
   chatReplies = [];
+});
+
+test('a document request about a topic is generated as a file, questions are not', async () => {
+  const { routeTask } = await import('../src/docintel/agent.js');
+  for (const [phrase, output] of [
+    ['Chandrayaan-3 pathi oru PDF venum', 'pdf'],
+    ['create a document about Chandrayaan-3', 'pdf'],
+    ['Can you make a PDF about solar energy?', 'pdf'],
+    ['give me a word document on climate change', 'docx'],
+    ['I need a ppt on photosynthesis', 'pptx'],
+  ]) {
+    const task = routeTask(phrase, []);
+    assert.equal(task?.action, 'generate', phrase);
+    assert.equal(task.output, output, phrase);
+  }
+  for (const phrase of ['pdf venum', 'How do I make a PDF?', 'can I convert word to pdf?'])
+    assert.equal(routeTask(phrase, []), null, phrase);
 });
 
 test('"PDF venum" after a code answer exports that answer, code lines intact', async () => {

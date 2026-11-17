@@ -7,6 +7,7 @@ import {
 } from '../services/chatExecution.js';
 import { appChoiceEntry, resumeWithChoice, matchTypedAppChoice } from '../services/appChoice.js';
 import * as apiService from '../services/api.js';
+import { advanceStage } from '../chat/generationStage.js';
 import { needsResumableUpload, uploadResumable } from '../services/resumableUpload.js';
 import { repairTask } from '../../../backend/src/orchestrator/RepairTask.js';
 import { validateAttachment, MAX_ATTACHMENTS, shouldLoadChatTools } from '../utils/attachments.js';
@@ -453,7 +454,7 @@ export const useAppStore = create((set, get) => ({
     const conf = get().pendingConfirmations.find((c) => c.confirmationId === id);
     if (!conf || conf.renewing) return;
     if (conf.repair) {
-      set({ isGenerating: true });
+      set({ isGenerating: true, generationStage: null });
       set((s) => ({
         pendingConfirmations: s.pendingConfirmations.map((c) =>
           c.confirmationId === id ? { ...c, renewing: true } : c,
@@ -1197,6 +1198,8 @@ export const useAppStore = create((set, get) => ({
   activeSources: [],
 
   _streamAutoRepair: async (goal, chatId, abortController, userMessageId) => {
+    // The repair flow reports its own steps (generationStatus); the chat stage label does not apply.
+    set({ generationStage: null });
     const assistantMsg = {
       id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2),
       chatId,
@@ -1354,6 +1357,8 @@ export const useAppStore = create((set, get) => ({
         ? state.activeMessages
         : [...state.activeMessages, tempUserMessage],
       isGenerating: true,
+      generationStage: 'receiving',
+      generationStageAt: Date.now(),
       activeSources: [],
       pendingRepairFeedback: null,
       activeAbortController: chatAbortController,
@@ -1421,6 +1426,13 @@ export const useAppStore = create((set, get) => ({
 
       const startTime = Date.now();
       let tokenCount = 0;
+      // Stages only move forward; the clock restarts with each new stage so "Almost done" means this stage
+      // has run long, not the whole request.
+      const setStage = (next) => {
+        const current = get().generationStage;
+        const stage = advanceStage(current, next);
+        if (stage !== current) set({ generationStage: stage, generationStageAt: Date.now() });
+      };
       const pendingToolCalls = [];
       let softwareChoice = null;
 
@@ -1470,25 +1482,22 @@ export const useAppStore = create((set, get) => ({
                 messages.map((m) => (m.id === tempAssistantMessage.id ? { ...m, sources } : m)),
               );
             },
+            // Progress shows a stage only (Receiving → Thinking → Generating → Almost done): never which
+            // model, agent or internal step handles the request.
             onRoute: (route) => {
-              if (!onScreen()) return;
-              // Say which agent and which local model the request was assigned to.
-              const assigned = [route.agentLabel, route.model].filter(Boolean).join(' · ');
-              set({
-                generationStatus: route.queued
-                  ? 'Waiting for your other chat to finish'
-                  : `${
-                      route.route === 'windows'
-                        ? 'Checking your system'
-                        : 'Reading and preparing a response'
-                    }${assigned ? ` (${assigned})` : ''}`,
-              });
+              if (onScreen()) setStage(route.queued ? 'waiting' : 'thinking');
+            },
+            onStage: (stage) => {
+              if (onScreen()) setStage(stage);
             },
             onToken: (token) => {
               tokenCount++;
               // First token = the model has actually started replying, as
               // distinct from still deciding what to say.
-              if (tokenCount === 1 && onScreen()) set({ avatarSpeaking: true });
+              if (tokenCount === 1 && onScreen()) {
+                set({ avatarSpeaking: true });
+                setStage('generating');
+              }
               get()._updateChat(chatId, (messages) =>
                 messages.map((m) =>
                   m.id === tempAssistantMessage.id ? { ...m, content: m.content + token } : m,
@@ -1511,10 +1520,10 @@ export const useAppStore = create((set, get) => ({
             onSoftwareChoice: (choice) => {
               softwareChoice = choice;
             },
-            // File agent progress ("Reading report.pdf: part 3 of 9").
-            onStatus: (text) => {
-              if (onScreen() && typeof text === 'string')
-                set({ generationStatus: text.slice(0, 200) });
+            // File / document agent progress ("Reading report.pdf: part 3 of 9") means the server is still
+            // working; the UI shows that as a stage, not the internal step.
+            onStatus: () => {
+              if (onScreen()) setStage('thinking');
             },
             onMemory: (decision) => {
               const notice =
@@ -1759,6 +1768,9 @@ export const useAppStore = create((set, get) => ({
   pendingAttachments: [],
   isUploadingAttachments: false,
   generationStatus: 'Preparing a response',
+  // Chat progress stage (chat/generationStage.js); null outside a chat answer (the repair flow uses generationStatus).
+  generationStage: null,
+  generationStageAt: 0,
   stageAttachments: async (files) => {
     if (get().isUploadingAttachments)
       throw new Error('Wait for the current files to finish uploading.');

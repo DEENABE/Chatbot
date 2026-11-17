@@ -1004,6 +1004,8 @@ export class CodingModelAdapter {
             options: { num_ctx: limits.contextWindow },
             hardware: this.hardwareProfile(),
             memory: { modelDiskBytes: selected.size || 0 },
+            modelLayers: selected.layers || 0,
+            kvBytesPerToken: selected.kvBytesPerToken || 0,
           },
           async () => {
             let lastError;

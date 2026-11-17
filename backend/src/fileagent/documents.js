@@ -6,6 +6,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { zip } from './writers.js';
 import { electronHtmlToPdf } from './electronPdf.js';
+import { CHART_CONTENT_TYPE, CHART_REL_TYPE, CHART_URI, chartXml } from '../docintel/charts.js';
 
 /**
  * Word (.docx) and PDF generation from a small block model:
@@ -172,8 +173,13 @@ const NUMBERING = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
  * Optional `header` text and `pageNumbers` ("Page X of Y" footer) add a header/footer part.
  * Extra block types: { type: 'pagebreak' }, { type: 'chart', title, labels, values } (written as a table).
  */
-export function toDocx({ title, blocks, header, pageNumbers = false }) {
+/**
+ * `nativeCharts`: chart blocks become real Word charts (DrawingML chart parts holding the
+ * calculated numbers) followed by their data table. Without it a chart is written as a table.
+ */
+export function toDocx({ title, blocks, header, pageNumbers = false, nativeCharts = false }) {
   const body = [];
+  const charts = [];
   if (title) body.push(paraXml(title, { style: 'Title' }));
   for (const b of blocks) {
     if (b.type === 'heading') body.push(paraXml(b.text, { style: `Heading${b.level || 1}` }));
@@ -186,12 +192,35 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
     else if (b.type === 'table') body.push(tableXml(b));
     else if (b.type === 'pagebreak') body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
     else if (b.type === 'chart') {
-      if (b.title) body.push(paraXml(b.title, { style: 'Heading3' }));
+      let part = null;
+      if (nativeCharts)
+        try {
+          part = chartXml(b);
+        } catch {
+          part = null; // no numeric data: only the data table is written
+        }
+      if (part) {
+        const n = charts.length + 1;
+        charts.push({ name: `word/charts/chart${n}.xml`, data: part, id: `rIdChart${n}` });
+        body.push(
+          `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="5760000" cy="3240000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${1000 + n}" name="Chart ${n}"/><wp:cNvGraphicFramePr/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="${CHART_URI}"><c:chart xmlns:c="${CHART_URI}" r:id="rIdChart${n}"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
+        );
+      } else if (b.title) body.push(paraXml(b.title, { style: 'Heading3' }));
+      const series = Array.isArray(b.series)
+        ? b.series
+        : [{ name: b.valueTitle || 'Value', values: b.values || [] }];
       body.push(
-        tableXml({
-          columns: [b.labelTitle || 'Item', b.valueTitle || 'Value'],
-          rows: b.labels.map((l, i) => [l, b.values[i]]),
-        }),
+        tableXml(
+          Array.isArray(b.points) && b.points.length
+            ? { columns: [b.xTitle || 'X', b.yTitle || 'Y'], rows: b.points.slice(0, 200) }
+            : {
+                columns: [
+                  b.labelTitle || b.xTitle || 'Item',
+                  ...series.map((s) => s.name || b.valueTitle || 'Value'),
+                ],
+                rows: (b.labels || []).map((l, i) => [l, ...series.map((s) => s.values?.[i])]),
+              },
+        ),
       );
     }
   }
@@ -201,7 +230,7 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
     (pageNumbers ? '<w:footerReference w:type="default" r:id="rIdFtr1"/>' : '');
   const document =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>' +
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' +
     body.join('') +
     `<w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr>` +
     '</w:body></w:document>';
@@ -234,6 +263,9 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
         (pageNumbers
           ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
           : '') +
+        charts
+          .map((c) => `<Override PartName="/${c.name}" ContentType="${CHART_CONTENT_TYPE}"/>`)
+          .join('') +
         '</Types>',
     },
     {
@@ -254,12 +286,19 @@ export function toDocx({ title, blocks, header, pageNumbers = false }) {
         (pageNumbers
           ? '<Relationship Id="rIdFtr1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>'
           : '') +
+        charts
+          .map(
+            (c) =>
+              `<Relationship Id="${c.id}" Type="${CHART_REL_TYPE}" Target="${c.name.slice('word/'.length)}"/>`,
+          )
+          .join('') +
         '</Relationships>',
     },
     { name: 'word/document.xml', data: document },
     { name: 'word/styles.xml', data: STYLES },
     { name: 'word/numbering.xml', data: NUMBERING },
     ...extraParts,
+    ...charts.map((c) => ({ name: c.name, data: c.data })),
   ]);
 }
 

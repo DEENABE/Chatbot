@@ -12,6 +12,7 @@
     "start": "npm run start -w backend",
     "test": "node scripts/run-tests.mjs",
     "test:electron": "node scripts/run-electron-tests.mjs",
+    "blackboards": "node scripts/show-blackboards.mjs",
     "format": "prettier --write . --ignore-path .prettierignore",
     "format:check": "prettier --check . --ignore-path .prettierignore",
     "dev:tools": "node scripts/dev-with-tools.mjs",

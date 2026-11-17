@@ -18,6 +18,9 @@ import { statsRouter } from './routes/stats.js';
 import { agentRouter } from './routes/agent.js';
 import { repairRouter } from './routes/repair.js';
 import { orchestrateRouter } from './routes/orchestrate.js';
+import { blackboardRouter } from './routes/blackboards.js';
+import { rpcRouter } from './routes/rpc.js';
+import { routingRouter } from './routes/routing.js';
 import { translateRouter } from './routes/translate.js';
 import { fileAgentRouter } from './routes/fileAgent.js';
 import { createDocIntelRouter } from './routes/docintel.js';
@@ -144,6 +147,9 @@ app.use('/api/stats', statsRouter);
 app.use('/api/agent', askLimiter, agentRouter);
 app.use('/api/repair', askLimiter, repairRouter);
 app.use('/api/orchestrate', askLimiter, orchestrateRouter);
+app.use('/api/blackboards', blackboardRouter); // own limiter inside; must not share askLimiter
+app.use('/api/rpc', askLimiter, rpcRouter);
+app.use('/api/routing', routingRouter);
 app.use('/api/translate', translateRouter);
 app.use('/api/file-agent', fileAgentRouter);
 // Document Intelligence Agent: exact search/range/filter/aggregate with source references,

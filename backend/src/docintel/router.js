@@ -23,6 +23,7 @@ const FORMAT_WORDS = [
   ['txt', /\b(?:txt|plain text|text file|notepad)\b/i],
   ['html', /\bhtml?\b/i],
   ['md', /\bmarkdown\b/i],
+  ['pptx', /\b(?:pptx|ppt|power ?point|presentation|slides?|slide deck|deck)\b/i],
 ];
 
 const AGG = [
@@ -59,6 +60,12 @@ const CONVERT =
 const GENERATE =
   /\b(?:create|generate|make|prepare|build|produce|draft|write|ready pannu|uruvaakku|uruvakku|ezhuthu)\b|உருவாக்கு|தயார் செய்/i;
 const REPORT = /\b(?:report|document|doc|summary sheet|statement|template)\b|அறிக்கை|ரிப்போர்ட்/i;
+// A wish for a new file without a create verb: "I need a PDF on X", "X pathi oru doc venum".
+const GENERATE_WISH =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|give me|send me|get me|ready pannu|pannu|pannunga|podu)\b|வேண்டும்|வேணும்/i;
+const DOC_NOUN = /\b(?:document|doc|file|report)\b/i;
+const GENERATE_FILLER =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|give|send|get|ready|pannu|pannunga|podu|create|generate|make|prepare|build|produce|draft|write|uruvaakku|uruvakku|ezhuthu|please|pls|can|could|would|will|you|me|i|a|an|the|oru|for|as|in|into|to|la|le|aaga|file|document|doc|report|format|ms|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|ppt|pptx|powerpoint|presentation|slides?|deck|about|on|regarding|pathi|patthi|tamil|english)\b/gi;
 const EDIT =
   /\b(?:replace|edit|modify|update|rename (?:the )?column|insert|add (?:a )?(?:total|column|row)|change .* to)\b|திருத்து/i;
 const SHOW =
@@ -126,7 +133,7 @@ function sourceFormatWord(text) {
   return m ? m[1].toLowerCase() : null;
 }
 
-const FORMAT_NAME = String.raw`(?:excel|xlsx|spreadsheet|workbook|ms[ -]?word|word|docx|pdf|csv|json|txt|text file|html|markdown)`;
+const FORMAT_NAME = String.raw`(?:excel|xlsx|spreadsheet|workbook|ms[ -]?word|word|docx|pdf|csv|json|txt|text file|html|markdown|pptx|ppt|power ?point|presentation|slides|slide deck)`;
 
 /**
  * Output format the user asks for on a retrieval/report task (not the format
@@ -924,15 +931,20 @@ export function routerContext(parsedDocs, columnTypes) {
 /** Plain-language request is a "global" generate with no attachments (e.g. "create a leave letter in Word"). */
 export function routeGenerateWithoutDocuments(message) {
   const text = String(message || '');
-  if (!GENERATE.test(text)) return null;
-  const output = wantedFormat(text);
-  if (!output || !['docx', 'pdf', 'xlsx'].includes(output)) return null;
+  // "create a PDF about X" or a wish: "Chandrayaan-3 pathi oru PDF venum", "I need a Word doc on X".
+  if (!GENERATE.test(text) && !GENERATE_WISH.test(text)) return null;
+  const named = wantedFormat(text);
+  // "create a document / report on X" with no format named → PDF.
+  const output = named || (DOC_NOUN.test(text) ? 'pdf' : null);
+  if (!output || !['docx', 'pdf', 'xlsx', 'pptx'].includes(output)) return null;
   if (
-    !/\b(?:file|document|doc|report|letter|sheet|workbook|spreadsheet|pdf|word|excel|template|table)\b/i.test(
+    !/\b(?:file|document|doc|report|letter|sheet|workbook|spreadsheet|pdf|word|excel|template|table|presentation|slides|deck|ppt|pptx|powerpoint)\b/i.test(
       text,
     )
   )
     return null;
+  // Something to write about must remain once the request words are removed ("PDF venum" alone is not a topic).
+  if (!text.replace(GENERATE_FILLER, ' ').replace(/[\s.,!?:;'"()\-]+/g, '')) return null;
   return {
     action: 'generate',
     output,

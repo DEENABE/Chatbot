@@ -16,6 +16,8 @@ import { createSessionLogger } from './orchestratorLogger.js';
 import { currentStep } from './AgentState.js';
 import { buildPendingAppTask } from './PendingAppTask.js';
 import { claimSession } from './ExecutionSessions.js';
+import { attachSessionBlackboard, defaultBlackboardStore } from './ufo2/SessionBlackboard.js';
+import { nextExplorerDecision } from './ExplorerTask.js';
 import { loadResumeController, reconcileCheckpoint } from './CheckpointRecovery.js';
 import {
   driveWindowsRepair,
@@ -36,6 +38,10 @@ function dependencies(overrides) {
     nextSoftwareDecision,
     createLogger: createSessionLogger,
     save: createCheckpointStore(),
+    // The blackboard follows checkpoint persistence: a caller that supplies its own (e.g. in-memory)
+    // checkpoint store gets no on-disk blackboard unless it supplies a blackboard store too.
+    blackboardStore:
+      overrides.save && !('blackboardStore' in overrides) ? null : defaultBlackboardStore(),
     ...overrides,
   };
 }
@@ -140,6 +146,33 @@ async function drive(c, deps, { model, signal, onEvent, confirmationId }) {
             });
           c.stop('error', decision.message || 'The requested software outcome was not verified.');
         }
+        continue;
+      }
+      const explorer = computerTask(task)?.explorer;
+      if (explorer) {
+        const evidence = c.state.attempts
+          .filter((a) => a.observation)
+          .map((a) => ({
+            ...a.observation,
+            toolName: `${a.request.tool}_${a.request.action}`,
+            toolArguments: a.request.params,
+          }));
+        const decision = nextExplorerDecision({ admission: explorer, evidence });
+        if (decision.call) {
+          if (c.state.stepCount >= c.state.maxSteps) {
+            c.stop('error', 'Step budget exhausted.');
+            continue;
+          }
+          if (currentStep(c.state)?.status !== 'done') c.recover();
+          c.plan([{ ...decision.call, description: decision.status || 'Next File Explorer step' }]);
+        } else if (decision.success === true)
+          c.finish({
+            success: true,
+            summary: decision.message,
+            recommendation: '',
+            scope: 'verified_tool_results',
+          });
+        else c.stop('error', decision.message || 'The File Explorer request could not be completed.');
         continue;
       }
       const astra = computerTask(task)?.astra;
@@ -284,9 +317,16 @@ export async function runOrchestrator({
   const lease = claimSession(c, signal);
   const logger = deps.createLogger(c.state.sessionId, task);
   const send = onEvent;
+  const blackboard = attachSessionBlackboard({
+    store: deps.blackboardStore,
+    getState: () => c.state,
+    task,
+    log: (type, payload) => logger.log(type, payload),
+  });
   onEvent = (event) => {
     logger.log(event.type, event.payload);
     send(event);
+    blackboard.observe(event); // projection only, fail-open
   };
   c.onEvent = onEvent;
   try {
@@ -347,7 +387,19 @@ export async function resumeOrchestrator({
   dependencies: overrides = {},
 }) {
   const deps = dependencies(overrides);
-  const c = loadResumeController(deps.save, sessionId, userId, expectedRevision, onEvent);
+  let c = null;
+  const blackboard = attachSessionBlackboard({
+    store: deps.blackboardStore,
+    getState: () => c?.state,
+    resume: true,
+    log: (type, payload) => deps.createLogger(sessionId, '').log(type, payload),
+  });
+  const send = onEvent;
+  onEvent = (event) => {
+    send(event);
+    blackboard.observe(event); // projection only, fail-open
+  };
+  c = loadResumeController(deps.save, sessionId, userId, expectedRevision, onEvent);
   const lease = claimSession(c, signal);
   try {
     await reconcileCheckpoint(c, deps.inspectToolCall);

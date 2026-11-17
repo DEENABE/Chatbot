@@ -2,9 +2,17 @@ export function browserTask(text) {
   text = String(text || '').trim();
   let m;
   const call = (action, params = {}) => ({ tool: 'browser', action, params });
-  if ((m = text.match(/^(?:open|launch) (.+?) and (?:search(?: for)?|look up) (.+)$/i)))
+  // "open X and search/go to Y" is a browser task only when X is a browser or Y is a site:
+  // "open file explorer and go to downloads" or "open vlc and search for jazz" stay desktop goals.
+  if (
+    (m = text.match(/^(?:open|launch) (.+?) and (?:search(?: for)?|look up) (.+)$/i)) &&
+    browserLike(m[1])
+  )
     return call('search', { browser: m[1], query: m[2] });
-  if ((m = text.match(/^(?:open|launch) (.+?) and (?:go to|navigate to|visit) (.+)$/i)))
+  if (
+    (m = text.match(/^(?:open|launch) (.+?) and (?:go to|navigate to|visit) (.+)$/i)) &&
+    (browserLike(m[1]) || siteLike(m[2]))
+  )
     return call('navigate', { browser: m[1], url: site(m[2]) });
   // "... then go to X" is a browser task only when X is a site: "open vlc then go to the Media menu" stays a desktop goal.
   if (
@@ -31,6 +39,11 @@ const SITES = { github: 'https://github.com', openai: 'https://openai.com' };
 function site(value) {
   return SITES[value.toLowerCase()] || value;
 }
+// A browser category, not one application's workflow.
+const browserLike = (value) =>
+  /\b(?:browser|chrome|chromium|edge|firefox|brave|opera|vivaldi|internet explorer|web)\b/i.test(
+    value,
+  );
 const siteLike = (value) =>
   Object.hasOwn(SITES, value.toLowerCase()) ||
   /^(?:https?:\/\/\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]\S*)?)$/i.test(value);

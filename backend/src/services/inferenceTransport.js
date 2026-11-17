@@ -1,5 +1,10 @@
 import { config } from '../config.js';
-import { getCachedHardwareProfile, inferencePlanForHardware } from './gpuProfile.js';
+import {
+  describeOffload,
+  getCachedHardwareProfile,
+  inferencePlanForHardware,
+  noteGpuOffloadFailure,
+} from './gpuProfile.js';
 import { modelRuntime } from './modelRuntime.js';
 
 const positive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -75,17 +80,32 @@ function currentHardware(explicit, runtime) {
   );
 }
 
+// Last logged placement per model, so the log shows each change once instead of every request.
+const loggedOffload = new Map();
+function logOffload(model, plan) {
+  const line = describeOffload(model, plan);
+  if (loggedOffload.get(model) === line) return;
+  if (loggedOffload.size > 64) loggedOffload.clear();
+  loggedOffload.set(model, line);
+  console.info(line);
+}
+
 function plannedBody(body, hardware, runtime, requiredContext, cpu = false) {
   const requested = body.options || {};
   const sameModel = !runtime?.model || body.model === runtime.model;
+  const contextWindow = positive(requested.num_ctx)
+    ? requested.num_ctx
+    : runtime?.options?.num_ctx || 8192;
   const plan = inferencePlanForHardware(hardware, {
-    contextWindow: positive(requested.num_ctx)
-      ? requested.num_ctx
-      : runtime?.options?.num_ctx || 8192,
+    contextWindow,
     modelSizeBytes: sameModel ? runtime?.memory?.modelDiskBytes || 0 : 0,
     modelContextWindow: sameModel ? runtime?.modelContextWindow || 32768 : 32768,
     requiredContext,
     modelId: body.model,
+    modelLayers: sameModel ? runtime?.modelLayers || 0 : 0,
+    kvBytesPerToken: sameModel ? runtime?.kvBytesPerToken || 0 : 0,
+    // The caller already sized its prompt for this context: fit layers around it rather than shrinking it here.
+    gpuContextFloor: contextWindow,
   });
   if (cpu && sameModel && positive(runtime?.memory?.modelDiskBytes) && !plan.modelFitsEstimate)
     throw fail(
@@ -103,10 +123,15 @@ function plannedBody(body, hardware, runtime, requiredContext, cpu = false) {
   for (const key of ['num_batch', 'num_thread'])
     if (positive(requested[key]))
       tuned[key] = Math.max(1, Math.min(Math.floor(requested[key]), plan.options[key]));
-  // Adapter detection is not proof of a working inference driver. Ollama makes the initial offload decision.
+  // Callers never pick GPU placement. With verified VRAM and a known model shape the plan sets the layer count;
+  // otherwise Ollama decides. A failed GPU attempt is retried once on the CPU (num_gpu 0).
   delete tuned.num_gpu;
   delete tuned.main_gpu;
   if (cpu) tuned.num_gpu = 0;
+  else {
+    if (Number.isInteger(plan.options.num_gpu)) tuned.num_gpu = plan.options.num_gpu;
+    logOffload(body.model, plan);
+  }
   return { ...body, options: tuned };
 }
 
@@ -198,6 +223,8 @@ export async function fetchInference(
   const detail = await failureDetail(response, options.signal);
   if (!isGpuBackendFailure(response.status, detail)) return response;
   options.signal?.throwIfAborted();
+  // Our layer count did not fit after all: later requests for this model go back to Ollama's own placement.
+  if (Number.isInteger(initial.options?.num_gpu)) noteGpuOffloadFailure(body.model);
   const cpu = {
     ...profile,
     gpus: [],

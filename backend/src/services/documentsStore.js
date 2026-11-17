@@ -168,6 +168,27 @@ export function conversationDocuments(userId, conversationId) {
     });
 }
 
+/**
+ * This user's chat uploads from OTHER conversations (or not yet tied to one), newest first, for
+ * cross-chat recall (earlierChats.recallUploads).
+ */
+export function otherConversationUploads(userId, conversationId, { limit = 300 } = {}) {
+  return db
+    .prepare(
+      `SELECT id, name, conversationId, createdAt, metadata FROM documents
+       WHERE userId = ? AND purpose = 'attachment' AND IFNULL(conversationId, '') != ?
+       ORDER BY createdAt DESC LIMIT ?`,
+    )
+    .all(userId, conversationId || '', limit)
+    .map(({ metadata, ...doc }) => {
+      let kind;
+      try {
+        kind = JSON.parse(metadata || '{}').kind;
+      } catch {}
+      return { ...doc, kind };
+    });
+}
+
 /** Uploads a follow-up question is about: the files it names, else the latest upload. */
 export function conversationFocusDocumentIds(userId, conversationId, message, preferredIds = []) {
   const documents = db

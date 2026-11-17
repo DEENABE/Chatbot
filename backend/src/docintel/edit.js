@@ -99,8 +99,9 @@ export async function editSpreadsheet(doc, tableName, edit) {
     : wb.getWorksheet(table.source?.sheet || table.name);
   if (!ws) throw new DocIntelError('SHEET_NOT_FOUND', `Sheet "${table.name}" was not found.`);
   const letters = table.columnLetters || table.columns.map((_, i) => ws.getColumn(i + 1).letter);
-  const firstRef = Math.min(...table.rows.map((r) => r.ref));
-  const lastRef = Math.max(...table.rows.map((r) => r.ref));
+  const refs = table.rows.map((r) => r.ref);
+  const firstRef = refs.reduce((m, n) => (n < m ? n : m), Infinity);
+  const lastRef = refs.reduce((m, n) => (n > m ? n : m), -Infinity);
   const notes = [];
   const preview = [];
   const formulas = [];

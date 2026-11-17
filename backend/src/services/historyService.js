@@ -88,6 +88,33 @@ export function previousTurn(userId, conversationId) {
   };
 }
 
+/**
+ * This user's chats other than `excludeChatId` active in the last `days` days, newest first, each
+ * with its latest user/assistant messages (oldest first). Used for cross-chat recall (earlierChats.js).
+ */
+export function recentOtherChats(
+  userId,
+  excludeChatId,
+  { days = 7, chats = 60, messages = 12, now = Date.now() } = {},
+) {
+  if (!userId) return [];
+  const since = new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+  const rows = db
+    .prepare(
+      `SELECT id, title, updatedAt FROM chats
+       WHERE userId = ? AND id != ? AND updatedAt >= ? ORDER BY updatedAt DESC LIMIT ?`,
+    )
+    .all(userId, excludeChatId || '', since, chats);
+  const latest = db.prepare(
+    `SELECT role, content FROM messages WHERE chatId = ? AND role IN ('user','assistant')
+     ORDER BY createdAt DESC LIMIT ?`,
+  );
+  return rows.map((chat) => ({
+    ...chat,
+    messages: latest.all(chat.id, messages).reverse(),
+  }));
+}
+
 export async function appendHistory(entry, userId) {
   const {
     conversationId,

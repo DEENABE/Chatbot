@@ -11,6 +11,7 @@ import { LIMITS, validateFile } from './formats.js';
 import { display, isBlank } from './values.js';
 import { sofficeConvert } from './libreoffice.js';
 import { decodeEntities, markupToText, parsePptx } from './presentation.js';
+import { rtfToText } from './rtf.js';
 
 /**
  * DocumentParser: one structured model for every supported format.
@@ -81,10 +82,10 @@ export function buildTable(name, matrix, source, extra = {}) {
   const headerIndex = rows.length > 1 ? detectHeader(rows) : -1;
   const header = headerIndex >= 0 ? rows[headerIndex] : { ref: null, values: [] };
   const body = headerIndex >= 0 ? rows.slice(headerIndex + 1) : rows;
-  const width = Math.min(
-    LIMITS.maxColumns,
-    Math.max(header.values.length, ...body.map((r) => r.values.length)),
-  );
+  // A loop, not Math.max(...rows): spreading 100k+ rows overflows the call stack.
+  let widest = header.values.length;
+  for (const r of body) if (r.values.length > widest) widest = r.values.length;
+  const width = Math.min(LIMITS.maxColumns, widest);
   const keep = [];
   for (let i = 0; i < width; i++)
     if (!isBlank(header.values[i]) || body.some((r) => !isBlank(r.values[i]))) keep.push(i);
@@ -929,6 +930,28 @@ export async function parseDocument(filePath, name, options = {}) {
         text: pages.map((p) => `--- Page ${p.number} ---\n${p.text}`).join('\n\n'),
       };
     }
+    if (format.rtf) {
+      const r = rtfToText((await fs.readFile(filePath)).toString('latin1'));
+      const blocks = markdownBlocks(r.text);
+      const tables = r.rows
+        .map((rows, t) =>
+          buildTable(
+            `Table ${t + 1}`,
+            rows.map((values, i) => ({ ref: i + 1, values })),
+            { kind: 'rtf', table: t + 1 },
+          ),
+        )
+        .filter(Boolean);
+      warnings.push('Read from RTF: text and simple tables are kept; formatting and images are not.');
+      return {
+        ...base,
+        blocks,
+        sections: sectionsOf(blocks),
+        tables,
+        metadata: { paragraphs: blocks.length, tables: tables.length, characters: r.text.length },
+        text: r.text,
+      };
+    }
     if (format.kind === 'word') {
       const { blocks, tables, metadata } = await parseDocx(filePath, warnings);
       return {
@@ -946,6 +969,33 @@ export async function parseDocument(filePath, name, options = {}) {
     }
     let text = decodeText(await fs.readFile(filePath), warnings);
     if (format.markup) text = markupToText(text, { html: ext !== '.xml' });
+    if (format.kind === 'json' && format.lines) {
+      // JSON Lines: one value per line. Bad lines are counted and reported, never guessed.
+      const records = [];
+      let bad = 0;
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try {
+          records.push(JSON.parse(line));
+        } catch {
+          bad++;
+        }
+        if (records.length > LIMITS.maxRows)
+          throw new DocIntelError('TOO_LARGE', 'The JSON Lines file has too many records.', {
+            status: 413,
+          });
+      }
+      if (!records.length)
+        throw new DocIntelError('CORRUPT_FILE', 'No valid JSON line was found in the file.');
+      if (bad) warnings.push(`${bad} line(s) are not valid JSON and were skipped.`);
+      const j = parseJsonDocument(JSON.stringify(records), path.basename(name, ext), warnings);
+      return {
+        ...base,
+        tables: j.tables,
+        metadata: { records: records.length, invalidLines: bad },
+        text: j.text,
+      };
+    }
     if (format.kind === 'json') {
       const j = parseJsonDocument(text, path.basename(name, ext), warnings);
       return {

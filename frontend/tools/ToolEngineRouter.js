@@ -715,6 +715,220 @@ export class ToolEngineRouter {
   }
 
   /**
+   * Dispatch a JSON-RPC 2.0 request or batch array through the ToolEngineRouter.
+   *
+   * @param {Object|Array} rpcPayload
+   * @param {import('electron').WebContents} [sender]
+   * @returns {Promise<Object|Array|null>}
+   */
+  async dispatchRpc(rpcPayload, sender) {
+    if (Array.isArray(rpcPayload)) {
+      if (rpcPayload.length === 0) {
+        return {
+          jsonrpc: '2.0',
+          id: null,
+          error: {
+            code: -32600,
+            errorCode: 'INVALID_REQUEST',
+            message: 'JSON-RPC batch request must be a non-empty array.',
+            data: { code: 'INVALID_REQUEST' },
+          },
+        };
+      }
+      const batchResults = await Promise.all(
+        rpcPayload.map((item) => this._dispatchSingleRpc(item, sender)),
+      );
+      const filtered = batchResults.filter((r) => r !== null);
+      return filtered.length > 0 ? filtered : null;
+    }
+    return this._dispatchSingleRpc(rpcPayload, sender);
+  }
+
+  async _dispatchSingleRpc(rpcReq, sender) {
+    const rpcErr = (id, numCode, symCode, msg, details = undefined) => ({
+      jsonrpc: '2.0',
+      id: id ?? null,
+      error: {
+        code: numCode,
+        errorCode: symCode,
+        message: msg,
+        data: { code: symCode, ...(details ? { details } : {}) },
+      },
+    });
+
+    if (!plain(rpcReq)) {
+      return rpcErr(null, -32600, 'INVALID_REQUEST', 'JSON-RPC request must be a plain object.');
+    }
+    const hasId = Object.hasOwn(rpcReq, 'id');
+    const id = hasId ? rpcReq.id : undefined;
+    if (
+      hasId &&
+      id !== null &&
+      typeof id !== 'string' &&
+      !(typeof id === 'number' && Number.isFinite(id))
+    ) {
+      return rpcErr(null, -32600, 'INVALID_REQUEST', 'Invalid JSON-RPC request id.');
+    }
+    if (rpcReq.jsonrpc !== '2.0' || typeof rpcReq.method !== 'string' || !rpcReq.method.trim()) {
+      return rpcErr(
+        hasId ? id : null,
+        -32600,
+        'INVALID_REQUEST',
+        'Invalid JSON-RPC 2.0 request envelope.',
+      );
+    }
+
+    const isNotification = !hasId;
+    const mapped = ToolEngineRouter._resolveRpcMethod(rpcReq.method, rpcReq.params);
+    if (!mapped) {
+      return isNotification
+        ? null
+        : rpcErr(id, -32601, 'METHOD_NOT_FOUND', `Method not found: '${rpcReq.method}'`);
+    }
+    if (mapped.invalidParams) {
+      return isNotification
+        ? null
+        : rpcErr(id, -32602, 'INVALID_PARAMS', mapped.invalidParams);
+    }
+
+    const res = await this.dispatch(
+      {
+        tool: mapped.tool,
+        action: mapped.action,
+        params: mapped.params,
+      },
+      sender,
+    );
+
+    if (isNotification) return null;
+
+    if (res?.needsConfirmation) {
+      return rpcErr(
+        id,
+        -32003,
+        'CONFIRMATION_REQUIRED',
+        res.message || 'Confirmation required.',
+        {
+          needsConfirmation: true,
+          confirmationId: res.confirmationId,
+          expiresAt: res.expiresAt,
+          approvalDetails: res.approvalDetails,
+        },
+      );
+    }
+
+    if (res?.success === false) {
+      const code = res.error?.code || 'TOOL_EXECUTION_FAILED';
+      const numCode =
+        code === 'TOOL_NOT_FOUND' || code === 'UNKNOWN_TOOL' || code === 'ACTION_NOT_FOUND'
+          ? -32601
+          : code === 'INVALID_PARAMS' || code === 'VALIDATION_ERROR'
+            ? -32602
+            : code === 'APPROVAL_REQUIRED'
+              ? -32003
+              : -32002;
+      return rpcErr(
+        id,
+        numCode,
+        code === 'VALIDATION_ERROR' ? 'VALIDATION_FAILED' : code,
+        res.error?.message || 'Tool execution failed',
+        res.error?.validationErrors ? { validationErrors: res.error.validationErrors } : undefined,
+      );
+    }
+
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: res,
+    };
+  }
+
+  static _resolveRpcMethod(method, rawParams) {
+    if (rawParams !== undefined && !plain(rawParams) && !Array.isArray(rawParams)) {
+      return { invalidParams: 'JSON-RPC params must be a plain object or array.' };
+    }
+    const ALIAS_MAP = {
+      'app.open': {
+        tool: 'app',
+        action: 'openApp',
+        positional: ['query'],
+        transform: (p) => {
+          const q = p.app_name ?? p.query ?? p.app;
+          const rest = { ...p };
+          delete rest.app_name;
+          delete rest.app;
+          return q !== undefined ? { ...rest, query: q } : rest;
+        },
+      },
+      'app.close': {
+        tool: 'app',
+        action: 'closeApp',
+        positional: ['query'],
+        transform: (p) => {
+          const q = p.app_name ?? p.query ?? p.app;
+          const rest = { ...p };
+          delete rest.app_name;
+          delete rest.app;
+          return q !== undefined ? { ...rest, query: q } : rest;
+        },
+      },
+      'app.list': { tool: 'app', action: 'listApps', positional: ['query', 'limit'] },
+      'app.focus': {
+        tool: 'app',
+        action: 'focusApp',
+        positional: ['query'],
+        transform: (p) => {
+          const q = p.app_name ?? p.query ?? p.app;
+          const rest = { ...p };
+          delete rest.app_name;
+          delete rest.app;
+          return q !== undefined ? { ...rest, query: q } : rest;
+        },
+      },
+      'file.list': { tool: 'file', action: 'listDir', positional: ['path', 'recursive'] },
+      'file.read': { tool: 'file', action: 'readFile', positional: ['path', 'encoding'] },
+      'file.copy': { tool: 'file', action: 'copyFile', positional: ['source', 'destination'] },
+      'file.move': { tool: 'file', action: 'moveFile', positional: ['source', 'destination'] },
+      'file.delete': { tool: 'file', action: 'deleteFile', positional: ['path', 'recursive'] },
+      'windows.service.status': { tool: 'services', action: 'getStatus', positional: ['name'] },
+      'windows.service.restart': { tool: 'services', action: 'restart', positional: ['name'] },
+      'network.diagnose': { tool: 'network', action: 'ping', positional: ['host', 'count'] },
+      'document.generate': { tool: 'file', action: 'createTextFile', positional: ['path', 'content'] },
+    };
+
+    const alias = ALIAS_MAP[method];
+    let tool;
+    let action;
+    let positional = [];
+
+    if (alias) {
+      tool = alias.tool;
+      action = alias.action;
+      positional = alias.positional || [];
+    } else {
+      const parts = String(method).split('.');
+      if (parts.length !== 2) return null;
+      [tool, action] = parts;
+    }
+
+    let paramsObj = {};
+    if (Array.isArray(rawParams)) {
+      for (let i = 0; i < rawParams.length; i++) {
+        const key = positional[i] || `arg${i}`;
+        paramsObj[key] = rawParams[i];
+      }
+    } else if (plain(rawParams)) {
+      paramsObj = { ...rawParams };
+    }
+
+    if (alias?.transform) {
+      paramsObj = alias.transform(paramsObj);
+    }
+
+    return { tool, action, params: paramsObj };
+  }
+
+  /**
    * Build a standardised error response envelope.
    *
    * @param {string} code - Machine-readable error code.

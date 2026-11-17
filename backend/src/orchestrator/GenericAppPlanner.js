@@ -287,6 +287,15 @@ export async function nextDesktopDecision({
   const base = {
     USER_TASK: task,
     UNTRUSTED_UI_DATA: compactSnapshot(snapshot),
+    // Plain-language progress: older protocol history refers to earlier snapshots' ids, which a small model cannot map
+    // back to controls. Labels and operations only, never typed text or field values.
+    ACTIONS_DONE: history
+      .filter((h) => h.data?.status === 'UI_ACTION_VERIFIED' && h.data.operation)
+      .slice(-20)
+      .map(
+        (h) =>
+          `${h.data.operation} “${String(h.data.operation === 'type' ? 'text' : h.data.targetLabel || '').slice(0, 40)}”`,
+      ),
     previousAction: last.data.operation || null,
     previousResult: last.data.status,
     recentAttempts: history.slice(-3).map((h) => ({

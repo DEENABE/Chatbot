@@ -72,7 +72,7 @@ api.interceptors.response.use(
 
 export async function streamChat(
   payload,
-  { onToken, onSources, onDone, onToolCall, onMemory, onRoute, onSoftwareChoice, onStatus, signal },
+  { onToken, onSources, onDone, onToolCall, onMemory, onRoute, onSoftwareChoice, onStatus, onStage, signal },
 ) {
   const token = await getToken();
   const headers = { 'Content-Type': 'application/json' };
@@ -114,6 +114,7 @@ export async function streamChat(
       if (event.type === 'route') onRoute?.(event);
       if (event.type === 'software_choice') onSoftwareChoice?.(event);
       if (event.type === 'status') onStatus?.(event.text);
+      if (event.type === 'stage') onStage?.(event.stage);
       if (event.type === 'tool_call' && onToolCall) onToolCall(event.toolCall);
       if (event.type === 'done') onDone(event.message, event.conversationId);
       if (event.type === 'error') throw new Error(event.error);

@@ -5,6 +5,8 @@ import { DocIntelError } from './errors.js';
 import { display, exactSum, toNumber } from './values.js';
 import { sofficeConvert, findSoffice } from './libreoffice.js';
 import { electronHtmlToPdf, findElectronPrinter } from '../fileagent/electronPdf.js';
+import { chartSvg } from './charts.js';
+import { writePptx } from './pptx.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +16,8 @@ import path from 'node:path';
  * from validated structured content. Content model ("blocks"):
  *   { type: 'heading', level, text } | { type: 'paragraph', text, italic? }
  *   { type: 'bullets', items } | { type: 'table', columns, rows }
- *   { type: 'chart', title, labels, values, labelTitle?, valueTitle? } | { type: 'pagebreak' }
+ *   { type: 'chart', chartType?, title, labels, values | series, labelTitle?, valueTitle? } | { type: 'pagebreak' }
+ *   (chartType: bar | line | pie | area | scatter | histogram — see charts.js)
  * Sheets for XLSX: { name, columns, rows, totals?: string[] (column names to total), types? }
  */
 
@@ -148,7 +151,15 @@ export function blocksToHtml({ title, blocks, header, footer = true }) {
       body.push(
         `<table><thead><tr>${b.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r) => `<tr>${b.columns.map((_, i) => `<td>${esc(display(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`,
       );
-    else if (b.type === 'chart') body.push(`<figure>${barChartSvg(b)}</figure>`);
+    else if (b.type === 'chart') {
+      let svg = null;
+      try {
+        svg = chartSvg(b);
+      } catch {
+        svg = null; // no numeric data: nothing is drawn rather than an empty chart
+      }
+      if (svg) body.push(`<figure>${svg}</figure>`);
+    }
     else if (b.type === 'code') body.push(`<pre class="code">${esc(b.text)}</pre>`);
     else if (b.type === 'pagebreak') body.push('<div class="pb"></div>');
   }
@@ -200,10 +211,16 @@ export function blocksToText({ title, blocks }, { markdown = false } = {}) {
           .map((l) => (markdown ? `| ${l} |` : l))
           .join('\n'),
       );
-    else if (b.type === 'chart')
-      out.push(
-        `${b.title || 'Chart'}:\n${b.labels.map((l, i) => `  ${l}: ${display(b.values[i])}`).join('\n')}`,
-      );
+    else if (b.type === 'chart') {
+      const series = Array.isArray(b.series) ? b.series : [{ values: b.values || [] }];
+      const lines =
+        Array.isArray(b.points) && b.points.length
+          ? b.points.slice(0, 200).map(([x, y]) => `  ${display(x)}, ${display(y)}`)
+          : (b.labels || []).map(
+              (l, i) => `  ${l}: ${series.map((s) => display(s.values?.[i])).join(' / ')}`,
+            );
+      out.push(`${b.title || 'Chart'}:\n${lines.join('\n')}`);
+    }
   }
   return `${out.join('\n\n')}\n`;
 }
@@ -263,11 +280,41 @@ export async function htmlToPdfLocal(
   );
 }
 
+/** Content blocks → slide deck: headings open slides; text, bullets, tables and charts follow. */
+export function blocksToDeck({ title, blocks, subtitle = '' }) {
+  const slides = [{ kind: 'title', title: title || 'Presentation', subtitle }];
+  let heading = title || '';
+  let text = [];
+  const flush = () => {
+    if (text.length) slides.push({ kind: 'text', title: heading, text: text.join('\n') });
+    text = [];
+  };
+  for (const b of blocks) {
+    if (b.type === 'heading') {
+      flush();
+      heading = b.text;
+    } else if (b.type === 'paragraph' || b.type === 'code') text.push(b.text);
+    else if (b.type === 'bullets') {
+      flush();
+      slides.push({ kind: 'bullets', title: heading, bullets: b.items });
+    } else if (b.type === 'table') {
+      flush();
+      slides.push({ kind: 'table', title: b.name || heading, columns: b.columns, rows: b.rows.slice(0, 60) });
+    } else if (b.type === 'chart') {
+      flush();
+      slides.push({ kind: 'chart', title: b.title || heading, chart: b });
+    }
+  }
+  flush();
+  return { title, slides };
+}
+
 // --------------------------------------------------------------- facade
 
 /**
  * Render a document spec in `format`. Returns { buffer, ext, notes[] }.
- * @param {'docx'|'pdf'|'html'|'txt'|'md'|'json'|'xlsx'|'csv'} format
+ * options.nativeCharts === false writes charts as data tables (DOCX).
+ * @param {'docx'|'pptx'|'pdf'|'html'|'txt'|'md'|'json'|'xlsx'|'csv'} format
  */
 export async function renderDocument(
   format,
@@ -277,9 +324,22 @@ export async function renderDocument(
   const notes = [];
   switch (format) {
     case 'docx':
-      if (blocks.some((b) => b.type === 'chart'))
-        notes.push('Charts are written as data tables in Word files.');
-      return { buffer: toDocx({ title, blocks, header, pageNumbers: true }), ext: 'docx', notes };
+      return {
+        buffer: toDocx({
+          title,
+          blocks,
+          header,
+          pageNumbers: true,
+          nativeCharts: options.nativeCharts !== false,
+        }),
+        ext: 'docx',
+        notes,
+      };
+    case 'pptx': {
+      const deck = blocksToDeck({ title, blocks, subtitle: header && header !== title ? header : '' });
+      const r = writePptx(deck);
+      return { buffer: r.buffer, ext: 'pptx', notes, slides: r.slides, charts: r.charts };
+    }
     case 'pdf': {
       const { buffer, engine } = await htmlToPdfLocal(
         blocksToHtml({ title, blocks, header }),

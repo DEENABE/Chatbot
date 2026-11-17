@@ -16,6 +16,7 @@ import {
   safeMessage,
 } from '../services/modelRegistry.js';
 import { requireAuth } from '../middleware/auth.js';
+import { roleStatus } from '../intelligence/modelRoles.js';
 import { memoryManager } from '../memory/runtime.js';
 import { getHardwareProfile, inferencePlanForHardware } from '../services/gpuProfile.js';
 
@@ -145,6 +146,16 @@ modelsRouter.post('/registry/refresh', requireAuth, async (request, response) =>
     const refresh = now - lastForcedRefresh > 2000;
     if (refresh) lastForcedRefresh = now;
     response.json(await registryPayload(request, { refresh }));
+  } catch (error) {
+    response.status(500).json({ error: safeMessage(error) });
+  }
+});
+
+// Which installed model serves each intelligence role (chat, alternate candidate, judge, classifier, coding,
+// embedding), with health and residency. Read-only: nothing is pulled, loaded or unloaded.
+modelsRouter.get('/roles', requireAuth, async (_request, response) => {
+  try {
+    response.json(await roleStatus());
   } catch (error) {
     response.status(500).json({ error: safeMessage(error) });
   }

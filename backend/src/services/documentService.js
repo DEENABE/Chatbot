@@ -21,6 +21,10 @@ const DOCINTEL_ONLY = new Set([
   '.htm',
   '.yaml',
   '.yml',
+  '.rtf',
+  '.jsonl',
+  '.ndjson',
+  '.ppt',
 ]);
 // Expanded by services/archiveExtractor.js; each supported member is indexed on its own.
 const ARCHIVES = new Set(['.zip', '.rar']);
@@ -50,6 +54,10 @@ const MIME_TYPES = {
   '.htm': ['text/html', 'text/plain'],
   '.yaml': ['application/yaml', 'application/x-yaml', 'text/yaml', 'text/x-yaml', 'text/plain'],
   '.yml': ['application/yaml', 'application/x-yaml', 'text/yaml', 'text/x-yaml', 'text/plain'],
+  '.rtf': ['application/rtf', 'text/rtf', 'application/msword', 'text/plain'],
+  '.jsonl': ['application/jsonl', 'application/x-jsonlines', 'application/x-ndjson', 'application/json', 'text/plain'],
+  '.ndjson': ['application/x-ndjson', 'application/jsonl', 'application/json', 'text/plain'],
+  '.ppt': ['application/vnd.ms-powerpoint', 'application/x-ole-storage'],
   '.zip': ['application/zip', 'application/x-zip-compressed', 'multipart/x-zip'],
   '.rar': ['application/vnd.rar', 'application/x-rar-compressed', 'application/x-rar'],
 };

@@ -658,10 +658,11 @@ export function aggregate(table, rows, { fn, column, criteria = [] } = {}) {
       value = nonBlank;
       break;
     case 'MIN':
-      value = numbers.length ? Math.min(...numbers) : null;
+      // reduce, not Math.min(...numbers): large columns would overflow the call stack
+      value = numbers.length ? numbers.reduce((m, n) => (n < m ? n : m), Infinity) : null;
       break;
     case 'MAX':
-      value = numbers.length ? Math.max(...numbers) : null;
+      value = numbers.length ? numbers.reduce((m, n) => (n > m ? n : m), -Infinity) : null;
       break;
     default:
       value = null;

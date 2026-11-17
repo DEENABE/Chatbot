@@ -191,7 +191,7 @@ export async function parseDocxTables(filePath) {
     const matrix = (tableHtml.match(/<tr[\s\S]*?<\/tr>/gi) || []).map((tr) =>
       (tr.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || []).map(htmlToText),
     );
-    if (matrix.length < 2 || Math.max(...matrix.map((r) => r.length)) < 2) return;
+    if (matrix.length < 2 || matrix.every((r) => r.length < 2)) return;
     const table = buildTable(`Table ${index + 1}`, matrix);
     if (table) tables.push(table);
   });
