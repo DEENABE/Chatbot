@@ -1,8 +1,12 @@
+import './lib/restoreOnStartup.js'; // first: a staged restore is applied before the database opens
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from './app.js';
 import { config } from './config.js';
 import { getDb } from './db/connection.js';
+import { pruneOrphanDocumentStructure } from './docqa/structuredStore.js';
+import { recoverIngestionJobs } from './services/ingestionQueue.js';
+import { jobs as docintelJobs } from './docintel/runtime.js';
 import { recordOwnPid, clearOwnPid } from './lib/portGuard.js';
 import { ensureIndicTransRunning, stopOwnedIndicTrans } from './services/indictransProcess.js';
 import { logStartupDiagnostics, logDatabaseInitialized } from './lib/storageDiagnostics.js';
@@ -17,6 +21,29 @@ logStartupDiagnostics();
 // Initialize JSON database
 getDb();
 logDatabaseInitialized();
+
+// DOC-04: clear structure rows whose document is gone (old account deletions, or a crash between
+// saving a document's structure and registering it). Safe only here, before any ingestion starts.
+try {
+  const removed = pruneOrphanDocumentStructure();
+  const total = Object.values(removed).reduce((sum, n) => sum + n, 0);
+  if (total) console.log(`[storage] Removed ${total} orphaned document index rows:`, removed);
+} catch (error) {
+  console.warn('[storage] Orphaned document index cleanup skipped:', error.message);
+}
+
+// OPS-01: jobs the previous process left queued or running can never finish now. Mark them
+// interrupted (upload files are kept for a Retry from Workspace → Tasks) before uploads reopen.
+try {
+  const uploads = recoverIngestionJobs();
+  const documents = docintelJobs.recover();
+  if (uploads || documents)
+    console.log(
+      `[jobs] Marked interrupted after restart: ${uploads} upload, ${documents} document`,
+    );
+} catch (error) {
+  console.warn('[jobs] Interrupted job recovery skipped:', error.message);
+}
 
 const port = config.port;
 
@@ -87,6 +114,7 @@ server.on('error', (error) => {
 // instance can always bind right away either way.
 let shuttingDown = false;
 function shutdown(signal) {
+  import('./services/pyWorkerService.js').then((m) => m.pyWorker.shutdown()).catch(() => {});
   if (shuttingDown) return;
   shuttingDown = true;
   lifecycle(`shutdown signal=${signal}`);

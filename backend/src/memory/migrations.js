@@ -38,4 +38,45 @@ export function migrateMemory(db) {
    CREATE INDEX IF NOT EXISTS memory_audit_owner ON memory_audit(user_id,created_at);`);
     db.prepare('INSERT OR IGNORE INTO memory_migrations VALUES(1,?)').run(new Date().toISOString());
   })();
+  migrateMemoryProvenance(db);
+}
+
+/**
+ * Version 2 (MEM-01 / MEM-02): provenance and conflict handling for long-term memory.
+ * Every memory records the chat and message it came from and whether the user stated it as a
+ * correction. A contradicting value is kept as a candidate version instead of overwriting the
+ * active one; a correction keeps the old value as a superseded version.
+ */
+export function migrateMemoryProvenance(db) {
+  const cols = new Set(
+    db
+      .prepare('PRAGMA table_info(long_term_memories)')
+      .all()
+      .map((c) => c.name),
+  );
+  db.transaction(() => {
+    const add = (name, decl) => {
+      if (!cols.has(name)) db.exec(`ALTER TABLE long_term_memories ADD COLUMN ${name} ${decl}`);
+    };
+    add('status', "TEXT NOT NULL DEFAULT 'active'");
+    add('source_conversation_id', 'TEXT');
+    add('source_message_id', 'TEXT');
+    add('user_correction', 'INTEGER NOT NULL DEFAULT 0');
+    add('importance', 'REAL');
+    db.exec(`CREATE TABLE IF NOT EXISTS long_term_memory_versions(
+      id TEXT PRIMARY KEY,
+      memory_id TEXT NOT NULL REFERENCES long_term_memories(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      value TEXT NOT NULL,
+      category TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('candidate','superseded','rejected','accepted')),
+      source TEXT NOT NULL,
+      source_conversation_id TEXT,
+      source_message_id TEXT,
+      created_at INTEGER NOT NULL,
+      resolved_at INTEGER);
+     CREATE INDEX IF NOT EXISTS long_memory_versions_owner
+      ON long_term_memory_versions(user_id, memory_id, status);`);
+    db.prepare('INSERT OR IGNORE INTO memory_migrations VALUES(2,?)').run(new Date().toISOString());
+  })();
 }

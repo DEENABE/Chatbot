@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { fetchInference } from './inferenceTransport.js';
+import { fetchInference, ollamaEndpoint, OLLAMA_UNAVAILABLE } from './inferenceTransport.js';
 
 // `timeoutMs: null` means no wall-clock deadline: a streamed answer is bounded by its silence watchdog instead.
 async function ollamaFetch(path, options = {}) {
@@ -10,7 +10,7 @@ async function ollamaFetch(path, options = {}) {
   const { timeoutMs, ...requestOptions } = options;
   let response;
   try {
-    response = await fetchInference(`${config.ollamaUrl}${path}`, {
+    response = await fetchInference(ollamaEndpoint(path), {
       ...requestOptions,
       redirect: 'error',
       signal,
@@ -21,7 +21,12 @@ async function ollamaFetch(path, options = {}) {
     });
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
-    if (['MODEL_CONTEXT_TOO_LARGE', 'MODEL_MEMORY_INSUFFICIENT'].includes(error.code)) throw error;
+    if (
+      ['MODEL_CONTEXT_TOO_LARGE', 'MODEL_MEMORY_INSUFFICIENT', OLLAMA_UNAVAILABLE].includes(
+        error.code,
+      )
+    )
+      throw error;
     throw new Error(
       `Cannot reach Ollama at ${config.ollamaUrl}. Is it running? (${error.message})`,
     );

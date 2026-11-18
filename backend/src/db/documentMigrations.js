@@ -1,5 +1,9 @@
 // Additive migration: existing knowledge, history and accounts remain intact.
+import { ensureUnifiedSchema } from '../docintel/unifiedStore.js';
+import { migrateMessageTree } from './messageTreeMigration.js';
+
 export function migrateDocuments(db) {
+  ensureUnifiedSchema(db);
   for (const [table, columns] of Object.entries({
     documents: {
       purpose: "TEXT NOT NULL DEFAULT 'knowledge'",
@@ -28,4 +32,6 @@ export function migrateDocuments(db) {
     documentId TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
     mimeType TEXT NOT NULL, bytes BLOB NOT NULL
   )`);
+  // Runs after the messages columns above exist. Conversations become message trees (CHAT-01/03).
+  migrateMessageTree(db);
 }

@@ -98,12 +98,14 @@ export function extractMemoryCandidates(message, { origin = 'user' } = {}) {
         value: m[1].replace(/[.!]$/, '').trim(),
         category: 'preference',
         explicit: true,
+        correction: true, // a direct instruction: it replaces an earlier preference (MEM-02)
       },
     ];
   m = message.match(/^remember (?:that )?(.{1,2000})$/is);
   if (m) {
     // "Remember that my name is Deena" also updates the profile, so it is shown in every chat.
-    const profile = personalFacts(m[1]);
+    // "Remember …" is the user's own correction: it wins over facts inferred from conversation.
+    const profile = personalFacts(m[1]).map((fact) => ({ ...fact, correction: true }));
     return [
       ...profile,
       {
@@ -111,6 +113,7 @@ export function extractMemoryCandidates(message, { origin = 'user' } = {}) {
         value: m[1],
         category: 'fact',
         explicit: true,
+        correction: true,
       },
     ];
   }
@@ -124,5 +127,17 @@ export function extractMemoryCandidates(message, { origin = 'user' } = {}) {
         explicit: false,
       },
     ];
-  return personalFacts(message.slice(0, 2000));
+  // Ordinary chat. A fact here is inferred, so a different value is kept as uncertain (MEM-02),
+  // unless the user is plainly correcting themselves ("Actually, …", "No, …", "I meant …") or
+  // gives a direct instruction ("call me Deena"): those are explicit corrections and win.
+  const correcting = CORRECTION_CUE.test(message);
+  return personalFacts(message.slice(0, 2000)).map((fact) =>
+    correcting || (fact.key === 'profile.name' && CALL_ME.test(message))
+      ? { ...fact, correction: true }
+      : fact,
+  );
 }
+
+const CORRECTION_CUE =
+  /^\s*(?:actually|no|nope|sorry|correction|wait|oops)\b[\s,!.:-]|\bi meant\b|\bto correct (?:that|myself)\b/i;
+const CALL_ME = /(?:^|[\s,.!])(?:please\s+)?call me\s/i;

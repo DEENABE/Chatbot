@@ -1,0 +1,355 @@
+# Chanakya AI — Complete System Architecture
+
+This document details the actual system architecture of Chanakya AI based entirely on the verified codebase.
+
+---
+
+## 1. High-Level Multi-Process Architecture
+
+Chanakya AI is composed of three primary cooperating runtime layers executing on the Windows host:
+
+```mermaid
+graph TD
+    subgraph Client ["Desktop Client Layer"]
+        Renderer["Electron Renderer (file://dist/index.html)<br/>React 19, Zustand, Tailwind CSS"]
+        MainProc["Electron Main Process<br/>WindowManager, Wakeword, Shortcut, Clipboard, IPC"]
+        ToolServer["Internal Tool Bridge Server<br/>(Loopback HTTP Server, Auth Key Protected)"]
+    end
+
+    subgraph Service ["Backend Application Service"]
+        Express["Node.js Express Server (Port 3001)<br/>app.js, Routers, Agents, Services"]
+        MemoryL2["Multi-Layer Memory Engine"]
+        DocEngine["Document Intelligence & File Agent"]
+        AgentState["ExecutionController & AgentState Machine"]
+    end
+
+    subgraph AI ["Local Offline Inference Layer"]
+        Ollama["Ollama Engine (127.0.0.1:11434)<br/>Qwen, Coder, LLaMA, nomic-embed-text"]
+        IndicTrans["IndicTrans2 Microservice (127.0.0.1:8100)<br/>Python FastAPI Translation Server"]
+    end
+
+    subgraph Storage ["Host Data & OS Layer"]
+        SQLite[("SQLite 3 DB (WAL mode)<br/>users, sessions, chats, memories")]
+        LanceDB[("LanceDB Vector Storage<br/>Per-user document embeddings")]
+        WinOS["Windows 10/11 Subsystems<br/>PowerShell, Win32 UIA, Services, Registry, Winget"]
+    end
+
+    Renderer <-->|ContextBridge IPC| MainProc
+    Renderer <-->|HTTP / NDJSON (Bearer Auth)| Express
+    MainProc <-->|Spawns & Monitors| Express
+    Express <-->|HTTP Tool Requests| ToolServer
+    ToolServer <-->|Dispatches to Services| WinOS
+    Express <-->|Ollama HTTP API| Ollama
+    Express <-->|Translation API| IndicTrans
+    Express <-->|better-sqlite3| SQLite
+    Express <-->|@lancedb/lancedb| LanceDB
+```
+
+---
+
+## 2. Frontend Architecture (React 19 & Zustand)
+
+The user interface is built on **React 19** using **Vite 6** and styled with **Tailwind CSS**. State management is partitioned into two specialized Zustand stores:
+
+1. **`useAppStore.js`**: Core application state:
+   - User authentication state (`user`, `isAuthLoading`)
+   - Active chat session (`activeChatId`, `activeMessages`, `generatingChats`)
+   - Document upload status and indexing feedback
+   - Hardware discovery data and active model preferences
+   - Security confirmation modal queues (`pendingConfirmations`, `pendingAppChoices`, `pendingSoftwareChoices`)
+   - Window presentation mode (`full`, `compact`, `bubble`)
+2. **`useNavStore.js`**: Top-level and sub-panel routing:
+   - Navigation tabs: `chat`, `coding`, `workspace`, `history`, `settings`
+   - Workspace tabs: `files`, `coding`, `knowledge`, `memories`, `translator`, `apps`, `diagnostics`
+   - Settings tabs: `profile`, `appearance`, `software`
+
+```mermaid
+graph TB
+    subgraph UIComponents ["React 19 View Hierarchy"]
+        App["App.jsx"]
+        MainLayout["MainLayout.jsx"]
+        FloatingBubble["FloatingBubble.jsx (Bubble Mode)"]
+        LoginScreen["LoginScreen.jsx (Authentication)"]
+        
+        Topbar["Topbar.jsx (Status, Models, Window Controls)"]
+        Sidebar["Sidebar.jsx (Chat List, Folders, New Chat)"]
+        
+        subgraph ActiveViews ["Dynamic Center View (useNavStore)"]
+            ChatArea["ChatArea.jsx (Chat & Document Q&A)"]
+            CodingPanel["CodingPanel.jsx (Autonomous IDE)"]
+            WorkspaceHub["WorkspaceHub.jsx (Multi-Tool Workspaces)"]
+            HistoryPanel["HistoryPanel.jsx (Search & Management)"]
+            SettingsPanel["SettingsPanel.jsx (Configuration)"]
+        end
+
+        subgraph Modals ["Security Modals (App.jsx)"]
+            ConfirmModal["ConfirmationModal.jsx (Dangerous Action Gate)"]
+            AppChoice["AppChoiceModal.jsx (Ambiguous App Choice)"]
+            SoftwareChoice["SoftwareChoiceModal.jsx (Package Selector)"]
+        end
+    end
+
+    App --> MainLayout
+    App --> FloatingBubble
+    App --> Modals
+    MainLayout --> Topbar
+    MainLayout --> Sidebar
+    MainLayout --> ActiveViews
+```
+
+---
+
+## 3. Backend Architecture (Node.js & Express)
+
+The backend (`backend/src/server.js`) operates an **Express 4.21** server bound strictly to loopback (`127.0.0.1`, default port `3001`).
+
+### 3.1 Security Pipeline & Request Lifecycle
+Every incoming HTTP request traverses a rigid security and isolation pipeline in `backend/src/app.js`:
+
+```mermaid
+flowchart TD
+    Req["Incoming HTTP Request"] --> DesktopKey{"Origin == 'null' & Desktop Child?"}
+    DesktopKey -- Yes --> ClientSecretCheck{"Has valid 'x-chanakya-client' key?"}
+    ClientSecretCheck -- No --> Reject403["403 Desktop API client authentication required"]
+    ClientSecretCheck -- Yes --> CorrelationId["Generate X-Request-Id (crypto.randomUUID)"]
+    DesktopKey -- No --> CorrelationId
+
+    CorrelationId --> Helmet["Helmet Security Headers<br/>• Strict CSP (script-src 'self', object-src 'none')<br/>• X-Frame-Options: DENY<br/>• CORP / COOP disabled for local file:// access"]
+    
+    Helmet --> LoopbackGuard{"isLoopbackHost() & isAllowedLocalOrigin()?"}
+    LoopbackGuard -- Disallowed --> RejectOrigin["403 Browser origin not allowed"]
+    LoopbackGuard -- Allowed --> Cors["CORS Middleware (Credentials: true)"]
+    
+    Cors --> JsonBody["express.json(limit: '10mb')"]
+    JsonBody --> RateLimiters["Rate Limiters (askLimiter, uploadLimiter, ipAuthLimiter)"]
+    RateLimiters --> AuthCheck{"requireAuth Middleware<br/>Valid Bearer Session in SQLite?"}
+    
+    AuthCheck -- No (Protected Route) --> Reject401["401 Unauthorized"]
+    AuthCheck -- Yes / Public Route --> RouterDispatcher["Dispatch to 17 API Routers"]
+```
+
+---
+
+## 4. Electron Desktop Architecture
+
+The Electron process (`frontend/electron/main.js`, Electron version `45.1.0`) provides the native desktop shell:
+
+- **Single Instance Lock**: Enforces a single running instance via `app.requestSingleInstanceLock()`.
+- **Headless PDF Printing**: CLI mode invoked with `--chanakya-pdf-job` prints documents to PDF without Edge or Chrome.
+- **Internal Tool Bridge Server** (`toolBridgeServer.js`): Starts an internal loopback HTTP server with a random launch token, enabling the Node.js backend to invoke native desktop tools directly.
+- **Native Managers**:
+  - `WindowManager.js`: Custom non-frameless window resizing, drag handlers, and mode switches (`full`, `compact`, `bubble`).
+  - `BackendManager.js`: Spawns and supervises the Node.js backend process as a detached child with environment variable `CHANAKYA_DESKTOP_CHILD=1`.
+  - `WakewordManager.js`: Listens for local microphone triggers.
+  - `ClipboardManager.js`: Polls Windows clipboard for changes and surfaces contextual actions.
+  - `ShortcutManager.js`: Binds global hotkeys (`Alt+Space`).
+  - `SessionStore.js`: Holds active user session tokens in **main-process memory only**, ensuring tokens never touch disk.
+
+---
+
+## 5. AI & Model Orchestration Architecture
+
+The AI subsystem (`backend/src/services/modelRouter.js` and `modelRuntime.js`) manages local model discovery, selection, and hardware budgeting:
+
+```mermaid
+graph TD
+    UserReq["User Prompt / Agent Request"] --> RouteClassification{"computerTask() required?"}
+    
+    RouteClassification -- Yes --> WindowsRoute["Route: 'windows'<br/>Requires: ['completion', 'tools']"]
+    RouteClassification -- No --> GeneralRoute["Route: 'general'<br/>Requires: ['completion']"]
+
+    WindowsRoute --> VisionCheck{"Includes image attachments or screen capture?"}
+    GeneralRoute --> VisionCheck
+
+    VisionCheck -- Yes --> AddVision["Add 'vision' capability requirement"]
+    VisionCheck -- No --> CapFilter["Filter locally installed models via Ollama /api/tags"]
+
+    CapFilter --> HwBudget["Calculate Hardware Memory Budget<br/>(gpuProfile.js: CPU threads, System RAM, VRAM)"]
+    
+    HwBudget --> SelectionPolicy["Model Selection Priority:<br/>1. User's Explicit Setting<br/>2. Agent-Specific Pinned Model<br/>3. System Default Model<br/>4. Best Hardware-Fitting Model"]
+
+    SelectionPolicy --> InferenceGate["InferenceGate.run()<br/>(Serializes single-GPU execution to prevent VRAM crashes)"]
+    InferenceGate --> StreamChat["Ollama /api/chat (Streaming NDJSON, keep_alive: '5m')"]
+```
+
+---
+
+## 6. Agent Orchestrator Architecture
+
+The autonomous agent is implemented in `backend/src/orchestrator/AgentOrchestrator.js` driven by `ExecutionController.js` and `AgentState.js`.
+
+### 6.1 State Machine
+The agent adheres to a strict 12-state deterministic state machine:
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> plan
+    idle --> error
+    idle --> cancelled
+
+    plan --> act
+    plan --> verify
+    plan --> error
+    plan --> cancelled
+
+    act --> observe
+    act --> error
+    act --> cancelled
+
+    observe --> decide
+    observe --> error
+    observe --> cancelled
+
+    decide --> act
+    decide --> plan
+    decide --> replan
+    decide --> waiting_confirmation
+    decide --> awaiting_app_choice
+    decide --> verify
+    decide --> error
+    decide --> cancelled
+
+    waiting_confirmation --> act
+    waiting_confirmation --> cancelled
+    waiting_confirmation --> error
+
+    awaiting_app_choice --> act
+    awaiting_app_choice --> cancelled
+    awaiting_app_choice --> error
+
+    replan --> plan
+    replan --> error
+    replan --> cancelled
+
+    verify --> done
+    verify --> error
+    verify --> cancelled
+
+    done --> [*]
+    error --> [*]
+    cancelled --> [*]
+```
+
+---
+
+## 7. Tool Security & Confirmation Gate Architecture
+
+Every tool invocation passes through three defensive rings (`frontend/tools/security/`):
+
+1. **ToolRegistry**: Classifies tools into `READ`, `SAFE_WRITE`, `DANGEROUS`, and `CRITICAL`.
+2. **ToolPermissionPolicy**: Checks caller context (`authenticated == true`, scope matching), rejects `CRITICAL` operations, validates file paths via `PathPolicy`, and enforces app subtree constraints on the Windows Registry.
+3. **ConfirmationGate**: Intercepts `DANGEROUS` tools, generates a cryptographic UUID approval record with parameter hashing, emits a confirmation event to the UI, and pauses the execution loop until human authorization is granted.
+
+```mermaid
+flowchart LR
+    ToolCall["Tool Call Request"] --> Guard["ToolExecutionGuard"]
+    Guard --> RegCheck{"ToolRegistry<br/>Risk Level?"}
+    
+    RegCheck -- "CRITICAL" --> BlockCritical["BLOCKED: Operation Denied"]
+    RegCheck -- "READ" --> PathCheckRead["PathPolicy Check"]
+    RegCheck -- "SAFE_WRITE" --> PathCheckWrite["PathPolicy Check"]
+    RegCheck -- "DANGEROUS" --> GateCheck{"Approved by Human?"}
+
+    GateCheck -- No --> HoldConfirmation["Emit Confirmation Required<br/>Pause in 'waiting_confirmation'"]
+    GateCheck -- Yes --> ValidateLineage["Validate Token Lineage & Params Hash"]
+    
+    PathCheckRead --> Dispatch["Dispatch to Native Service"]
+    PathCheckWrite --> Dispatch
+    ValidateLineage --> Dispatch
+```
+
+---
+
+## 8. Windows Control & System Automation
+
+Native Windows automation is executed via dedicated services located under `frontend/tools/services/`:
+
+- **`PowerShellService.js` / `CmdService.js`**: Invokes PowerShell commands via `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass`. Arbitrary command execution is marked `CRITICAL` and blocked from general tool routing.
+- **`UIAutomationService.js` / `DesktopAccessibility.cs`**: C# P/Invoke and COM-based UI Automation wrapper for locating windows, finding controls, clicking, and reading accessibility trees.
+- **`AppService.js`**: Manages installed software discovery via `DiscoverApps.ps1`, Start Menu shortcuts, and registry uninstall keys.
+- **`RegistryService.js`**: Manipulates Windows Registry strictly restricted to `HKCU\Software\Chanakya`.
+- **`WinServicesService.js`**: Queries and starts/stops Windows services. Critical services (`windefend`, `mpssvc`, `wscsvc`) are blocked from modification.
+
+---
+
+## 9. Windows Repair & Safe Diagnostics
+
+Located in `backend/src/orchestrator/WindowsRepairCapability.js` and `DiagnosticRepair.js`:
+
+- **Diagnose-First Principle**: When an issue is reported (Wi-Fi, Bluetooth, Audio, System, Spooler), the system executes a predefined, read-only diagnostic plan (`diagnosticPlan(domain)`) before any repair action is even considered.
+- **Evidence Review**: Diagnostic outputs are fed into the LLM as untrusted data inside strict system prompts. The model summarizes observations and suggests next steps but **cannot execute system modifications**.
+- **Print Spooler Safe Repair**: Spooler start is gated by human approval. Once executed, verification inspects service state and baseline RPC samples. If verification fails, the system transitions to an **uncertain state** requiring manual inspection—**mutations are never retried automatically**.
+
+---
+
+## 10. Document Intelligence Architecture
+
+Located in `backend/src/docintel/`:
+
+- **Parsers**: Native in-process parsers for PDF (`pdf-parse`), DOCX (`mammoth`), XLSX/XLSM (`exceljs`, `read-excel-file`), CSV, JSON, and TXT. Legacy binary files (`.doc`, `.xls`) leverage headless LibreOffice (`soffice`) if installed.
+- **Deterministic Operations Engine** (`operations.js`): Executes exact mathematical aggregations (`SUM`, `AVERAGE`, `MIN`, `MAX`, `MEDIAN`), multi-column filters, ID range selections, duplicate row grouping, and text searches directly over tabular arrays.
+- **Generation & Verification** (`generation.js`, `verify.js`): Renders output files (Excel, Word, PDF) and immediately re-reads the output buffer using the matching parser to verify file signatures, row counts, and headers before issuing a download link.
+
+---
+
+## 11. RAG & Vector Database Architecture
+
+Located in `backend/src/services/vectorService.js` and `backend/src/docqa/`:
+
+```mermaid
+flowchart TD
+    Upload["Document Upload"] --> Parse["Text Extraction & Structural Parsing"]
+    Parse --> Chunk["Sliding Window Chunker (chunkText.js)"]
+    Chunk --> Batch["Batch of 48 Chunks"]
+    Batch --> Embed["Ollama /api/embed (nomic-embed-text)"]
+    Embed --> LanceDB[("LanceDB Storage<br/>(%APPDATA%/storage/users/:id/lancedb)")]
+    
+    UserQuery["User Chat Query"] --> ClassifyQuery{"DocQA QueryRouter<br/>(DOCUMENT / GENERAL / HYBRID)"}
+    ClassifyQuery -- DOCUMENT or HYBRID --> VectorSearch["Query Embedding & LanceDB Search"]
+    VectorSearch --> SimFilter{"Cosine Similarity >= 0.5?"}
+    SimFilter -- Yes --> TopK["Select Top-5 Chunks"]
+    TopK --> PromptContext["Format [Source N] Grounding Block"]
+    PromptContext --> LLM["Ollama Stream Generation"]
+```
+
+---
+
+## 12. Database Architecture (SQLite 3)
+
+The primary database is stored in `%APPDATA%\Chanakya AI\storage\db.sqlite` using `better-sqlite3` with **Write-Ahead Logging (WAL)** enabled (`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;`).
+
+### 12.1 Core Relational Tables
+- `users`: User profiles, scrypt password hashes, salts, and roles.
+- `sessions`: Active bearer token hashes (`tokenHash`), creation timestamps, and expiration times.
+- `password_resets`: Time-limited password reset token hashes.
+- `folders`: Chat organization folders scoped to `userId`.
+- `chats`: Conversation sessions, pinned status, bookmarks, and folder associations.
+- `messages`: Message turns, roles (`user`, `assistant`), content, citations, and route metadata.
+- `memories`: Ephemeral and user-pinned memories.
+- `documents`: Document catalog metadata, scopes (`knowledge`, `attachment`, `workspace`), and file sizes.
+- `document_images`: Raw binary storage for visual document attachments.
+- `short_term_memories`, `task_memories`, `task_memory_events`, `system_memories`, `long_term_memories`, `memory_audit`: Structured multi-layer memory storage.
+
+---
+
+## 13. Security Architecture
+
+Chanakya AI enforces multi-layered defense-in-depth:
+1. **Loopback Isolation**: Rejects any non-loopback HTTP `Host` or `Origin` header.
+2. **Desktop Client Key**: Packaged Electron app generates a random 64-hex client key at launch and validates it on every API call.
+3. **Password Security**: Passwords hashed using Node.js `crypto.scryptSync` with unique 16-byte salts and verified using `crypto.timingSafeEqual`.
+4. **Session Protection**: Only SHA-256 hashes of bearer tokens are stored in the database.
+5. **Path Traversal Defense**: `PathPolicy` normalizes paths, checks against system directory blacklists, verifies canonical realpaths, and rejects symlinks and hardlinks.
+6. **Input Sanitization**: Strict parameter schemas, bounded integers, and string length limits prevent Denial of Service.
+
+---
+
+## 14. Deployment & Packaging Architecture
+
+- **Development**: Runs `vite` on port 5173 and Node.js on port 3001 using `scripts/dev-with-tools.mjs`.
+- **Packaging Pipeline**: `build-release.cjs` validates preflight requirements, bundles backend dependencies into `frontend/backend-runtime`, builds Vite assets, and invokes `electron-builder` to generate a 64-bit Windows NSIS installer (`Chanakya-AI-Setup.exe`).
+- **ASAR Policy**: `asar` is intentionally disabled (`asar: false`) to allow direct execution of native PowerShell automation scripts and bundled C# assemblies without extraction overhead.
+
+---
+*Next Document: [DATA_FLOW.md](file:///d:/chatbot/docs/DATA_FLOW.md)*

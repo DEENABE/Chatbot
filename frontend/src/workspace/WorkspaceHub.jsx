@@ -7,6 +7,7 @@ import {
   Info,
   Languages,
   Library,
+  ListChecks,
   ShieldCheck,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: 'knowledge', label: 'Knowledge', icon: Library, panel: 'documents' },
   { id: 'memories', label: 'Memories', icon: Brain, panel: 'memories' },
   { id: 'translator', label: 'Translator', icon: Languages, panel: 'translator' },
+  { id: 'tasks', label: 'Tasks', icon: ListChecks, panel: 'tasks' },
   { id: 'apps', label: 'Apps', icon: ShieldCheck, panel: 'apps' },
   { id: 'diagnostics', label: 'Diagnostics', icon: Activity, panel: 'diagnostics' },
 ];

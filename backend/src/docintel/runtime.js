@@ -2,6 +2,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { config } from '../config.js';
 import { ResultStore, JobRegistry } from './stores.js';
+import { jobStore } from '../services/jobStore.js';
 import { originals, keepOriginal, forgetOriginal as forgetOriginalCopy } from './originals.js';
 import { createPdfOcr } from './ocr.js';
 import { parseDocument } from './parser.js';
@@ -20,7 +21,7 @@ import { sectionsOf } from './parser.js';
 export const docintelDir = path.join(config.appDataPath, 'storage', 'docintel');
 export { originals };
 export const results = new ResultStore();
-export const jobs = new JobRegistry();
+export const jobs = new JobRegistry({ store: jobStore });
 export const pdfOcr = createPdfOcr({ langDir: config.ocrDir });
 
 /** Parsed documents cached by id + original mtime (a re-upload gets a new id anyway). */

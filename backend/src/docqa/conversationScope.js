@@ -2,8 +2,10 @@
 // Searching every file in the chat let an earlier PDF answer questions about the Excel
 // uploaded after it, so a follow-up stays on the latest upload unless it names another file.
 
+import { parseInlineKnowledgeMentions } from './ragPipeline.js';
+
 const ALL_FILES =
-  /\b(?:both|compare|comparison|all\s+(?:the\s+|my\s+|these\s+|of\s+the\s+)?(?:files|documents|docs|uploads|attachments)|every\s+(?:file|document|upload))\b/i;
+  /\b(?:both|compare|comparison|all\s+(?:the\s+|my\s+|these\s+|of\s+the\s+)?(?:files|documents|docs|uploads|attachments)|every\s+(?:file|document|upload))\b|(?:^|\s)#(?:all|files|documents|docs)\b/i;
 
 // "in the pdf", "excel-la", "from the word file" point at an upload; "Generate PDF" or
 // "convert to excel" ask for an output format and must not.
@@ -35,10 +37,13 @@ const words = (text) =>
  * @param {string[]} [preferredIds] documents the question's content matched (or the previous answer cited)
  * @returns {string[]} document ids to search
  */
-/** Uploads the message names by file name ("what does the leave policy say" → leave-policy.txt). */
+/** Uploads the message names by file name ("what does the leave policy say" → leave-policy.txt) or Open-WebUI `#filename` tag. */
 export function namedDocuments(documents, message) {
   const question = words(message);
+  const inline = parseInlineKnowledgeMentions(message, { chatDocuments: documents });
+  const inlineSet = new Set(inline.matchedDocumentIds);
   return documents.filter((doc) => {
+    if (inlineSet.has(doc.id)) return true;
     const stem = words(String(doc.name).replace(/\.[^.]+$/, '')).trim();
     return stem.length >= 3 && question.includes(` ${stem} `);
   });

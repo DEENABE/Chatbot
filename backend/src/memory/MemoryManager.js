@@ -30,17 +30,19 @@ export class MemoryManager {
       { requestId },
     );
   }
-  processUserMessage({ userId, message, requestId, conversationId }) {
+  processUserMessage({ userId, message, requestId, conversationId, messageId = null }) {
     const outcomes = [];
     for (const candidate of extractMemoryCandidates(message)) {
-      const { explicit, ...input } = candidate;
+      const { explicit, correction = false, ...input } = candidate;
       try {
         outcomes.push(
           this.longTerm.saveLongTermMemory(userId, input, {
             explicit,
+            correction,
             origin: 'user',
             requestId,
             conversationId,
+            messageId,
           }),
         );
       } catch (e) {

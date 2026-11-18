@@ -24,6 +24,12 @@ import { signWindowsProposal } from '../services/modelRouteAuthority.js';
 import { modelRuntime } from '../services/modelRuntime.js';
 import { inferenceGate } from '../services/inferenceGate.js';
 import { retrieveDocumentContext } from '../docqa/retrieve.js';
+import {
+  enrichClientSources,
+  evaluateRetrievalConfidence,
+  ragInlet,
+  ragOutlet,
+} from '../docqa/ragPipeline.js';
 import { streamChat } from '../services/ollamaService.js';
 import { appendHistory, previousTurn, recentOtherChats } from '../services/historyService.js';
 import {
@@ -264,6 +270,9 @@ chatRouter.post('/', requireAuth, async (request, response) => {
     attachmentIds = [],
     userMessageId,
     workspaceId,
+    // CHAT-01: an edited question names its parent; a regenerate re-answers userMessageId.
+    parentId,
+    regenerate = false,
   } = request.body || {};
   const userId = request.userId;
 
@@ -471,6 +480,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
           content: trimmedMessage,
           attachmentIds,
           userMessageId,
+          parentId,
+          regenerate: regenerate === true,
         },
         userId,
       );
@@ -1126,24 +1137,52 @@ chatRouter.post('/', requireAuth, async (request, response) => {
               ? '5m'
               : routing.keepAlive;
           const retrievalStartedAt = Date.now();
+          let inletResult = null;
+          if (trimmedMessage.includes('#')) {
+            try {
+              const kbDocs = await getDocuments(userId, { purpose: 'knowledge' });
+              const wsDocs = workspaceId
+                ? await getDocuments(userId, { purpose: 'workspace', workspaceId })
+                : [];
+              inletResult = ragInlet({
+                message: trimmedMessage,
+                scopes: {
+                  chatDocuments,
+                  workspaceDocuments: wsDocs,
+                  knowledgeDocuments: kbDocs,
+                },
+              });
+            } catch {
+              inletResult = null;
+            }
+          }
+          const baseDocIds = hasAttachments
+            ? textDocumentIds
+            : knowledgeIds.length
+              ? knowledgeIds
+              : folderScopeIds.length
+                ? folderScopeIds
+                : wantsKnowledge
+                  ? undefined
+                  : [];
+          const scopedDocIds =
+            inletResult?.matchedDocumentIds?.length
+              ? [...new Set([...(Array.isArray(baseDocIds) ? baseDocIds : []), ...inletResult.matchedDocumentIds])]
+              : inletResult?.wantsKnowledge && baseDocIds?.length === 0
+                ? undefined
+                : baseDocIds;
+          const effectiveSearchQuery = inletResult?.cleanMessage || trimmedMessage;
+
           const sources = trimmedMessage
             ? await retrieveDocumentContext({
-                message: trimmedMessage,
+                message: effectiveSearchQuery,
                 history,
                 userId,
                 model,
                 signal,
                 skipPlanner: !!computerRequest,
                 // [] = no document search at all (normal chat); undefined = the whole knowledge base (explicit ask only).
-                documentIds: hasAttachments
-                  ? textDocumentIds
-                  : knowledgeIds.length
-                    ? knowledgeIds
-                    : folderScopeIds.length
-                      ? folderScopeIds
-                      : wantsKnowledge
-                        ? undefined
-                        : [],
+                documentIds: scopedDocIds,
                 // Same context size + keep-alive as the chat call: Ollama reloads the whole model whenever
                 // num_ctx changes between two requests.
                 numCtx: routing.options?.num_ctx,
@@ -1156,26 +1195,26 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                       broad: !!queryRoute.broad,
                       searchText:
                         queryRoute.followUp && previous?.question
-                          ? `${previous.question}\n${trimmedMessage}`
+                          ? `${previous.question}\n${effectiveSearchQuery}`
                           : undefined,
                     }
                   : {}),
               })
             : [];
-          if (hasAttachments || wantsKnowledge || knowledgeIds.length || folderScopeIds.length)
+          if (hasAttachments || wantsKnowledge || knowledgeIds.length || folderScopeIds.length || inletResult?.matchedDocumentIds?.length)
             console.log(
               `[chat] document retrieval ${Date.now() - retrievalStartedAt}ms · ${sources.length} source(s)`,
             );
-          const clientSources = sources.map((item, index) => ({
-            index: index + 1,
-            filename: item.filename,
-            chunk: item.label || item.chunkIndex + 1,
-            documentId: item.documentId,
-            // The UI shows sources only for answers drawn from the knowledge base on request;
-            // attachment answers already name their file and normal chat shows none.
-            scope: hasAttachments ? 'attachment' : 'knowledge',
-            page: Number(String(item.label || '').match(/^page (\d+)/)?.[1]) || undefined,
-          }));
+          const clientSources = enrichClientSources(sources, { hasAttachments });
+          const confidenceReport =
+            hasAttachments || wantsKnowledge || knowledgeIds.length || folderScopeIds.length
+              ? evaluateRetrievalConfidence({
+                  query: effectiveSearchQuery,
+                  sources,
+                  minSimilarity: hasAttachments ? DOCUMENT_MIN_SIMILARITY : 0.25,
+                  broad: !!queryRoute?.broad,
+                })
+              : null;
           send({ type: 'sources', sources: clientSources });
           // Nothing relevant is not the same as nothing readable: only a document without any
           // extracted text gets this message; otherwise the model says what the files lack.
@@ -1248,6 +1287,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             userId,
             message: trimmedMessage,
             conversationId,
+            // MEM-01 provenance: the saved user message this fact was taken from.
+            messageId: userMessageId || null,
             requestId: request.id,
           });
           memoryManager.observeReportedTools({
@@ -1455,6 +1496,14 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             answer += note;
             send({ type: 'token', text: note });
           }
+          let groundingVerification = null;
+          if (sources.length && !emittedToolCall && answer.trim()) {
+            const outlet = ragOutlet({ answer, sources, confidenceReport });
+            answer = outlet.answer;
+            groundingVerification = outlet.verification;
+            send({ type: 'grounding', verification: groundingVerification });
+          }
+
           let assistantMessage = null;
           // Persist a real answer only when the model produced final text (not a tool-only turn).
           if (!emittedToolCall && answer.trim()) {
@@ -1475,6 +1524,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             conversationId,
             hasToolCall: emittedToolCall,
             toolCalls,
+            ...(groundingVerification ? { grounding: groundingVerification } : {}),
             message: assistantMessage,
           });
         }),

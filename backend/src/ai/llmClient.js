@@ -9,7 +9,11 @@ import { config } from '../config.js';
 import { memoryManager, memoryScope } from '../memory/runtime.js';
 import { MEMORY_GUIDANCE } from '../memory/MemoryRetriever.js';
 import { modelRuntime, routedModelOr } from '../services/modelRuntime.js';
-import { fetchInference } from '../services/inferenceTransport.js';
+import {
+  fetchInference,
+  ollamaEndpoint,
+  OLLAMA_UNAVAILABLE,
+} from '../services/inferenceTransport.js';
 
 // No built-in tag: planner/classifier calls follow the model this request was routed to. AGENT_MODEL may pin one.
 export const DEFAULT_MODEL = process.env.AGENT_MODEL || '';
@@ -58,7 +62,7 @@ export async function completeJSON({
   }
   let response;
   try {
-    response = await fetchInference(`${config.ollamaUrl}/api/generate`, {
+    response = await fetchInference(ollamaEndpoint('/api/generate'), {
       method: 'POST',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
@@ -81,7 +85,12 @@ export async function completeJSON({
     });
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (['MODEL_CONTEXT_TOO_LARGE', 'MODEL_MEMORY_INSUFFICIENT'].includes(error.code)) throw error;
+    if (
+      ['MODEL_CONTEXT_TOO_LARGE', 'MODEL_MEMORY_INSUFFICIENT', OLLAMA_UNAVAILABLE].includes(
+        error.code,
+      )
+    )
+      throw error;
     throw new Error(
       `Cannot reach Ollama at ${config.ollamaUrl}. Is it running? (${error.message})`,
     );

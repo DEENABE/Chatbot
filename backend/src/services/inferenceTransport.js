@@ -7,6 +7,42 @@ import {
 } from './gpuProfile.js';
 import { modelRuntime } from './modelRuntime.js';
 
+/**
+ * MODEL-01 model gateway. Feature modules name a path, never the Ollama address:
+ * `fetchInference(ollamaEndpoint('/api/chat'), …)`. When the local runtime can't be reached,
+ * every caller gets the same typed error (code OLLAMA_UNAVAILABLE, status 503, a message the
+ * chat route already turns into a recoverable notice), instead of a raw "fetch failed".
+ */
+export const OLLAMA_UNAVAILABLE = 'OLLAMA_UNAVAILABLE';
+
+export function ollamaEndpoint(pathname) {
+  return new URL(pathname, config.ollamaUrl).href;
+}
+
+export function ollamaUnavailable(cause) {
+  return Object.assign(
+    new Error(
+      `Cannot reach Ollama at ${config.ollamaUrl}. Is it running? Start Ollama, then try again.`,
+    ),
+    { code: OLLAMA_UNAVAILABLE, status: 503, cause },
+  );
+}
+
+/** A request that never reached Ollama becomes OLLAMA_UNAVAILABLE; aborts and timeouts stay as they are. */
+async function send(fetchImpl, href, init) {
+  try {
+    return await fetchImpl(href, init);
+  } catch (error) {
+    if (
+      init?.signal?.aborted ||
+      error?.code ||
+      ['AbortError', 'TimeoutError'].includes(error?.name)
+    )
+      throw error;
+    throw ollamaUnavailable(error);
+  }
+}
+
 const positive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const fail = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
 const INFERENCE_PATH = /^\/api\/(?:chat|generate|embed|embeddings)\/?$/;
@@ -202,7 +238,7 @@ export async function fetchInference(
       body.keep_alive === 0 &&
       !body.prompt)
   )
-    return fetchImpl(target.href, { ...options, redirect: 'error' });
+    return send(fetchImpl, target.href, { ...options, redirect: 'error' });
   const runtime = modelRuntime.getStore();
   const profile = currentHardware(hardware, runtime);
   // Embedding models have their own trained context; without an explicit caller limit, preserve the native default.
@@ -214,7 +250,7 @@ export async function fetchInference(
     return planned;
   };
   const initial = withNativeEmbeddingContext(plannedBody(body, profile, runtime, requiredContext));
-  const response = await fetchImpl(target.href, {
+  const response = await send(fetchImpl, target.href, {
     ...options,
     redirect: 'error',
     body: JSON.stringify(initial),
@@ -242,5 +278,9 @@ export async function fetchInference(
   console.warn(
     '[inference] GPU backend failed before output; retrying once with CPU-safe options.',
   );
-  return fetchImpl(target.href, { ...options, redirect: 'error', body: JSON.stringify(fallback) });
+  return send(fetchImpl, target.href, {
+    ...options,
+    redirect: 'error',
+    body: JSON.stringify(fallback),
+  });
 }

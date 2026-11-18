@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
-import { Palette, UserRound, Cpu, X } from 'lucide-react';
+import { Palette, UserRound, Cpu, DatabaseBackup, X } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
 import ProfileSettings from '../profile/ProfileSettings.jsx';
 import AppearanceSettings from './AppearanceSettings.jsx';
 import SoftwareSourcesPanel from './SoftwareSourcesPanel.jsx';
+import BackupSettings from './BackupSettings.jsx';
 
 // Full-page Settings. The tab ids are lower-case words on purpose: they are the
 // accessible names of the tabs.
@@ -12,6 +13,7 @@ const SECTIONS = [
   { id: 'profile', icon: UserRound },
   { id: 'appearance', icon: Palette },
   { id: 'software', icon: Cpu },
+  { id: 'backups', icon: DatabaseBackup },
 ];
 
 export default function SettingsPanel() {
@@ -40,7 +42,9 @@ export default function SettingsPanel() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-white">Settings</h2>
-            <p className="mt-1 text-xs text-stone-500">Profile, appearance and software sources.</p>
+            <p className="mt-1 text-xs text-stone-500">
+              Profile, appearance, software sources and backups.
+            </p>
           </div>
           <button
             type="button"
@@ -89,6 +93,7 @@ export default function SettingsPanel() {
           {current === 'profile' && <ProfileSettings />}
           {current === 'appearance' && <AppearanceSettings />}
           {current === 'software' && <SoftwareSourcesPanel />}
+          {current === 'backups' && <BackupSettings />}
         </div>
       </div>
     </div>

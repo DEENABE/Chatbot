@@ -12,6 +12,8 @@ export const DECISIONS = Object.freeze([
   'ASK_USER',
   'UPDATE_EXISTING',
   'DELETE',
+  // MEM-02: a different value was inferred; kept as an uncertain alternative, nothing overwritten.
+  'CONFLICT',
 ]);
 export function evaluateMemory(
   candidate,

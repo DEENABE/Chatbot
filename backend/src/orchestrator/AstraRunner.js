@@ -652,6 +652,9 @@ export async function nextAstraDecision({
     while (cursor < evidence.length && !state.done && !state.failed) {
       if (entry.marks[index] !== undefined && cursor >= entry.marks[index]) break;
       const e = evidence[cursor++];
+      // An earlier approval / app-choice request is not an outcome: the confirmed (or refused) result that followed it
+      // is. Feeding it made e.g. an approved, disk-verified Save As read as "Saving failed: UNKNOWN".
+      if (e?.needsConfirmation || e?.needsAppChoice) continue;
       handler.feed(state, e, ctx);
       track(e);
     }

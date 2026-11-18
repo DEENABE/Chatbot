@@ -6,6 +6,8 @@ import { db } from './db.js';
 import { revokeAllSessionsForUser, hashToken } from './sessionService.js';
 import { config } from '../config.js';
 import { avatarStamp } from './avatarService.js';
+import { deleteUserDocumentStructure } from '../docqa/structuredStore.js';
+import { forgetOriginal } from '../docintel/originals.js';
 
 // Marks every deliberate failure this module throws (bad password, unknown
 // user, duplicate username) as safe to show to the client verbatim — the
@@ -347,9 +349,17 @@ export async function resetPasswordWithToken(token, newPassword) {
 
 // Irreversible: deletes the account row (ON DELETE CASCADE in schema.sql
 // takes care of sessions/chats/messages/memories/documents/folders/
-// password_resets for this userId) plus the one piece of this user's data
-// that lives outside SQLite — their per-user LanceDB vector store directory
+// password_resets for this userId), the derived doc_* rows and original
+// copies the cascade cannot reach, and their per-user LanceDB vector store directory
 // (see vectorService.js's `db(userId)`, which derives the exact same path).
+/** Re-confirms identity before a destructive action (e.g. restoring a backup). Throws AuthError. */
+export async function confirmPassword(userId, password) {
+  const user = db.prepare('SELECT passwordHash, salt FROM users WHERE id = ?').get(userId);
+  if (!user || !isNonEmptyString(password)) throw new AuthError('Password is incorrect.');
+  const { hash } = await hashPassword(password, user.salt);
+  if (!hashesMatch(hash, user.passwordHash)) throw new AuthError('Password is incorrect.');
+}
+
 // Requires the current password, same proof-of-identity bar as
 // changePassword, since this is far more destructive than a routine edit.
 export async function deleteAccount(userId, password) {
@@ -365,7 +375,15 @@ export async function deleteAccount(userId, password) {
     throw new AuthError('Password is incorrect.');
   }
 
+  // The cascade removes the `documents` rows (and their versions, elements and images), but the
+  // derived doc_* tables and the read-only original copies are not linked by foreign keys.
+  const documentIds = db
+    .prepare('SELECT id FROM documents WHERE userId = ?')
+    .all(userId)
+    .map((row) => row.id);
+  deleteUserDocumentStructure(userId);
   db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  for (const documentId of documentIds) await forgetOriginal(userId, documentId);
 
   // The DB runs in WAL mode (db/connection.js): a committed DELETE lands in
   // the -wal sidecar file first and is only merged into the main .sqlite

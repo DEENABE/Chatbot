@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { config } from '../config.js';
 import { MAX_CHUNKS, MAX_STORED_CHUNKS, sampleEvenly } from '../lib/chunkText.js';
 import { ValidationError } from '../lib/validate.js';
@@ -13,6 +14,10 @@ import {
 import { expandArchive } from './archiveExtractor.js';
 import { prepareDocument } from '../docqa/ingest.js';
 import { saveDocumentStructure } from '../docqa/structuredStore.js';
+import { getDb } from '../db/connection.js';
+import { pyWorker } from './pyWorkerService.js';
+import { buildUnifiedDocument } from '../docintel/unifiedDocument.js';
+import { listDocumentVersions, saveUnifiedDocument } from '../docintel/unifiedStore.js';
 import { indexChunks } from './vectorService.js';
 import {
   appendDocuments,
@@ -62,6 +67,27 @@ function release() {
   waiting.shift()?.resolve();
 }
 
+/**
+ * OPS-02: takes both ingestion slots so no upload writes SQLite structure or LanceDB vectors while
+ * a backup copies them. Waits for running ingestion to finish; returns the function that releases.
+ */
+export async function holdIngestion() {
+  await acquire();
+  try {
+    await acquire();
+  } catch (error) {
+    release();
+    throw error;
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    release();
+    release();
+  };
+}
+
 /** Streamed SHA-256: identifies unchanged re-uploads without reading the file into memory. */
 export function hashFile(filePath) {
   return new Promise((resolve, reject) => {
@@ -78,7 +104,19 @@ const MAX_ATTACHMENT_DOCUMENTS = 20;
 export async function indexDocumentFiles(
   files,
   userId,
-  { purpose = 'knowledge', workspaceId = null, signal, onProgress, cleanupFiles = false } = {},
+  {
+    purpose = 'knowledge',
+    workspaceId = null,
+    signal,
+    onProgress,
+    cleanupFiles = false,
+    usePyWorker = true,
+    chunkStrategy,
+    chunkSize,
+    chunkOverlap,
+    parentChunkSize,
+    childChunkSize,
+  } = {},
 ) {
   const documents = [],
     skipped = [],
@@ -209,7 +247,28 @@ export async function indexDocumentFiles(
           name,
           status: 'extracting',
         });
-        const prepared = await prepareDocument(file);
+        const prepared = await prepareDocument(file, {
+          chunkStrategy,
+          chunkSize,
+          chunkOverlap,
+          parentChunkSize,
+          childChunkSize,
+        });
+        let pyResult = null;
+        if (usePyWorker !== false && process.env.CHANAKYA_PYWORKER_ENABLED !== 'false') {
+          try {
+            const parsedPy = await pyWorker.parseDocument(original.path, {
+              ext: path.extname(name).replace(/^\./, '').toLowerCase(),
+              signal,
+              timeoutMs: 25_000,
+            });
+            if (parsedPy && parsedPy.extractionMethod !== 'unavailable') {
+              pyResult = parsedPy;
+            }
+          } catch {
+            // Transparent fallback to pure-Node parser when Python worker or optional libs are absent
+          }
+        }
         const { text, tables } = prepared;
         let { chunks } = prepared;
         signal?.throwIfAborted();
@@ -240,7 +299,16 @@ export async function indexDocumentFiles(
             throw new ValidationError('Document not found in this workspace.');
           previousDocumentId = existing.id;
         }
-        saveDocumentStructure({ documentId, userId, filename: name, tables, chunks });
+        const structureStats = saveDocumentStructure({
+          documentId,
+          userId,
+          filename: name,
+          tables,
+          chunks,
+          chunkRecords:
+            prepared.chunkRecords?.length === chunks.length ? prepared.chunkRecords : undefined,
+          parentChunks: prepared.parentChunks,
+        });
         stored = true;
         let keywordOnly = false;
         onProgress?.({
@@ -287,6 +355,11 @@ export async function indexDocumentFiles(
           chunks: chunks.length,
           sheets: tables.length,
           rows: rowCount,
+          ...(prepared.profile ? { profile: prepared.profile } : {}),
+          ...(prepared.chunkStrategy ? { chunkStrategy: prepared.chunkStrategy } : {}),
+          ...(prepared.parentChunks?.length ? { parentChunks: prepared.parentChunks.length } : {}),
+          ...(structureStats?.entities ? { entities: structureStats.entities } : {}),
+          ...(structureStats?.relations ? { relations: structureStats.relations } : {}),
           relativePath: original.relativePath || undefined,
           folder: original.relativePath?.includes('/')
             ? original.relativePath.slice(0, original.relativePath.lastIndexOf('/'))
@@ -298,6 +371,38 @@ export async function indexDocumentFiles(
         signal?.throwIfAborted();
         await appendDocuments([doc], userId);
         signal?.throwIfAborted();
+        try {
+          const db = getDb();
+          const prevVersions = previousDocumentId
+            ? listDocumentVersions(db, userId, previousDocumentId)
+            : [];
+          const nextVersion = prevVersions.length
+            ? Math.max(...prevVersions.map((v) => v.versionNumber || 1)) + 1
+            : 1;
+          const unified = buildUnifiedDocument({
+            parsed: prepared,
+            pyResult,
+            fileInfo: {
+              originalFilename: name,
+              originalLocation: doc.relativePath || original.path,
+              checksumSha256: contentHash,
+              uploadTimestamp: doc.createdAt,
+            },
+            scope: {
+              documentId,
+              versionNumber: nextVersion,
+              workspaceId,
+              conversationId: original.conversationId || null,
+              ownerId: userId,
+            },
+          });
+          saveUnifiedDocument(db, unified);
+          doc.versionId = unified.versionId;
+          doc.versionNumber = unified.versionNumber;
+          doc.extractionMethod = unified.extractionMethod;
+        } catch (unifiedError) {
+          console.warn('[documents] unified IR persistence warning:', unifiedError.message);
+        }
         // Read-only copy for exact sheet rows, formulas, conversions and edits (Document Intelligence).
         await keepOriginal(userId, doc, original.path);
         documents.push(doc);

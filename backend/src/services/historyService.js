@@ -14,14 +14,14 @@ function messageRecord(msg) {
   return { ...msg, attachments };
 }
 
-export async function getConversations(userId) {
+export async function getConversations(userId, { includeArchived = false } = {}) {
   if (!userId) return [];
 
   const chats = db
     .prepare(
       `
-    SELECT * FROM chats 
-    WHERE userId = ? 
+    SELECT * FROM chats
+    WHERE userId = ? ${includeArchived ? '' : 'AND archivedAt IS NULL'}
     ORDER BY isPinned DESC, updatedAt DESC
   `,
     )
@@ -34,25 +34,241 @@ export async function getConversations(userId) {
     folderId: chat.folderId,
     isPinned: Boolean(chat.isPinned),
     isBookmarked: Boolean(chat.isBookmarked),
+    archivedAt: chat.archivedAt || null,
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
-    messages: getMessages(chat.id),
+    messages: getMessages(chat.id, { userId }),
   }));
 }
 
-export function getMessages(chatId) {
-  const messages = db
-    .prepare('SELECT * FROM messages WHERE chatId = ? ORDER BY createdAt ASC')
+/**
+ * The messages from the root to `leafId`, oldest first (CHAT-01/03). A chat whose messages carry no
+ * parent links yet (written before the message-tree migration) is read as one linear path.
+ */
+function activePath(rows, leafId) {
+  if (!rows.length) return [];
+  if (!rows.some((row) => row.parentId != null)) return rows;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  let cursor = byId.get(leafId) || rows.at(-1);
+  const path = [];
+  const seen = new Set();
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id);
+    path.push(cursor);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : null;
+  }
+  return path.reverse();
+}
+
+const chatRows = (chatId) =>
+  db
+    .prepare('SELECT * FROM messages WHERE chatId = ? ORDER BY createdAt ASC, rowid ASC')
     .all(chatId);
-  return messages.map((msg) => ({
-    id: msg.id,
-    chatId: msg.chatId,
-    role: msg.role,
-    content: msg.content,
-    sources: msg.sources,
-    createdAt: msg.createdAt,
-    attachments: messageRecord(msg).attachments,
-  }));
+
+/**
+ * The chat's current path (what is shown and sent to the model). Each message says how many
+ * versions it has (siblings under the same parent) so the UI can switch between them.
+ */
+export function getMessages(chatId, { userId = null } = {}) {
+  const rows = chatRows(chatId);
+  const chat = db.prepare('SELECT currentLeafId FROM chats WHERE id = ?').get(chatId);
+  const children = new Map();
+  for (const row of rows) {
+    const key = row.parentId ?? '';
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(row.id);
+  }
+  const ratings = new Map(
+    userId
+      ? db
+          .prepare(
+            `SELECT f.messageId, f.rating FROM message_feedback f JOIN messages m ON m.id = f.messageId
+              WHERE m.chatId = ? AND f.userId = ?`,
+          )
+          .all(chatId, userId)
+          .map((f) => [f.messageId, f.rating])
+      : [],
+  );
+  const linear = !rows.some((row) => row.parentId != null);
+  return activePath(rows, chat?.currentLeafId).map((msg) => {
+    const siblings = linear ? [msg.id] : children.get(msg.parentId ?? '') || [msg.id];
+    return {
+      id: msg.id,
+      chatId: msg.chatId,
+      role: msg.role,
+      content: msg.content,
+      sources: msg.sources,
+      createdAt: msg.createdAt,
+      attachments: messageRecord(msg).attachments,
+      parentId: msg.parentId ?? null,
+      siblingIds: siblings,
+      siblingIndex: Math.max(0, siblings.indexOf(msg.id)),
+      siblingCount: siblings.length,
+      feedback: ratings.get(msg.id) || null,
+    };
+  });
+}
+
+function ownedChat(conversationId, userId) {
+  const chat = db
+    .prepare('SELECT * FROM chats WHERE id = ? AND userId = ?')
+    .get(conversationId, userId);
+  if (!chat) throw new ValidationError('Conversation not found.');
+  return chat;
+}
+
+function chatMessage(conversationId, messageId) {
+  const message = db
+    .prepare('SELECT * FROM messages WHERE id = ? AND chatId = ?')
+    .get(messageId, conversationId);
+  if (!message) throw new ValidationError('Message not found in this conversation.');
+  return message;
+}
+
+/**
+ * Shows another version: the path through `messageId`, continuing down its newest replies.
+ * Nothing is deleted; every version stays reachable.
+ */
+export function switchBranch(conversationId, messageId, userId) {
+  ownedChat(conversationId, userId);
+  chatMessage(conversationId, messageId);
+  const newestChild = db.prepare(
+    'SELECT id FROM messages WHERE chatId = ? AND parentId = ? ORDER BY createdAt DESC, rowid DESC LIMIT 1',
+  );
+  let leaf = messageId;
+  const seen = new Set([leaf]);
+  for (let next = newestChild.get(conversationId, leaf); next && !seen.has(next.id);) {
+    leaf = next.id;
+    seen.add(leaf);
+    next = newestChild.get(conversationId, leaf);
+  }
+  db.prepare('UPDATE chats SET currentLeafId = ?, updatedAt = ? WHERE id = ?').run(
+    leaf,
+    new Date().toISOString(),
+    conversationId,
+  );
+  return getMessages(conversationId, { userId });
+}
+
+/**
+ * Branch (CHAT-03): a NEW conversation holding the path up to and including `messageId`.
+ * The source conversation is not changed. Uploads stay with the original chat.
+ */
+export function forkConversation(conversationId, messageId, userId) {
+  const chat = ownedChat(conversationId, userId);
+  chatMessage(conversationId, messageId);
+  const rows = chatRows(conversationId);
+  const path = activePath(rows, messageId);
+  if (path.at(-1)?.id !== messageId)
+    throw new ValidationError('Message not found in this conversation.');
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const title = `${String(chat.title || 'Conversation').slice(0, 70)} (branch)`;
+  const insert = db.prepare(
+    `INSERT INTO messages (id, chatId, role, content, sources, createdAt, attachments, route, parentId)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO chats (id, userId, title, folderId, isPinned, isBookmarked, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, 0, 0, ?, ?)`,
+    ).run(id, userId, title, chat.folderId ?? null, now, now);
+    let parent = null;
+    for (const msg of path) {
+      const copy = crypto.randomUUID();
+      insert.run(
+        copy,
+        id,
+        msg.role,
+        msg.content,
+        msg.sources,
+        msg.createdAt,
+        msg.attachments,
+        msg.route ?? null,
+        parent,
+      );
+      parent = copy;
+    }
+    db.prepare('UPDATE chats SET currentLeafId = ? WHERE id = ?').run(parent, id);
+  })();
+  return { id, title, messages: getMessages(id, { userId }) };
+}
+
+/** Thumbs up / down on one message; `rating` null removes it. */
+export function setMessageFeedback(messageId, userId, { rating, comment = '' }) {
+  const owned = db
+    .prepare(
+      'SELECT 1 FROM messages m JOIN chats c ON c.id = m.chatId WHERE m.id = ? AND c.userId = ?',
+    )
+    .get(messageId, userId);
+  if (!owned) throw new ValidationError('Message not found.');
+  if (rating === null) {
+    db.prepare('DELETE FROM message_feedback WHERE messageId = ? AND userId = ?').run(
+      messageId,
+      userId,
+    );
+    return null;
+  }
+  if (!['up', 'down'].includes(rating)) throw new ValidationError('Rating must be up or down.');
+  db.prepare(
+    `INSERT INTO message_feedback (messageId, userId, rating, comment, updatedAt) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(messageId, userId) DO UPDATE SET rating = excluded.rating, comment = excluded.comment,
+       updatedAt = excluded.updatedAt`,
+  ).run(
+    messageId,
+    userId,
+    rating,
+    String(comment || '').slice(0, 1000) || null,
+    new Date().toISOString(),
+  );
+  return rating;
+}
+
+/** The current path as Markdown or JSON, for saving outside the app. */
+export function exportConversation(conversationId, userId, format = 'md') {
+  const chat = ownedChat(conversationId, userId);
+  const messages = getMessages(conversationId, { userId }).filter((m) =>
+    ['user', 'assistant'].includes(m.role),
+  );
+  const base =
+    String(chat.title || 'conversation')
+      .replace(/[^\p{L}\p{N} _-]+/gu, '')
+      .trim()
+      .slice(0, 60) || 'conversation';
+  if (format === 'json')
+    return {
+      filename: `${base}.json`,
+      mimeType: 'application/json',
+      body: JSON.stringify(
+        {
+          title: chat.title,
+          exportedAt: new Date().toISOString(),
+          messages: messages.map(({ role, content, createdAt, sources }) => {
+            let cited = [];
+            try {
+              cited = sources ? JSON.parse(sources) : [];
+            } catch {}
+            return { role, content, createdAt, sources: cited };
+          }),
+        },
+        null,
+        2,
+      ),
+    };
+  const lines = [
+    `# ${chat.title || 'Conversation'}`,
+    '',
+    `Exported ${new Date().toLocaleString()}`,
+    '',
+  ];
+  for (const m of messages)
+    lines.push(
+      `## ${m.role === 'user' ? 'You' : 'Chanakya'} · ${m.createdAt}`,
+      '',
+      m.content || '',
+      '',
+    );
+  return { filename: `${base}.md`, mimeType: 'text/markdown', body: lines.join('\n') };
 }
 
 /**
@@ -62,13 +278,16 @@ export function getMessages(chatId) {
  * @returns {{question:string, mode:'document'|'general'|'hybrid'}|null}
  */
 export function previousTurn(userId, conversationId) {
-  const rows = db
-    .prepare(
-      `SELECT m.role, m.content, m.sources, m.route FROM messages m JOIN chats c ON c.id = m.chatId
-       WHERE m.chatId = ? AND c.userId = ? AND m.role IN ('user','assistant')
-       ORDER BY m.createdAt DESC LIMIT 6`,
-    )
-    .all(conversationId, userId);
+  const owned = db
+    .prepare('SELECT currentLeafId FROM chats WHERE id = ? AND userId = ?')
+    .get(conversationId, userId);
+  if (!owned) return null;
+  // The turn on the path being shown: with edited or regenerated versions, the newest row in the
+  // table can sit on another branch.
+  const rows = activePath(chatRows(conversationId), owned.currentLeafId)
+    .filter((row) => row.role === 'user' || row.role === 'assistant')
+    .slice(-6)
+    .reverse();
   const answerAt = rows.findIndex(
     (row) => row.role === 'assistant' && String(row.content || '').trim(),
   );
@@ -124,10 +343,17 @@ export async function appendHistory(entry, userId) {
     attachmentIds = [],
     userMessageId,
     route,
+    // CHAT-01: undefined = continue the current path; null = a new first message (an edited
+    // opening question); an id = answer under that message (an edited later question).
+    parentId,
+    // CHAT-01: re-answer an existing user message; the new answer becomes its sibling version.
+    regenerate = false,
   } = entry;
   const now = new Date().toISOString();
   if (userMessageId && (role !== 'user' || !isValidUuid(userMessageId)))
     throw new ValidationError('Invalid userMessageId.');
+  if (parentId !== undefined && parentId !== null && !isValidUuid(parentId))
+    throw new ValidationError('Invalid parentId.');
   if (userMessageId) {
     const existing = db
       .prepare('SELECT m.*,c.userId FROM messages m JOIN chats c ON c.id=m.chatId WHERE m.id=?')
@@ -148,6 +374,14 @@ export async function appendHistory(entry, userId) {
       ) {
         throw new ValidationError('Attachments do not match the original message.');
       }
+      // Regenerate: the next answer is written under this question, beside the earlier ones.
+      // (A plain resend of the same message, e.g. a tool-call continuation, keeps the current path.)
+      if (regenerate)
+        db.prepare('UPDATE chats SET currentLeafId = ?, updatedAt = ? WHERE id = ?').run(
+          existing.id,
+          now,
+          conversationId,
+        );
       delete saved.userId;
       return saved;
     }
@@ -184,12 +418,29 @@ export async function appendHistory(entry, userId) {
       db.prepare('UPDATE chats SET updatedAt = ? WHERE id = ?').run(now, conversationId);
     }
 
-    // 2. Insert message
+    // 2. Where the message hangs in the conversation tree (CHAT-01/03)
+    let parent;
+    if (parentId !== undefined) {
+      if (parentId !== null) chatMessage(conversationId, parentId);
+      parent = parentId;
+    } else {
+      const chat = db.prepare('SELECT currentLeafId FROM chats WHERE id = ?').get(conversationId);
+      parent =
+        chat?.currentLeafId ??
+        db
+          .prepare(
+            'SELECT id FROM messages WHERE chatId = ? ORDER BY createdAt DESC, rowid DESC LIMIT 1',
+          )
+          .get(conversationId)?.id ??
+        null;
+    }
+
+    // 3. Insert message
     const attached = claimAttachments(attachmentIds, userId, conversationId);
     db.prepare(
       `
-    INSERT INTO messages (id, chatId, role, content, sources, createdAt,attachments,route)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO messages (id, chatId, role, content, sources, createdAt,attachments,route,parentId)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     ).run(
       messageId,
@@ -200,7 +451,9 @@ export async function appendHistory(entry, userId) {
       now,
       JSON.stringify(attached),
       ['document', 'general', 'hybrid'].includes(route) ? route : null,
+      parent,
     );
+    db.prepare('UPDATE chats SET currentLeafId = ? WHERE id = ?').run(messageId, conversationId);
     return attached;
   })();
   try {
@@ -276,6 +529,10 @@ export async function updateConversation(conversationId, userId, updates) {
   if (updates.isBookmarked !== undefined) {
     fields.push('isBookmarked = ?');
     values.push(updates.isBookmarked ? 1 : 0);
+  }
+  if (updates.isArchived !== undefined) {
+    fields.push('archivedAt = ?');
+    values.push(updates.isArchived ? new Date().toISOString() : null);
   }
 
   if (fields.length === 0) return;

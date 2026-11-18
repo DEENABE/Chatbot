@@ -9,7 +9,7 @@ import { ProcessService } from './ProcessService.js';
 import { AppRegistryService } from '../apps/AppRegistryService.js';
 import { validAppQuery, normalizeAppName } from '../apps/AppQueryNormalizer.js';
 import { findAppForCandidate, toCandidate } from '../apps/AppCandidates.js';
-import { AppResolverService } from '../apps/AppResolverService.js';
+import { AppResolverService, editDistance } from '../apps/AppResolverService.js';
 import { validateTarget } from '../apps/AppTargetPolicy.js';
 import { checkCancellation, executionContext } from '../ExecutionContext.js';
 import { AppPermissionStore, PERMISSION_LEVELS, levelSummary } from '../apps/AppPermissionStore.js';
@@ -24,6 +24,43 @@ const publicApp = (a) => ({
   available: a.available,
   capabilities: capabilitiesFor(a),
 });
+// Spoken file descriptions (see findTargetByWords): words that describe or locate a file but are not part of its name.
+const TARGET_FILLER = new Set(
+  'a an the my your this that these those is are was there here it its please can could you i want to play playing watch listen stream open run start show find movie movies film films video videos clip song songs music track tracks audio file files document documents location folder drive from in on at of named called and then which where with using for me'.split(
+    ' ',
+  ),
+);
+const TARGET_FOLDERS = {
+  downloads: 'Downloads',
+  download: 'Downloads',
+  desktop: 'Desktop',
+  documents: 'Documents',
+  videos: 'Videos',
+  music: 'Music',
+  pictures: 'Pictures',
+};
+const VIDEO_WORDS = new Set(['movie', 'movies', 'film', 'films', 'video', 'videos', 'clip', 'watch']);
+const AUDIO_WORDS = new Set(['song', 'songs', 'music', 'track', 'tracks', 'audio', 'listen']);
+const VIDEO_EXTENSIONS = new Set(['mp4', 'mkv', 'avi', 'mov', 'wmv', 'webm', 'm4v', 'flv', 'mpg', 'mpeg', 'ts']);
+const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'wma', 'opus']);
+const MEDIA_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS]);
+// Never walked when searching a whole drive or folder for a file the user named.
+const SKIP_DIRECTORIES = new Set([
+  'windows',
+  'program files',
+  'program files (x86)',
+  'programdata',
+  'appdata',
+  '$recycle.bin',
+  'system volume information',
+  'recovery',
+  'perflogs',
+  'windowsapps',
+  'node_modules',
+  '$windows.~bt',
+  '$windows.~ws',
+  'msocache',
+]);
 // Words after an application name that start an instruction rather than continue the name (see leadingWordsMatch).
 const LEADING_INSTRUCTION =
   /^(?:and|then|to|paste|pasted|type|typed|write|enter|add|calculate|compute|multiply|divide|subtract|play|open|load|go|navigate|visit|show|search|find|look|save|create|make|new|edit|select|click|press|scroll|print|copy|send|start|watch|listen)\b|[\d+*/=×]/i;
@@ -400,6 +437,166 @@ export class AppService extends BaseToolService {
     }
     return null;
   }
+  /**
+   * Find a file from a spoken description ("this movie Downloads this location jailer 2 is there"): drop filler and
+   * folder words (typos such as "downlods" included), narrow to a named folder, prefer video/audio files when the request
+   * says movie/song, and keep files whose name contains every remaining word. Same roots, depth and budget as the exact
+   * search; read-only. Returns every match so an ambiguous request is asked about, never guessed.
+   */
+  /**
+   * Locations the user named: absolute folders ("D:\", "D:\My Movies" — grown word by word while the folder exists) and
+   * drives ("D drive", "drive D"). Returns the folders and the request with those words removed.
+   */
+  async locationsIn(query) {
+    const text = String(query);
+    const roots = [];
+    let rest = text;
+    const isDirectory = async (p) => {
+      try {
+        return (await fs.stat(p)).isDirectory();
+      } catch {
+        return false;
+      }
+    };
+    for (const m of text.matchAll(/(?:^|[\s"'])([A-Za-z]):(?=[\\/]|\s|$|["'])/g)) {
+      const start = m.index + m[0].indexOf(m[1]);
+      const parts = text.slice(start).split(/\s+/);
+      let best = null;
+      let candidate = '';
+      for (let i = 0; i < parts.length && i < 8; i++) {
+        candidate = i ? `${candidate} ${parts[i]}` : parts[i];
+        const trimmed = candidate.replace(/["']/g, '').replace(/[\\/]+$/, '');
+        const dir = /^[A-Za-z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed;
+        if (await isDirectory(dir)) best = { dir, text: candidate };
+      }
+      if (best) {
+        roots.push(path.win32.normalize(best.dir));
+        rest = rest.replace(best.text, ' ');
+      }
+    }
+    for (const m of text.matchAll(/\b(?:([A-Za-z])\s+drive|drive\s+([A-Za-z]))\b/gi)) {
+      const dir = `${(m[1] || m[2]).toUpperCase()}:\\`;
+      if (await isDirectory(dir)) {
+        roots.push(dir);
+        rest = rest.replace(m[0], ' ');
+      }
+    }
+    return { roots: [...new Set(roots)], rest };
+  }
+  /**
+   * Find a file from a spoken description ("jailer 2 movie location D:\", "this movie Downloads this location jailer 2"):
+   * understand named locations (drives, folder paths, known folders even misspelled), drop filler words, prefer video or
+   * audio files when the request says movie/song, and keep files whose name contains every remaining word. A named drive
+   * or folder is searched deeply (system folders skipped, entry and time budget); if the file is not there, the usual
+   * media folders are searched and the result says where it was found. Read-only. Every match is returned so an
+   * ambiguous request is asked about, never guessed.
+   * @returns {Promise<{matches:string[], note:string|null}>}
+   */
+  async findTargetByWords(query, roots) {
+    const { roots: named, rest } = await this.locationsIn(query);
+    const words = rest
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    const folderOf = (w) =>
+      Object.keys(TARGET_FOLDERS).find(
+        (f) => w === f || (w.length >= 5 && f.length >= 5 && editDistance(w, f) <= 2),
+      );
+    const home = os.homedir();
+    const folders = [...new Set(words.map(folderOf).filter(Boolean))].map((f) =>
+      path.join(home, TARGET_FOLDERS[f]),
+    );
+    const name = words.filter((w) => !TARGET_FILLER.has(w) && !folderOf(w));
+    if (!name.length || name.length > 6) return { matches: [], note: null };
+    const kind = words.some((w) => VIDEO_WORDS.has(w))
+      ? VIDEO_EXTENSIONS
+      : words.some((w) => AUDIO_WORDS.has(w))
+        ? AUDIO_EXTENSIONS
+        : null;
+    const fits = (fileName) => {
+      const ext = path.extname(fileName).slice(1).toLowerCase();
+      if (kind && !kind.has(ext)) return false;
+      const tokens = path
+        .basename(fileName, path.extname(fileName))
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean);
+      return name.every((w) =>
+        tokens.some((t) => t === w || (w.length >= 5 && t.length >= 5 && editDistance(t, w) <= 1)),
+      );
+    };
+    const search = async (searchRoots, { maxDepth, budget, deadlineMs }) => {
+      const found = [];
+      const deadline = Date.now() + deadlineMs;
+      for (const root of searchRoots.slice(0, 8)) {
+        const queue = [{ directory: root, depth: 0 }];
+        while (queue.length && budget > 0 && Date.now() < deadline) {
+          const { directory, depth } = queue.shift();
+          let entries;
+          try {
+            entries = await fs.readdir(directory, { withFileTypes: true });
+          } catch {
+            continue;
+          }
+          for (const entry of entries) {
+            if (--budget < 0) break;
+            if (entry.isSymbolicLink()) continue;
+            const p = path.join(directory, entry.name);
+            if (entry.isFile() && fits(entry.name)) found.push(p);
+            else if (
+              entry.isDirectory() &&
+              depth < maxDepth &&
+              !SKIP_DIRECTORIES.has(entry.name.toLowerCase()) &&
+              !entry.name.startsWith('.')
+            )
+              queue.push({ directory: p, depth: depth + 1 });
+          }
+        }
+      }
+      // "play jailer 2" with a subtitle next to the movie: the media file is the one to open.
+      const media = found.filter((p) =>
+        (kind || MEDIA_EXTENSIONS).has(path.extname(p).slice(1).toLowerCase()),
+      );
+      return media.length && media.length < found.length ? media : found;
+    };
+    // Where the user said the file is, then the usual folders, then every drive. The first place with a match wins; when
+    // that is not where the user said, the result says where it was found.
+    const asked = [...named, ...folders];
+    const stages = [
+      ...(named.length ? [{ roots: named, maxDepth: 6, budget: 50000, deadlineMs: 12000 }] : []),
+      ...(folders.length ? [{ roots: folders, maxDepth: 4, budget: 20000, deadlineMs: 6000 }] : []),
+      { roots: roots.filter((r) => !asked.includes(r)), maxDepth: 3, budget: 8000, deadlineMs: 6000 },
+      { roots: await this.driveRoots(), maxDepth: 4, budget: 60000, deadlineMs: 15000 },
+    ];
+    for (const [index, stage] of stages.entries()) {
+      const matches = await search(stage.roots, stage);
+      if (!matches.length) continue;
+      const fromAsked = asked.length && index < (named.length ? 1 : 0) + (folders.length ? 1 : 0);
+      return {
+        matches,
+        note:
+          asked.length && !fromAsked
+            ? `Not found in ${asked.join(', ')}; found in ${path.dirname(matches[0])}.`
+            : null,
+      };
+    }
+    return {
+      matches: [],
+      note: `No file matching “${name.join(' ')}” was found${asked.length ? ` in ${asked.join(', ')}` : ''}, your usual folders or your drives.`,
+    };
+  }
+  /** Fixed drives, other drives before the Windows drive (fewer system files to skip). */
+  async driveRoots() {
+    const roots = [];
+    for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+      const root = `${letter}:\\`;
+      try {
+        if ((await fs.stat(root)).isDirectory()) roots.push(root);
+      } catch {}
+    }
+    const system = `${String(process.env.SystemDrive || 'C:').slice(0, 2)}\\`;
+    return [...roots.filter((r) => r !== system), ...roots.filter((r) => r === system)];
+  }
   async resolve(query, { refreshOnMiss = true } = {}) {
     if (!validAppQuery(query))
       return {
@@ -517,16 +714,25 @@ export class AppService extends BaseToolService {
         ...this.targetAliases,
       }).find((k) => k.toLowerCase() === query.toLowerCase());
       let alias = aliasKey && (this.targetAliases[aliasKey] || configured.aliases?.[aliasKey]);
+      let note = null;
+      const roots =
+        this.targetRoots ||
+        configured.roots ||
+        ['Documents', 'Desktop', 'Downloads', 'Videos', 'Music'].map((p) => path.join(os.homedir(), p));
+      // A request that is itself an existing file or folder path keeps the direct path below.
+      const unquoted = query.replace(/^(["'])(.*)\1$/, '$2');
+      let existingPath = false;
+      if (/^[A-Za-z]:[\\/]/.test(unquoted))
+        try {
+          await fs.stat(unquoted);
+          existingPath = true;
+        } catch {}
       if (
         !alias &&
         !/^[A-Za-z]:[\\/]|^https?:/i.test(query) &&
         /^[^\\/:*?"<>|]+$/i.test(query) &&
         !/^(my project(?: folder)?|this (?:file|movie|folder))$/i.test(query)
       ) {
-        const roots =
-          this.targetRoots ||
-          configured.roots ||
-          ['Documents', 'Desktop', 'Downloads'].map((p) => path.join(os.homedir(), p));
         const matches = [];
         let budget = 2000;
         for (const root of roots.slice(0, 8)) {
@@ -554,11 +760,29 @@ export class AppService extends BaseToolService {
             }
           }
         }
-        if (matches.length > 1)
+        if (matches.length === 1) alias = { type: type === 'UNKNOWN' ? 'UNKNOWN' : type, path: matches[0] };
+        else if (matches.length > 1)
           return {
             success: false,
             status: 'AMBIGUOUS_TARGET',
             message: 'Multiple files match. Provide the full path.',
+            matches,
+          };
+      }
+      // No file is named exactly like the request ("jailer 2" vs "Jailer 2 [Tamil]-1080P.mp4", "jailer 2 movie location
+      // D:\"): understand its locations and match its words.
+      if (!alias && !existingPath && !/^https?:/i.test(query)) {
+        const found = await this.findTargetByWords(query, roots);
+        const matches = found.matches;
+        note = found.note;
+        if (matches.length > 1)
+          return {
+            success: false,
+            status: 'AMBIGUOUS_TARGET',
+            message: `Multiple files match: ${matches
+              .slice(0, 5)
+              .map((m) => path.basename(m))
+              .join(', ')}. Say which one, or give the full path.`,
             matches,
           };
         if (matches.length === 1)
@@ -566,6 +790,9 @@ export class AppService extends BaseToolService {
             type: type === 'UNKNOWN' ? 'UNKNOWN' : type,
             path: matches[0],
           };
+        // A described file that is nowhere: say what was searched instead of asking for a path that may not exist.
+        else if (note && !/^[A-Za-z]:[\\/]/.test(unquoted))
+          return { success: false, status: 'TARGET_NOT_FOUND', query, message: note };
       }
       const input =
         alias ||
@@ -573,7 +800,7 @@ export class AppService extends BaseToolService {
           ? { type, value: query }
           : { type, path: query.replace(/^(["'])(.*)\1$/, '$2') });
       const target = await resolveDocumentTarget(input);
-      return { success: true, status: 'TARGET_RESOLVED', query, target };
+      return { success: true, status: 'TARGET_RESOLVED', query, target, ...(note ? { note } : {}) };
     } catch (error) {
       return {
         success: false,
@@ -590,10 +817,26 @@ export class AppService extends BaseToolService {
       const associated = await new FileAssociationService(this.processService)
         .resolve(target, this.registry.apps)
         .catch(() => null);
+      // "play jailer 2 movie" with no player named, and the default (e.g. a Store app) cannot take a file argument: any
+      // installed app whose capabilities open media files will do ("any video player").
+      const mediaPlayer =
+        query === 'default' &&
+        !associated &&
+        target.type === 'FILE' &&
+        MEDIA_EXTENSIONS.has(path.extname(target.path || '').slice(1).toLowerCase())
+          ? this.registry.apps
+              .filter(
+                (a) =>
+                  a.available !== false &&
+                  a.launchType === 'executable' &&
+                  capabilitiesFor(a).openMedia,
+              )
+              .sort((a, b) => String(a.name).localeCompare(String(b.name)))[0]
+          : null;
       const resolved =
         query === 'default'
-          ? associated
-            ? { success: true, app: associated }
+          ? associated || mediaPlayer
+            ? { success: true, app: associated || mediaPlayer }
             : {
                 success: false,
                 status: 'APP_CAPABILITY_UNSUPPORTED',

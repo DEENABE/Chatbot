@@ -156,7 +156,8 @@ export async function uploadResumable(
           skipped: [...skipped, ...(job.skipped || [])],
           warnings: job.warnings || [],
         };
-      if (job.status === 'failed' || job.status === 'cancelled')
+      // "interrupted": the backend restarted mid-job (OPS-01); the job waits for a Retry in Tasks.
+      if (['failed', 'cancelled', 'interrupted'].includes(job.status))
         throw new Error(job.error || 'The files could not be processed.');
       await sleep(pollMs, signal);
       ({ data: job } = await withRetry(

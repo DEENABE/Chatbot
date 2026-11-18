@@ -70,6 +70,70 @@ api.interceptors.response.use(
   },
 );
 
+const BACKEND_DOWN_MESSAGE =
+  'Cannot reach the Chanakya backend (port 3001). It is restarting or stopped. Start it with "npm run dev" and ask again.';
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      },
+      { once: true },
+    );
+  });
+}
+
+// The dev UI talks to the backend through Vite's proxy. When the backend is down or mid-restart
+// (`node --watch` restarts it on every source edit), the proxy answers a bare 5xx with an empty
+// body, and the packaged app's fetch rejects outright. Neither is an auth problem, so logging in
+// again never helped; wait for the backend to come back instead.
+async function waitForBackend(signal, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const health = await fetch(`${API_BASE}/health`, { signal, cache: 'no-store' });
+      if (health.ok) return true;
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+    }
+    await sleep(1000, signal);
+  }
+  return false;
+}
+
+// POST that survives a backend restart: one retry, only when the request never got an answer
+// from the backend itself (network failure, or a proxy 5xx with no body).
+async function postToBackend(url, init, label) {
+  for (let attempt = 0; ; attempt += 1) {
+    let response;
+    try {
+      response = await fetch(url, init);
+    } catch (error) {
+      if (error?.name === 'AbortError') throw error;
+      if (attempt === 0 && (await waitForBackend(init.signal))) continue;
+      throw new Error(BACKEND_DOWN_MESSAGE, { cause: error });
+    }
+    if (response.ok) return response;
+
+    const raw = await response.text();
+    if (!raw.trim() && response.status >= 500) {
+      if (attempt === 0 && (await waitForBackend(init.signal))) continue;
+      throw new Error(BACKEND_DOWN_MESSAGE);
+    }
+    let detail = raw;
+    try {
+      detail = JSON.parse(raw).error;
+    } catch {
+      // keep raw
+    }
+    throw new Error(detail || `${label} returned HTTP ${response.status}.`);
+  }
+}
+
 export async function streamChat(
   payload,
   { onToken, onSources, onDone, onToolCall, onMemory, onRoute, onSoftwareChoice, onStatus, onStage, signal },
@@ -81,23 +145,11 @@ export async function streamChat(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE}/chat`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  if (!response.ok) {
-    const raw = await response.text();
-    let detail = raw;
-    try {
-      detail = JSON.parse(raw).error;
-    } catch {
-      // fallback
-    }
-    throw new Error(detail || `Chat server returned HTTP ${response.status}.`);
-  }
+  const response = await postToBackend(
+    `${API_BASE}/chat`,
+    { method: 'POST', headers, body: JSON.stringify(payload), signal },
+    'Chat server',
+  );
 
   if (!response.body) {
     throw new Error('Chat response body is empty');
@@ -142,15 +194,19 @@ async function streamNdjson(url, payload, { onEvent, signal }) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-    signal,
-  });
+  // No automatic retry here: agent/repair runs act on the computer, and replaying one after the
+  // backend died mid-run could repeat an action. Only the message is made clear.
+  let response;
+  try {
+    response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error;
+    throw new Error(BACKEND_DOWN_MESSAGE, { cause: error });
+  }
 
   if (!response.ok) {
     const raw = await response.text();
+    if (!raw.trim() && response.status >= 500) throw new Error(BACKEND_DOWN_MESSAGE);
     let detail = raw;
     try {
       detail = JSON.parse(raw).error;
@@ -207,6 +263,14 @@ export const history = {
   search: (q) => api.get(`/history/search?q=${encodeURIComponent(q)}`),
   delete: (id) => api.delete(`/history/${id}`),
   update: (id, updates) => api.patch(`/history/${id}`, updates),
+  // CHAT-01 / CHAT-03
+  switchVersion: (id, messageId) => api.post(`/history/${id}/switch`, { messageId }),
+  branch: (id, messageId) => api.post(`/history/${id}/branch`, { messageId }),
+  feedback: (messageId, rating) =>
+    api.put(`/history/messages/${encodeURIComponent(messageId)}/feedback`, { rating }),
+  exportChat: (id, format = 'md') =>
+    api.get(`/history/${id}/export`, { params: { format }, responseType: 'blob' }),
+  archived: () => api.get('/history', { params: { archived: 1 } }),
 
   createFolder: (name) => api.post('/history/folders', { name }),
   updateFolder: (id, name) => api.patch(`/history/folders/${id}`, { name }),
@@ -253,6 +317,28 @@ export const docintel = {
     api.get(`/docintel/results/${encodeURIComponent(id)}`, { params: { page, pageSize } }),
   job: (id) => api.get(`/docintel/jobs/${encodeURIComponent(id)}`),
   cancel: (id) => api.post(`/docintel/jobs/${encodeURIComponent(id)}/cancel`),
+};
+
+/** Settings → Backups (OPS-02). A restore is staged and applied at the next start. */
+export const backups = {
+  list: () => api.get('/backups'),
+  create: () => api.post('/backups', {}, { timeout: 600000 }),
+  verify: (id) =>
+    api.post(`/backups/${encodeURIComponent(id)}/verify`, {}, { timeout: 600000 }),
+  restore: (id, password) =>
+    api.post(`/backups/${encodeURIComponent(id)}/restore`, { password }, { timeout: 600000 }),
+  cancelRestore: () => api.delete('/backups/restore'),
+  remove: (id) => api.delete(`/backups/${encodeURIComponent(id)}`),
+};
+
+/** Workspace → Tasks monitor: uploads, document jobs and agent tasks in one list. */
+export const tasks = {
+  list: () => api.get('/tasks', { timeout: 15000 }),
+  retry: ({ id }) => api.post(`/upload/jobs/${encodeURIComponent(id)}/retry`),
+  cancel: ({ kind, id }) =>
+    kind === 'upload'
+      ? api.delete(`/upload/jobs/${encodeURIComponent(id)}`)
+      : api.post(`/docintel/jobs/${encodeURIComponent(id)}/cancel`),
 };
 
 export const workspaces = {
@@ -334,6 +420,12 @@ export const memories = {
   saveLongTerm: (value) => api.post('/memory/long-term', value),
   updateLongTerm: (id, value) => api.patch(`/memory/long-term/${encodeURIComponent(id)}`, value),
   deleteLongTerm: (id) => api.delete(`/memory/long-term/${encodeURIComponent(id)}`),
+  // MEM-02: useVersionId = the alternative to switch to; null keeps the current value.
+  resolveLongTerm: (id, useVersionId) =>
+    api.post(
+      `/memory/long-term/${encodeURIComponent(id)}/resolve`,
+      useVersionId ? { useVersionId } : {},
+    ),
   get: (type) => api.get(`/memory${type ? `?type=${type}` : ''}`),
   create: (content, type) => api.post('/memory', { content, type }),
   delete: (id) => api.delete(`/memory/${id}`),

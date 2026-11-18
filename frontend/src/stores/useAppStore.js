@@ -10,7 +10,12 @@ import * as apiService from '../services/api.js';
 import { advanceStage } from '../chat/generationStage.js';
 import { needsResumableUpload, uploadResumable } from '../services/resumableUpload.js';
 import { repairTask } from '../../../backend/src/orchestrator/RepairTask.js';
-import { validateAttachment, MAX_ATTACHMENTS, shouldLoadChatTools } from '../utils/attachments.js';
+import {
+  validateAttachment,
+  MAX_ATTACHMENTS,
+  shouldLoadChatTools,
+  parseMetadata,
+} from '../utils/attachments.js';
 
 import { mapToolsToOllamaSchema } from '../services/toolSchemas.js';
 import {
@@ -1051,7 +1056,8 @@ export const useAppStore = create((set, get) => ({
 
   // Switching chats / pages never stops an answer. The chat you leave keeps generating in the background
   // (its messages are parked in backgroundChats) and is picked up again when you come back to it.
-  selectChat: (chatId) => {
+  // `fallbackMessages`: an archived chat is not in `conversations`; its caller passes its messages.
+  selectChat: (chatId, fallbackMessages = null) => {
     if (chatId && chatId === get().activeChatId) return;
     get().discardSoftwareChoices();
     get().clearAttachments();
@@ -1065,7 +1071,8 @@ export const useAppStore = create((set, get) => ({
       const { [chatId]: _taken, ...rest } = background;
       background = rest;
     } else if (chatId) {
-      messages = state.conversations.find((c) => c.id === chatId)?.messages || [];
+      messages =
+        state.conversations.find((c) => c.id === chatId)?.messages || fallbackMessages || [];
     }
     set({
       backgroundChats: background,
@@ -1135,6 +1142,122 @@ export const useAppStore = create((set, get) => ({
       get().fetchHistory();
     } catch (err) {
       console.error('Failed to bookmark chat:', err);
+    }
+  },
+
+  // ---- CHAT-01 / CHAT-03 message actions (server message ids: messages that carry siblingIds) ----
+
+  /** Re-answer the question before `assistantId`; the old answer stays as another version. */
+  regenerateMessage: async (assistantId) => {
+    if (!get().activeChatId || get().isGenerating) return;
+    const messages = get().activeMessages;
+    const index = messages.findIndex((m) => m.id === assistantId);
+    const userIndex =
+      index < 0 ? -1 : messages.slice(0, index).findLastIndex((m) => m.role === 'user');
+    if (userIndex < 0) return;
+    const question = messages[userIndex];
+    set({ activeMessages: messages.slice(0, userIndex + 1) });
+    await get().sendMessage(question.content, null, null, [], { reuseUserMessage: question });
+  },
+
+  /** Ask an edited version of a question; the original question and its answers stay reachable. */
+  editMessage: async (messageId, text) => {
+    if (!get().activeChatId || !String(text || '').trim()) return;
+    const messages = get().activeMessages;
+    const index = messages.findIndex((m) => m.id === messageId);
+    if (index < 0) return;
+    const original = messages[index];
+    set({ activeMessages: messages.slice(0, index) });
+    await get().sendMessage(text, null, null, parseMetadata(original.attachments), {
+      parentId: original.parentId ?? null,
+    });
+  },
+
+  /** Show the previous (-1) or next (+1) version of a message. */
+  switchMessageVersion: async (messageId, direction) => {
+    const chatId = get().activeChatId;
+    const message = get().activeMessages.find((m) => m.id === messageId);
+    const target = message?.siblingIds?.[(message.siblingIndex ?? 0) + direction];
+    if (!chatId || !target || get().isGenerating) return;
+    try {
+      const { data } = await apiService.history.switchVersion(chatId, target);
+      if (get().activeChatId === chatId) set({ activeMessages: data.messages || [] });
+      get().fetchHistory();
+    } catch (err) {
+      console.error('Failed to switch message version:', err);
+    }
+  },
+
+  /** A new chat with this conversation up to `messageId`; the original chat is not changed. */
+  branchFromMessage: async (messageId) => {
+    const chatId = get().activeChatId;
+    if (!chatId) return null;
+    try {
+      const { data } = await apiService.history.branch(chatId, messageId);
+      await get().fetchHistory();
+      get().selectChat(data.conversation.id);
+      return data.conversation;
+    } catch (err) {
+      console.error('Failed to branch the conversation:', err);
+      return null;
+    }
+  },
+
+  /** Thumbs up / down on an answer; the same rating again clears it. */
+  rateMessage: async (messageId, rating) => {
+    const current = get().activeMessages.find((m) => m.id === messageId)?.feedback || null;
+    const next = current === rating ? null : rating;
+    set((state) => ({
+      activeMessages: state.activeMessages.map((m) =>
+        m.id === messageId ? { ...m, feedback: next } : m,
+      ),
+    }));
+    try {
+      await apiService.history.feedback(messageId, next);
+    } catch (err) {
+      set((state) => ({
+        activeMessages: state.activeMessages.map((m) =>
+          m.id === messageId ? { ...m, feedback: current } : m,
+        ),
+      }));
+      console.error('Failed to save feedback:', err);
+    }
+  },
+
+  /** Asks the model to carry on a cut-off answer, as a normal follow-up turn. */
+  continueAnswer: () =>
+    get().sendMessage(
+      'Continue your previous answer from exactly where it stopped. Do not repeat what you already wrote.',
+    ),
+
+  archiveChat: async (chatId, isArchived = true) => {
+    try {
+      await apiService.history.update(chatId, { isArchived });
+      if (isArchived && get().activeChatId === chatId) get().createChat();
+      get().fetchHistory();
+    } catch (err) {
+      console.error('Failed to archive chat:', err);
+    }
+  },
+
+  /** Saves the chat as Markdown (default) or JSON through the browser's download. */
+  exportChat: async (chatId, format = 'md') => {
+    try {
+      const response = await apiService.history.exportChat(chatId, format);
+      const disposition = response.headers?.['content-disposition'] || '';
+      const name = decodeURIComponent(
+        /filename="([^"]+)"/.exec(disposition)?.[1] || `chat.${format}`,
+      );
+      const url = URL.createObjectURL(response.data);
+      const link = Object.assign(document.createElement('a'), { href: url, download: name });
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return true;
+    } catch (err) {
+      console.error('Failed to export chat:', err);
+      return false;
     }
   },
 
@@ -1283,7 +1406,19 @@ export const useAppStore = create((set, get) => ({
     }
   },
 
-  sendMessage: async (content, screenCapture, continuation = null, attachments = []) => {
+  /**
+   * options (CHAT-01): { reuseUserMessage } re-answers an existing question (regenerate: the new
+   * answer is saved as a sibling version); { parentId } saves the question under that message
+   * (an edited question, null = an edited first question).
+   */
+  sendMessage: async (
+    content,
+    screenCapture,
+    continuation = null,
+    attachments = [],
+    options = {},
+  ) => {
+    const reuse = !continuation ? options.reuseUserMessage || null : null;
     if (!continuation && get().pendingSoftwareChoices.length) get().discardSoftwareChoices();
     if (!content.trim() && !screenCapture && !continuation && !attachments.length) return;
     if (get().isGenerating) {
@@ -1328,10 +1463,11 @@ export const useAppStore = create((set, get) => ({
         : Math.random().toString(36).substring(2, 15);
     }
 
-    const tempUserMessage = {
+    const tempUserMessage = reuse || {
       id: crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15),
       chatId,
       role: 'user',
+      ...(options.parentId !== undefined ? { parentId: options.parentId } : {}),
       content: content.trim(),
       attachments: attachments.map(
         ({ id, name, size, mimeType, status, scope, mediaType, kind, width, height }) => ({
@@ -1353,9 +1489,9 @@ export const useAppStore = create((set, get) => ({
     const chatAbortController = new AbortController();
     set((state) => ({
       activeChatId: chatId,
-      activeMessages: continuation
-        ? state.activeMessages
-        : [...state.activeMessages, tempUserMessage],
+      // A regenerate already shows its question (the caller trimmed the answer after it).
+      activeMessages:
+        continuation || reuse ? state.activeMessages : [...state.activeMessages, tempUserMessage],
       isGenerating: true,
       generationStage: 'receiving',
       generationStageAt: Date.now(),
@@ -1395,7 +1531,9 @@ export const useAppStore = create((set, get) => ({
     try {
       execution = continuation?.execution || createChatExecution(content);
       if (!continuation) {
-        execution.attachmentIds = attachments.map((attachment) => attachment.id);
+        execution.attachmentIds = reuse
+          ? (parseMetadata(reuse.attachments) || []).map((attachment) => attachment.id)
+          : attachments.map((attachment) => attachment.id);
         execution.userMessageId = tempUserMessage.id;
       }
     } catch (error) {
@@ -1459,6 +1597,15 @@ export const useAppStore = create((set, get) => ({
             };
           });
 
+        // CHAT-01: only the first request of a run places the question in the tree; tool-call
+        // continuations re-send the same message and must stay on its path.
+        const treeFields = execution.treeSent
+          ? {}
+          : {
+              ...(options.parentId !== undefined && !reuse ? { parentId: options.parentId } : {}),
+              ...(reuse ? { regenerate: true } : {}),
+            };
+        execution.treeSent = true;
         await apiService.streamChat(
           {
             installedApps: needsDesktopTools ? get().installedApps : [],
@@ -1470,6 +1617,7 @@ export const useAppStore = create((set, get) => ({
             conversationId: chatId,
             workspaceId: get().activeWorkspaceId,
             userMessageId: execution.userMessageId,
+            ...treeFields,
             attachmentIds: execution.attachmentIds || [],
             screenCapture,
             agentProfile: get().selectedAgentProfile,

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchInference, isGpuBackendFailure } from './inferenceTransport.js';
+import { fetchInference, isGpuBackendFailure, OLLAMA_UNAVAILABLE } from './inferenceTransport.js';
 import { getCachedHardwareProfile, inferencePlanForHardware } from './gpuProfile.js';
 import { modelRuntime } from './modelRuntime.js';
 import { config } from '../config.js';
@@ -149,6 +149,7 @@ test('generic low system RAM, ordinary 5xx, missing models and auth failures are
 test('network failures and caller aborts are propagated without a second request', async () => {
   const original = new Error('network unavailable');
   let calls = 0;
+  // MODEL-01: a request that never reached Ollama is one typed gateway error, keeping the cause.
   await assert.rejects(
     fetchInference(endpoint, request(), {
       hardware: host(),
@@ -157,7 +158,8 @@ test('network failures and caller aborts are propagated without a second request
         throw original;
       },
     }),
-    (error) => error === original,
+    (error) =>
+      error.code === OLLAMA_UNAVAILABLE && error.status === 503 && error.cause === original,
   );
   assert.equal(calls, 1);
   const controller = new AbortController();

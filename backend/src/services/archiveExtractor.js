@@ -319,12 +319,10 @@ async function walk(root, relative = '', out = []) {
   return out;
 }
 
-/**
- * Opens one uploaded archive.
- * @returns {Promise<{ dir: string, members: Array<{ path, originalname, relativePath, size, mimetype }>, warnings: string[] }>}
- *   `dir` must be removed by the caller once the members are indexed.
- */
-export async function expandArchive(file, { signal } = {}) {
+const NESTED_ARCHIVE_EXTS = new Set(['.zip', '.rar']);
+const DEFAULT_MAX_ARCHIVE_DEPTH = 3;
+
+async function expandSingleLayer(file, dir, { signal, remainingBytes } = {}) {
   const stat = await fs.stat(file.path);
   if (stat.size > config.maxArchiveSize)
     throw new ValidationError(
@@ -334,36 +332,107 @@ export async function expandArchive(file, { signal } = {}) {
   const ext = path.extname(file.originalname).toLowerCase();
   if (!kind || `.${kind}` !== ext)
     throw new ValidationError(`File content does not match its ${ext} extension.`);
-  // ZIP: names, entry count, sizes and per-entry ratios are checked before anything is written.
   if (kind === 'zip') await inspectZipDirectory(file.path);
-  const dir = path.join(config.uploadDir, `extract-${randomUUID()}`);
-  await fs.mkdir(dir, { recursive: true });
+
+  const tool = await findArchiveTool();
+  let warnings;
+  if (tool) warnings = await extractWithTool(tool, file.path, dir, signal);
+  else if (kind === 'zip') warnings = await extractZipInMemory(file.path, dir, stat.size);
+  else
+    throw new ValidationError(
+      'RAR files need libarchive (Windows 10+ tar.exe or bsdtar), which was not found on this computer.',
+    );
+
+  signal?.throwIfAborted();
+  const expandedTotal = await folderBytes(dir);
+  if (expandedTotal > (remainingBytes ?? ARCHIVE_LIMITS.maxExpandedBytes)) {
+    throw new ValidationError(
+      `The archive expands to more than ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB — too large to open safely.`,
+    );
+  }
+  return warnings;
+}
+
+/**
+ * Opens one uploaded archive (including bounded nested archives when `expandNested: true`).
+ * @returns {Promise<{ dir: string, members: Array<{ path, originalname, relativePath, size, mimetype }>, warnings: string[] }>}
+ *   `dir` must be removed by the caller once the members are indexed.
+ */
+export async function expandArchive(
+  file,
+  { signal, depth = 0, maxDepth = DEFAULT_MAX_ARCHIVE_DEPTH, expandNested = false } = {},
+) {
+  const rootDir = path.join(config.uploadDir, `extract-${randomUUID()}`);
+  await fs.mkdir(rootDir, { recursive: true });
   try {
-    const tool = await findArchiveTool();
-    let warnings;
-    if (tool) warnings = await extractWithTool(tool, file.path, dir, signal);
-    else if (kind === 'zip') warnings = await extractZipInMemory(file.path, dir, stat.size);
-    else
-      throw new ValidationError(
-        'RAR files need libarchive (Windows 10+ tar.exe or bsdtar), which was not found on this computer.',
+    const warnings = [];
+    let totalBytesUsed = 0;
+
+    async function processArchive(currentFile, targetDir, prefix, currentDepth) {
+      const remainingBytes = Math.max(0, ARCHIVE_LIMITS.maxExpandedBytes - totalBytesUsed);
+      const layerWarnings = await expandSingleLayer(currentFile, targetDir, {
+        signal,
+        remainingBytes,
+      });
+      warnings.push(...layerWarnings);
+
+      const extracted = (await walk(targetDir)).filter(
+        (member) => !IGNORED.test(member.relativePath),
       );
-    signal?.throwIfAborted();
-    const prefix = file.relativePath || file.originalname;
-    const members = (await walk(dir))
-      .filter((member) => !IGNORED.test(member.relativePath))
-      .sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-      .map((member) => ({
-        path: member.path,
-        originalname: path.basename(member.relativePath),
-        relativePath: `${prefix}/${member.relativePath}`,
-        size: member.size,
-        mimetype: '',
-        archive: file.originalname,
-      }));
+      const out = [];
+      for (const member of extracted) {
+        totalBytesUsed += member.size;
+        if (totalBytesUsed > ARCHIVE_LIMITS.maxExpandedBytes) {
+          throw new ValidationError(
+            `The archive expands to more than ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB — too large to open safely.`,
+          );
+        }
+        const memberExt = path.extname(member.relativePath).toLowerCase();
+        const rel = `${prefix}/${member.relativePath}`;
+        if (expandNested && NESTED_ARCHIVE_EXTS.has(memberExt)) {
+          if (currentDepth >= maxDepth) {
+            warnings.push(
+              `Skipped nested archive "${rel}" (max nesting depth ${maxDepth} exceeded).`,
+            );
+            continue;
+          }
+          const subDir = path.join(rootDir, `nested-${randomUUID()}`);
+          await fs.mkdir(subDir, { recursive: true });
+          const innerFile = {
+            path: member.path,
+            originalname: path.basename(member.relativePath),
+            relativePath: rel,
+          };
+          try {
+            const nestedMembers = await processArchive(innerFile, subDir, rel, currentDepth + 1);
+            out.push(...nestedMembers);
+          } catch (innerErr) {
+            warnings.push(`Skipped nested archive "${rel}": ${innerErr.message}`);
+          }
+          continue;
+        }
+        out.push({
+          path: member.path,
+          originalname: path.basename(member.relativePath),
+          relativePath: rel,
+          size: member.size,
+          mimetype: '',
+          archive: file.originalname,
+        });
+      }
+      return out;
+    }
+
+    const initialDir = path.join(rootDir, 'root');
+    await fs.mkdir(initialDir, { recursive: true });
+    const members = (
+      await processArchive(file, initialDir, file.relativePath || file.originalname, depth)
+    ).sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+
     if (!members.length && !warnings.length) warnings.push('The archive is empty.');
-    return { dir, members, warnings };
+    return { dir: rootDir, members, warnings };
   } catch (error) {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(rootDir, { recursive: true, force: true }).catch(() => {});
     throw error;
   }
 }

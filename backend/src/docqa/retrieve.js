@@ -8,6 +8,7 @@
 import { config } from '../config.js';
 import { searchChunks } from '../services/vectorService.js';
 import {
+  enrichHitsWithParents,
   getTableRows,
   keywordTokens,
   listTables,
@@ -15,10 +16,14 @@ import {
   searchRows,
   searchTextChunks,
   getDocumentChunks,
+  searchKnowledgeGraph,
 } from './structuredStore.js';
-import { knowledgeDocumentIds } from '../services/documentsStore.js';
+import { getPinnedDocumentIds, knowledgeDocumentIds } from '../services/documentsStore.js';
 import { answerWithPlanner, isAnalyticalQuestion } from './queryPlanner.js';
 import { coveredTokens, subjectTokens } from './queryRouter.js';
+import { expandQueryTerms } from './ragflowProfiles.js';
+import { decomposeMultiHopQuestion } from './kotaemonReasoning.js';
+import { rerankPassages } from './surfsenseGraph.js';
 
 const CONTEXT_BUDGET = Number(process.env.DOCQA_CONTEXT_CHARS || 7_000);
 const SMALL_TABLE_CHARS = 5_000;
@@ -55,16 +60,28 @@ function lastUserMessage(history) {
   return '';
 }
 
-function chunkLabel(text, chunkIndex) {
-  const page = String(text).match(/^\[Page (\d+)\]/);
+function chunkLabel(hitOrText, chunkIndex = 0) {
+  const hit = typeof hitOrText === 'object' && hitOrText !== null ? hitOrText : null;
+  const text = hit ? String(hit.text || '') : String(hitOrText || '');
+  const idx = hit?.chunkIndex ?? chunkIndex ?? 0;
+  if (hit?.pageNumber != null && Number.isFinite(Number(hit.pageNumber))) {
+    return `page ${hit.pageNumber}`;
+  }
+  const page = text.match(/^\[Page (\d+)\]/);
   if (page) return `page ${page[1]}`;
-  const slide = String(text).match(/^\[Slide (\d+)\]/);
+  const slide = text.match(/^\[Slide (\d+)\]/);
   if (slide) return `slide ${slide[1]}`;
-  const rows = String(text).match(/\nRow (\d+) \|[\s\S]*\nRow (\d+) \|/);
+  const qa = text.match(/^\[Q&A\]/);
+  if (qa) return `Q&A ${idx + 1}`;
+  const overview = text.match(/^\[Document Overview:/);
+  if (overview) return 'document overview';
+  const sectionTag = text.match(/^\[([^\]]{2,60})\]/);
+  if (sectionTag) return sectionTag[1].toLowerCase();
+  const rows = text.match(/\nRow (\d+) \|[\s\S]*\nRow (\d+) \|/);
   if (rows) return `rows ${rows[1]}–${rows[2]}`;
-  const row = String(text).match(/\nRow (\d+) \|/);
+  const row = text.match(/\nRow (\d+) \|/);
   if (row) return `row ${row[1]}`;
-  return `chunk ${chunkIndex + 1}`;
+  return `chunk ${idx + 1}`;
 }
 
 function tableBlock(table, rows, rowIndexes) {
@@ -219,8 +236,12 @@ export async function retrieveDocumentContext({
     coveredDocs.add(first.documentId);
   }
 
-  // 3) Text chunks: vector + keyword, fused with Reciprocal Rank Fusion
+  // 3) Text chunks: vector + keyword (with RAGFlow query expansion + Kotaemon multi-hop decomposition),
+  //    fused with Reciprocal Rank Fusion and refined by SurfSense Cross-Feature Reranker.
   const passageQuery = String(searchText || '').trim() || question;
+  const expanded = expandQueryTerms(passageQuery);
+  const decomposition = decomposeMultiHopQuestion(passageQuery);
+
   let [vectorHits, keywordHits] = await Promise.all([
     searchChunks(passageQuery, Math.max(config.ragTopK, 6) + 2, userId, {
       documentIds: scopedIds,
@@ -232,16 +253,48 @@ export async function retrieveDocumentContext({
     }),
     Promise.resolve(searchTextChunks(passageQuery, userId, 8, scopedIds)),
   ]);
+
+  // RAGFlow synonym expansion fallback when direct lexical search finds few hits
+  if (keywordHits.length < 2 && expanded.synonyms.length) {
+    const synHits = searchTextChunks(expanded.synonyms.join(' '), userId, 4, scopedIds);
+    const seenKeys = new Set(keywordHits.map((h) => `${h.documentId}:${h.chunkIndex}`));
+    for (const h of synHits) {
+      const k = `${h.documentId}:${h.chunkIndex}`;
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        keywordHits.push(h);
+      }
+    }
+  }
+
+  // Kotaemon multi-hop sub-question retrieval: gather evidence per sub-question
+  if (decomposition.isMultiHop && decomposition.subQueries.length > 1) {
+    const seenKeys = new Set(keywordHits.map((h) => `${h.documentId}:${h.chunkIndex}`));
+    for (const subQ of decomposition.subQueries) {
+      const subHits = searchTextChunks(subQ, userId, 4, scopedIds);
+      for (const h of subHits) {
+        const k = `${h.documentId}:${h.chunkIndex}`;
+        if (!seenKeys.has(k)) {
+          seenKeys.add(k);
+          keywordHits.push(h);
+        }
+      }
+    }
+  }
+
   // The nearest vectors always exist, relevant or not. Without a cut-off an unrelated
   // question pulls in arbitrary passages; a passage the keyword index also found stays.
   if (minSimilarity != null && !broad) {
     // The keyword index ORs every word, so "does this report mention the CEO's salary?"
     // finds any passage containing "report". A passage counts only when it holds the
-    // question's subject words (one of up to two, two of more).
+    // question's subject words (one of up to two, two of more) or their RAGFlow synonyms.
     const subject = subjectTokens(passageQuery);
     if (subject.length) {
-      const needed = subject.length <= 2 ? 1 : 2;
-      keywordHits = keywordHits.filter((hit) => coveredTokens(subject, hit.text).length >= needed);
+      const subjectWithSynonyms = [...new Set([...subject, ...expanded.synonyms])];
+      const needed = subject.length <= 2 ? 1 : decomposition.isMultiHop ? 1 : 2;
+      keywordHits = keywordHits.filter(
+        (hit) => coveredTokens(subjectWithSynonyms, hit.text).length >= needed,
+      );
     }
     const keywordKeys = new Set(keywordHits.map((hit) => `${hit.documentId}:${hit.chunkIndex}`));
     const before = vectorHits.length;
@@ -256,22 +309,64 @@ export async function retrieveDocumentContext({
         `[docqa] relevance cut-off ${minSimilarity}: kept ${vectorHits.length}/${before} passage(s)`,
       );
   }
+
+  let pinnedIds = [];
+  try {
+    pinnedIds = getPinnedDocumentIds(userId, scopedIds);
+  } catch {}
+  const pinnedSet = new Set(pinnedIds);
+
   const fused = new Map();
   const add = (list, weight) =>
     list.forEach((hit, rank) => {
       const key = `${hit.documentId}:${hit.chunkIndex}`;
       const entry = fused.get(key) || { hit, score: 0 };
       entry.score += weight / (60 + rank);
+      if (typeof hit.similarity === 'number' && entry.hit.similarity == null) {
+        entry.hit = { ...entry.hit, similarity: hit.similarity };
+      }
       fused.set(key, entry);
     });
   add(vectorHits, 1);
   add(keywordHits, 1);
+
+  // SurfSense Knowledge Graph boost: if an entity-relation triple in `doc_relations` matches
+  // the query's subject tokens, boost the corresponding chunk in RRF.
+  if (fused.size > 0) {
+    const graphHits = searchKnowledgeGraph(passageQuery, userId, 6, scopedIds);
+    for (const rel of graphHits.relations) {
+      const key = `${rel.documentId}:${rel.chunkIndex}`;
+      const existing = fused.get(key);
+      if (existing) existing.score += 0.008;
+    }
+  }
+
+  // AnythingLLM pinned documents: always include lead chunks for explicitly pinned documents in scope
+  if (pinnedIds.length) {
+    add(getDocumentChunks(pinnedIds, userId, Math.min(4, pinnedIds.length * 2)), 0.8);
+  }
+
   if (!fused.size && documentIds && (broad || minSimilarity == null))
     add(getDocumentChunks(scopedIds, userId, 6), 0.5);
-  const ranked = [...fused.values()]
-    .sort((a, b) => b.score - a.score)
+
+  const reranked = rerankPassages(passageQuery, [...fused.values()], {
+    pinnedDocumentIds: pinnedSet,
+  });
+  const eligible = reranked
     // A table doc already answered by exact rows / computed result needs no fuzzy row chunks.
     .filter(({ hit }) => !coveredDocs.has(hit.documentId));
+
+  // Enrich ranked child/standard hits with Parent-Child parent context & page metadata
+  let enrichedHits = eligible.map(({ hit }) => hit);
+  try {
+    enrichedHits = enrichHitsWithParents(enrichedHits, userId);
+  } catch {
+    // Non-fatal fallback if DB lacks parent rows in mocked unit tests
+  }
+  const ranked = eligible.map((entry, idx) => ({
+    ...entry,
+    hit: enrichedHits[idx] || entry.hit,
+  }));
 
   // 4) Small tables in full (when the question touches them and they fit)
   const touchedDocs = new Set(ranked.slice(0, 3).map(({ hit }) => hit.documentId));
@@ -296,17 +391,40 @@ export async function retrieveDocumentContext({
   }
 
   let added = 0;
+  const seenParentIds = new Set();
   for (const { hit } of ranked) {
     if (added >= Math.max(config.ragTopK, 5)) break;
     if (coveredDocs.has(hit.documentId)) continue;
+    if (hit.parentChunkId && hit.parentText) {
+      if (seenParentIds.has(hit.parentChunkId)) continue;
+      seenParentIds.add(hit.parentChunkId);
+    }
+    const displayText =
+      hit.parentText && hit.parentText.length <= CONTEXT_BUDGET * 0.65
+        ? hit.parentText
+        : hit.text;
+    const sectionHierarchy =
+      Array.isArray(hit.parentSectionHierarchy) && hit.parentSectionHierarchy.length
+        ? hit.parentSectionHierarchy
+        : hit.sectionHierarchy;
     if (
       !push({
         filename: hit.filename,
         chunkIndex: hit.chunkIndex,
-        label: chunkLabel(hit.text, hit.chunkIndex),
-        text: hit.text,
+        label: chunkLabel(hit, hit.chunkIndex),
+        text: displayText,
         _distance: hit._distance ?? 0.5,
         documentId: hit.documentId,
+        ...(hit.versionId ? { versionId: hit.versionId } : {}),
+        ...(hit.pageNumber != null ? { pageNumber: hit.pageNumber } : {}),
+        ...(Array.isArray(sectionHierarchy) && sectionHierarchy.length ? { sectionHierarchy } : {}),
+        ...(hit.parentChunkId ? { parentChunkId: hit.parentChunkId } : {}),
+        ...(hit.chunkType ? { chunkType: hit.chunkType } : {}),
+        ...(hit.chunkStrategy ? { chunkStrategy: hit.chunkStrategy } : {}),
+        ...(hit.elementId ? { elementId: hit.elementId } : {}),
+        ...(hit.pinned ? { pinned: true } : {}),
+        ...(typeof hit.rerankScore === 'number' ? { rerankScore: hit.rerankScore } : {}),
+        ...(typeof hit.similarity === 'number' ? { similarity: hit.similarity } : {}),
       })
     )
       break;

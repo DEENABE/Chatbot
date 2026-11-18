@@ -2,7 +2,7 @@ import { config } from '../config.js';
 import { DEFAULT_MODEL } from './llmClient.js';
 import { modelRuntime, routedModelOr } from '../services/modelRuntime.js';
 import { getCachedHardwareProfile, inferencePlanForHardware } from '../services/gpuProfile.js';
-import { fetchInference } from '../services/inferenceTransport.js';
+import { fetchInference, ollamaEndpoint } from '../services/inferenceTransport.js';
 import {
   desktopToolsForSnapshot,
   compactDesktopTool,
@@ -135,7 +135,7 @@ export async function nextDesktopTool({
   };
   try {
     response = await fetchInference(
-      `${config.ollamaUrl}/api/chat`,
+      ollamaEndpoint('/api/chat'),
       {
         method: 'POST',
         redirect: 'error',
@@ -205,7 +205,7 @@ export async function nextDesktopTool({
         'MODEL_CONTEXT_TOO_LARGE',
       );
     const retry = await fetchInference(
-      `${config.ollamaUrl}/api/chat`,
+      ollamaEndpoint('/api/chat'),
       {
         method: 'POST',
         redirect: 'error',

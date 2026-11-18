@@ -160,11 +160,19 @@ export function conversationDocuments(userId, conversationId) {
     )
     .all(userId, conversationId)
     .map(({ id, name, metadata }) => {
-      let kind;
+      let meta = {};
       try {
-        kind = JSON.parse(metadata || '{}').kind;
+        meta = JSON.parse(metadata || '{}');
       } catch {}
-      return { id, name, kind };
+      return {
+        id,
+        name,
+        kind: meta.kind,
+        ...(meta.folder ? { folder: meta.folder } : {}),
+        ...(meta.relativePath ? { relativePath: meta.relativePath } : {}),
+        ...(meta.pinned ? { pinned: true } : {}),
+        ...(meta.profile ? { profile: meta.profile } : {}),
+      };
     });
 }
 
@@ -218,6 +226,54 @@ export function knowledgeDocumentIds(userId) {
     .map((r) => r.id);
 }
 
+/**
+ * AnythingLLM-style Document Pinning: marks a document as pinned (or unpinned)
+ * so its passages are prioritized in RAG retrieval within its scope.
+ */
+export function setDocumentPinned(documentId, userId, pinned = true, extra = {}) {
+  const row = db
+    .prepare('SELECT * FROM documents WHERE id = ? AND userId = ?')
+    .get(documentId, userId);
+  if (!row) throw new ValidationError('Document not found.');
+  let meta = {};
+  try {
+    meta = JSON.parse(row.metadata || '{}');
+  } catch {}
+  const updated = {
+    ...meta,
+    pinned: Boolean(pinned),
+    ...(Array.isArray(extra.tags) ? { tags: extra.tags.map(String).slice(0, 20) } : {}),
+  };
+  db.prepare('UPDATE documents SET metadata = ? WHERE id = ? AND userId = ?').run(
+    JSON.stringify(updated),
+    documentId,
+    userId,
+  );
+  return decode({ ...row, metadata: JSON.stringify(updated) });
+}
+
+/** Returns IDs of pinned documents owned by `userId` (optionally scoped to `documentIds`). */
+export function getPinnedDocumentIds(userId, documentIds = null) {
+  const rows = db
+    .prepare('SELECT id, metadata FROM documents WHERE userId = ?')
+    .all(userId);
+  const scopeSet = Array.isArray(documentIds) ? new Set(documentIds) : null;
+  const pinnedIds = [];
+  for (const row of rows) {
+    if (scopeSet && !scopeSet.has(row.id)) continue;
+    try {
+      const meta = JSON.parse(row.metadata || '{}');
+      if (meta.pinned === true) pinnedIds.push(row.id);
+    } catch {}
+  }
+  return pinnedIds;
+}
+
+/**
+ * Deletion policy (DOC-04): vectors, every doc_* structure row, the `documents` row (whose
+ * foreign key cascades to document_versions, document_elements and document_images) and the
+ * app's read-only original copy. The user's own file on disk is never touched.
+ */
 export async function deleteDocument(documentId, userId) {
   // Only app-owned indexes/metadata are removed; originals are never unlinked.
   await deleteChunks(documentId, userId);

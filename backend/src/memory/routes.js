@@ -30,6 +30,7 @@ typedMemoryRouter.post(
       ...scope(req),
       explicit: true,
       origin: 'user',
+      correction: true, // typed into the Memories panel by the user
     });
     res.status(r.memory ? 201 : 422).json(r);
   }),
@@ -47,6 +48,19 @@ typedMemoryRouter.patch(
     res.status(r.memory ? 200 : 422).json(r);
   }),
 );
+// MEM-02: settle a conflict. { useVersionId } switches to that alternative; omit it to keep the current value.
+typedMemoryRouter.post(
+  '/long-term/:id/resolve',
+  route((req, res) => {
+    fields(req.body || {}, ['useVersionId']);
+    const useVersionId = req.body?.useVersionId ?? null;
+    if (useVersionId !== null && typeof useVersionId !== 'string') throw memoryError();
+    res.json(
+      manager.longTerm.resolveConflict(req.userId, req.params.id, { useVersionId }, scope(req)),
+    );
+  }),
+);
+
 typedMemoryRouter.delete(
   '/long-term/:id',
   route((req, res) => {

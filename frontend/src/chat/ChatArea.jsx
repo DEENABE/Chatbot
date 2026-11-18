@@ -9,6 +9,7 @@ import { FileText, Trash2, UploadCloud, Plus, Tag, Bookmark, AlertCircle } from 
 import { warnAboutSkippedUploads } from '../utils/uploadFeedback.js';
 import TranslatorPanel from '../translator/TranslatorPanel.jsx';
 import WorkspacePanel from '../workspace/WorkspacePanel.jsx';
+import TaskMonitor from '../tasks/TaskMonitor.jsx';
 
 export default function ChatArea({ activeTab }) {
   const activeChatId = useAppStore((state) => state.activeChatId);
@@ -194,6 +195,8 @@ export default function ChatArea({ activeTab }) {
   if (activeTab === 'translator') {
     return <TranslatorPanel />;
   }
+
+  if (activeTab === 'tasks') return <TaskMonitor />;
 
   // Fallback to chat messaging list
   return activeChatId || activeMessages.length > 0 ? (

@@ -86,6 +86,62 @@ const fullId = (snapshot, id) =>
   typeof id === 'string' && /^e\d{1,4}$/.test(id)
     ? snapshot.elements?.[Number(id.slice(1))]?.elementId
     : id;
+// Completion evidence from a small model often names the control instead of its id ("invoke “Media Alt+M”" for e5).
+// Map it to an element only when, without a leading operation word and quotes, it EXACTLY equals one element's label.
+// The independent reviewer and the native desktop.verify re-read still decide; nothing is accepted on this mapping alone.
+const OPERATION_WORD =
+  /^(?:invoke|invoked|click|clicked|toggle|toggled|select|selected|expand|expanded|collapse|focus|focused|open|opened)\s+/i;
+export function evidenceElementId(snapshot, raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const direct = fullId(snapshot, raw.trim());
+  if (snapshot.elements?.some((e) => e.elementId === direct)) return direct;
+  const label = raw
+    .trim()
+    .replace(OPERATION_WORD, '')
+    .replace(/^["'“‘]+|["'”’]+$/g, '')
+    .trim()
+    .toLowerCase();
+  if (!label) return null;
+  const hits = (snapshot.elements || []).filter(
+    (e) => String(e.label || '').trim().toLowerCase() === label,
+  );
+  return hits.length === 1 ? hits[0].elementId : null;
+}
+const idOf = (snapshot, element) => `e${snapshot.elements.indexOf(element)}`;
+/** Ids worth citing: the controls the verified actions targeted, then controls that appeared since the previous view. */
+function suggestEvidence(snapshot, history) {
+  const acted = new Set(
+    history
+      .filter((h) => h.data?.status === 'UI_ACTION_VERIFIED' && h.data.targetLabel)
+      .map((h) => String(h.data.targetLabel).toLowerCase()),
+  );
+  const previous = history
+    .slice(0, -1)
+    .map((h) => desktopSnapshot(h.data))
+    .filter(Boolean)
+    .at(-1);
+  const before = new Set((previous?.elements || []).map((e) => `${e.role}|${e.label}`));
+  const picks = [
+    ...snapshot.elements.filter((e) => acted.has(String(e.label || '').toLowerCase())),
+    ...snapshot.elements.filter((e) => e.label && previous && !before.has(`${e.role}|${e.label}`)),
+  ].slice(0, 6);
+  return picks.length
+    ? ` such as ${picks.map((e) => `${idOf(snapshot, e)} (“${String(e.label).slice(0, 30)}”)`).join(', ')}`
+    : ' (eN from UNTRUSTED_UI_DATA)';
+}
+// Widgets that flip state when activated again: two verified identical activations mean the goal state was reached and
+// a third only undoes it (a menu opening and closing forever).
+const TOGGLING_ROLES = new Set(['MenuItem', 'Menu', 'TabItem', 'TreeItem', 'CheckBox', 'ComboBox', 'SplitButton']);
+function toggleLoop(history, element, operation, snapshot) {
+  if (!TOGGLING_ROLES.has(element.role)) return null;
+  const recent = history.filter((h) => h.toolName !== 'desktop_observe').slice(-2);
+  const same = (h) =>
+    h.data?.status === 'UI_ACTION_VERIFIED' &&
+    h.data.operation === operation &&
+    h.data.targetLabel === element.label;
+  if (recent.length < 2 || !recent.every(same)) return null;
+  return `“${operation}” on “${element.label}” was already done twice and verified; doing it again only undoes it. If USER_TASK is now visible, complete with evidence ids${suggestEvidence(snapshot, history)}; otherwise choose a different control.`;
+}
 export function requestedTypedText(task, text) {
   if (typeof text !== 'string') return text;
   if (
@@ -401,6 +457,8 @@ async function interpretProposal(
       return retry(
         `“${operation}” on “${element.label}” already made no visible change. Choose another control or a keyboard shortcut.`,
       );
+    const toggled = toggleLoop(history, element, operation, snapshot);
+    if (toggled) return retry(toggled);
     return {
       call: {
         tool: 'desktop',
@@ -489,6 +547,8 @@ async function interpretProposal(
       return retry(
         `“${action.operation}” on “${element.label}” already made no verified progress. Choose another observed control.`,
       );
+    const toggled = toggleLoop(history, element, action.operation, snapshot);
+    if (toggled) return retry(toggled);
     const params = {
       snapshotId: snapshot.snapshotId,
       elementId: element.elementId,
@@ -595,7 +655,7 @@ async function interpretProposal(
   }
   if (proposal.kind === 'complete') {
     const ids = Array.isArray(proposal.evidenceIds)
-      ? proposal.evidenceIds.map((id) => fullId(snapshot, id))
+      ? proposal.evidenceIds.map((id) => evidenceElementId(snapshot, id))
       : proposal.evidenceIds;
     if (
       !Array.isArray(ids) ||
@@ -603,7 +663,9 @@ async function interpretProposal(
       ids.length > 10 ||
       ids.some((id) => !snapshot.elements.some((e) => e.elementId === id))
     )
-      return retry('complete needs evidenceIds of current elements that show the result.');
+      return retry(
+        `complete needs evidenceIds of current elements that show the result, written as ids${suggestEvidence(snapshot, history)}.`,
+      );
     // An independent assessment sees the user goal and evidence, not the first answer.
     // The reviewer sees only the cited elements and the verified actions, not the whole snapshot (prompt size = latency).
     const citedIds = new Set(

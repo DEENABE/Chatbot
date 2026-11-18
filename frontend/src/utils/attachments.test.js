@@ -65,6 +65,41 @@ test('tool presentation hides raw command/output and exposes approval status', (
   assert.equal(summary, 'File action completed');
   assert(!summary.includes('private data'));
 });
+test('desktop steps show application, action, target and verification, never typed text', () => {
+  const status = (tool_name, content) => toolStatus({ tool_name, content: JSON.stringify(content) });
+  assert.equal(
+    status('desktop_open', {
+      success: true,
+      data: { application: { name: 'Calculator' }, accessibleElements: 51, provider: 'UIA' },
+    }),
+    'Opened and observed Calculator: 51 controls via UIA',
+  );
+  assert.equal(
+    status('desktop_click', {
+      success: true,
+      data: { status: 'UI_ACTION_VERIFIED', operation: 'invoke', targetLabel: 'Two', snapshot: { application: { name: 'Calculator' } } },
+    }),
+    'Invoke “Two” in Calculator: verified',
+  );
+  const typed = status('desktop_type', {
+    success: true,
+    data: { status: 'UI_NO_VERIFIED_CHANGE', operation: 'type', targetLabel: 'Text editor', text: 'my secret note' },
+  });
+  assert.equal(typed, 'Type “Text editor”: not verified yet');
+  assert(!typed.includes('secret'));
+  assert.equal(
+    status('desktop_observe', { success: false, error: { code: 'WINDOW_NOT_FOUND', message: 'x' } }),
+    'Desktop step failed: its window was not found (closed or replaced) (WINDOW_NOT_FOUND).',
+  );
+  assert.equal(
+    status('desktop_act', { success: false, error: { code: 'something odd; rm -rf' } }),
+    'Desktop step failed: the step could not be completed.',
+  );
+  assert.equal(
+    status('desktop_actConfirmed', { needsConfirmation: true }),
+    'Waiting for your approval',
+  );
+});
 test('advanced diagnostics redact credentials recursively and in text', () => {
   const redacted = redactDiagnostics({
     token: 'abc',

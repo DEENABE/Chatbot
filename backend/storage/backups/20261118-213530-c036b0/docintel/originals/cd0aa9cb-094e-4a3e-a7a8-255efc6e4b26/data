@@ -1,0 +1,190 @@
+# Chanakya AI — Complete REST API Reference
+
+All API routes in Chanakya AI are exposed over loopback (`http://127.0.0.1:3001/api/`) and require authentication via a Bearer token in the `Authorization` header, unless explicitly designated as public.
+
+---
+
+## 1. Authentication & User Profile (`/api/auth`)
+
+Mounted from `backend/src/routes/auth.js`.
+
+| Method | Endpoint | Auth | Rate Limit | Purpose | Request Body / Params | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | Public | IP Limit (10/hr) | Register a new user | `{ username, displayName, password }` | `201 { user, token, expiresAt }` |
+| `POST` | `/api/auth/login` | Public | IP + User + Progressive Delay | Authenticate and create session | `{ username, password }` | `200 { user, token, expiresAt }` |
+| `POST` | `/api/auth/logout` | Bearer | None | Invalidate active session token | None | `200 { ok: true }` |
+| `GET` | `/api/auth/me` | Bearer | None | Get current user profile | None | `200 { user }` |
+| `GET` | `/api/auth/avatar` | Bearer | None | Fetch user profile avatar | None | Binary image stream (PNG/JPEG/WebP) |
+| `PUT` | `/api/auth/avatar` | Bearer | None | Upload user avatar (max 2MB) | Multipart form with `avatar` file | `200 { avatarUpdatedAt }` |
+| `DELETE` | `/api/auth/avatar` | Bearer | None | Delete user avatar | None | `200 { avatarUpdatedAt: null }` |
+| `POST` | `/api/auth/change-password` | Bearer | None | Change user password | `{ currentPassword, newPassword }` | `200 { ok: true, token, expiresAt }` |
+| `DELETE` | `/api/auth/account` | Bearer | None | Permanently delete account | `{ password }` | `200 { ok: true }` |
+| `POST` | `/api/auth/forgot-password` | Public | Reset Limiter | Request password reset code | `{ username }` | `200 { ok: true, message }` |
+| `POST` | `/api/auth/reset-password` | Public | Reset Confirm Limiter | Reset password with token | `{ token, newPassword }` | `200 { ok: true }` |
+| `PATCH` | `/api/auth/profile` | Bearer | None | Update user profile | `{ displayName?, email?, department? }` | `200 { user }` |
+
+---
+
+## 2. Conversational Chat Engine (`/api/chat`)
+
+Mounted from `backend/src/routes/chat.js`.
+
+| Method | Endpoint | Auth | Rate Limit | Purpose | Request Body | Response Format |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/chat` | Bearer | `askLimiter` (20/min) | Primary chat and tool dispatch | `{ message, conversationId?, history?, attachmentIds?, tools?, model? }` | `200` Streamed NDJSON lines |
+
+### NDJSON Stream Event Schema (`/api/chat`)
+- `{"type": "route", "route": "windows"|"general", "model": "...", "confidence": 0.9}`
+- `{"type": "stage", "stage": "thinking"|"generating"}`
+- `{"type": "token", "text": "partial token"}`
+- `{"type": "tool_call", "toolCall": { "id": "...", "type": "function", "function": { "name": "...", "arguments": {...} }, "routeGrant": "signed-token" }}`
+- `{"type": "sources", "sources": [{ "index": 1, "filename": "...", "chunk": 1 }]}`
+- `{"type": "done", "conversationId": "...", "hasToolCall": boolean, "message": {...}}`
+- `{"type": "error", "error": "human-friendly error message"}`
+
+---
+
+## 3. Local Model Discovery & Settings (`/api/models`)
+
+Mounted from `backend/src/routes/models.js`.
+
+| Method | Endpoint | Auth | Purpose | Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/models/` | Public | Discover installed models | None | `200 { connected, models, installed }` |
+| `GET` | `/api/models/loaded` | Public | List models in RAM/VRAM | None | `200 { loaded: [names] }` |
+| `GET` | `/api/models/settings` | Bearer | Get user model preferences | None | `200 { preferences, models, hardware, automatic }` |
+| `PUT` | `/api/models/settings` | Bearer | Save user model preferences | `{ generalModel, windowsModel, contextWindow, ... }` | `200 { preferences }` |
+| `GET` | `/api/models/hardware` | Bearer | Read hardware profile | None | `200 { hardware, automatic }` |
+| `GET` | `/api/models/registry` | Bearer | Comprehensive model capability registry | None | `200 { models, assignments, agents, embedding, host }` |
+| `POST` | `/api/models/registry/refresh` | Bearer | Force re-discovery of models | None | `200 { models, assignments, ... }` |
+| `GET` | `/api/models/roles` | Bearer | View model roles mapping | None | `200 { chat, coder, judge, reasoner, ... }` |
+| `POST` | `/api/models/unload` | Bearer | Deprecated/Retired (HTTP 410) | None | `410 { error: "Global model unloading retired" }` |
+
+---
+
+## 4. Chat History & Folders (`/api/history`)
+
+Mounted from `backend/src/routes/history.js`.
+
+| Method | Endpoint | Auth | Purpose | Parameters / Body | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/history/` | Bearer | List conversations & folders | None | `200 { conversations, folders }` |
+| `GET` | `/api/history/search` | Bearer | Search chat messages | Query `?q=search+term` | `200 { results: [...] }` |
+| `DELETE` | `/api/history/:conversationId` | Bearer | Delete a conversation | Param `conversationId` | `200 { ok: true }` |
+| `PATCH` | `/api/history/:conversationId` | Bearer | Update conversation metadata | `{ title?, folderId?, isPinned?, isBookmarked? }` | `200 { ok: true }` |
+| `POST` | `/api/history/folders` | Bearer | Create a new chat folder | `{ name }` | `201 { folder }` |
+| `PATCH` | `/api/history/folders/:folderId` | Bearer | Rename a chat folder | `{ name }` | `200 { ok: true }` |
+| `DELETE` | `/api/history/folders/:folderId` | Bearer | Delete folder (un-categorizes chats) | Param `folderId` | `200 { ok: true }` |
+
+---
+
+## 5. Document Ingestion & Uploads (`/api/upload` & `/api/documents`)
+
+Mounted from `backend/src/routes/upload.js` and `backend/src/routes/documents.js`.
+
+| Method | Endpoint | Auth | Rate Limit | Purpose | Request Details | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/upload/` | Bearer | `uploadLimiter` (60/min) | Direct file upload | Multipart form: `documents`, `purpose` | `201 { documents, skipped, warnings }` |
+| `POST` | `/api/upload/sessions` | Bearer | `chunkLimiter` | Create resumable upload session | `{ name, size, relativePath?, fingerprint? }` | `201 { id, chunkSize, expiresAt }` |
+| `GET` | `/api/upload/sessions/:id` | Bearer | `chunkLimiter` | Get received chunk indexes | Param `id` | `200 { received: [0, 1, 2] }` |
+| `PUT` | `/api/upload/sessions/:id/chunks/:idx`| Bearer | `chunkLimiter` | Upload raw chunk bytes | Raw binary body, `X-Chunk-Sha256` header | `200 { received: true }` |
+| `DELETE`| `/api/upload/sessions/:id` | Bearer | `chunkLimiter` | Cancel upload session | Param `id` | `200 { ok: true }` |
+| `POST` | `/api/upload/jobs` | Bearer | `uploadLimiter` | Start background indexing job | `{ sessionIds: [...], purpose }` | `202 { jobId, status: "pending" }` |
+| `GET` | `/api/upload/jobs/:id` | Bearer | `chunkLimiter` | Poll indexing job status | Param `id` | `200 { status, progress, documents }` |
+| `DELETE`| `/api/upload/jobs/:id` | Bearer | `chunkLimiter` | Cancel indexing job | Param `id` | `200 { ok: true }` |
+| `GET` | `/api/documents/` | Bearer | None | List indexed documents | Query `?purpose=knowledge|attachment` | `200 { documents: [...] }` |
+| `DELETE`| `/api/documents/:documentId` | Bearer | None | Delete document & vector embeddings | Param `documentId` | `200 { ok: true }` |
+
+---
+
+## 6. Agent Orchestration (`/api/orchestrate`, `/api/agent`, `/api/repair`)
+
+Mounted from `backend/src/routes/orchestrate.js`, `agent.js`, and `repair.js`.
+
+| Method | Endpoint | Auth | Rate Limit | Purpose | Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/orchestrate/` | Bearer | `askLimiter` | Run multi-step autonomous task | `{ task, maxSteps?, maxRetries?, model? }` | `200` NDJSON Stream |
+| `GET` | `/api/orchestrate/checkpoints/:id` | Bearer | None | Inspect task checkpoint state | Param `id` | `200 { state, attempts, plan }` |
+| `GET` | `/api/orchestrate/checkpoints/:id/recovery` | Bearer | None | Check if human review is required | Param `id` | `200 { canReview, evidence, ... }` |
+| `POST` | `/api/orchestrate/checkpoints/:id/resume` | Bearer | None | Resume parked task with confirmation | `{ confirmationId, model? }` | `200 { result }` |
+| `POST` | `/api/orchestrate/checkpoints/:id/cancel` | Bearer | None | Cancel active execution session | `{ requestId }` | `200 { cancelled: true }` |
+| `POST` | `/api/agent/` | Bearer | `askLimiter` | Run autonomous agent loop | `{ goal, model?, maxSteps? }` | `200` NDJSON Stream |
+| `POST` | `/api/repair/` | Bearer | `askLimiter` | Run enterprise Windows repair pipeline | `{ goal, model?, maxSteps? }` | `200` NDJSON Stream |
+| `POST` | `/api/repair/feedback` | Bearer | None | Submit user repair verification | `{ sessionId, worked: boolean, note? }` | `200 { ok: true }` |
+| `GET` | `/api/repair/sessions` | Admin | None | List all logged repair sessions | None | `200 { sessions: [...] }` |
+| `GET` | `/api/repair/dataset` | Admin | None | Export fine-tuning dataset | None | `200 { examples: [...] }` |
+
+---
+
+## 7. Document Intelligence (`/api/docintel`)
+
+Mounted from `backend/src/routes/docintel.js`.
+
+| Method | Endpoint | Auth | Purpose | Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/docintel/capabilities` | Bearer | Query supported formats & engines | None | `200 { formats, conversions, engines, limits }` |
+| `GET` | `/api/docintel/documents/:id` | Bearer | Describe parsed document structure | Param `id` | `200 { name, kind, sheets, pages, ... }` |
+| `POST` | `/api/docintel/documents/:id/search` | Bearer | Exact search in spreadsheet or text | `{ query, sheet?, column?, exact? }` | `200 { rows, matches, page, total }` |
+| `POST` | `/api/docintel/documents/:id/range` | Bearer | Query contiguous ID range | `{ from, to, column?, sheet? }` | `200 { rows, requested, missing, verified }` |
+| `POST` | `/api/docintel/documents/:id/filter` | Bearer | Apply multi-column filters | `{ conditions: [{column, op, value}], sort? }` | `200 { rows, conditions, page, total }` |
+| `POST` | `/api/docintel/documents/:id/aggregate` | Bearer | Exact math calculation (SUM, AVG, etc.) | `{ fn: "SUM", column, criteria? }` | `200 { value, rowsCalculated, source }` |
+| `POST` | `/api/docintel/documents/:id/group` | Bearer | Group rows by column | `{ by: ["Dept"], aggregates: [{fn:"SUM"}] }` | `200 { groups, rows }` |
+| `POST` | `/api/docintel/documents/:id/duplicates` | Bearer | Detect duplicate rows | `{ columns: ["Email"] }` | `200 { groups, duplicateRows }` |
+| `POST` | `/api/docintel/documents/:id/pages` | Bearer | Extract page range with OCR | `{ from, to }` | `200 { pages: [{number, text, ocr}] }` |
+| `POST` | `/api/docintel/tasks` | Bearer | Natural language task job | `{ message, documentIds: [...] }` | `202 { jobId, status: "pending" }` |
+| `POST` | `/api/docintel/convert` | Bearer | Format conversion job | `{ documentId, target: "pdf"|"xlsx"|"docx" }` | `202 { jobId, status: "pending" }` |
+| `POST` | `/api/docintel/generate` | Bearer | Render and verify new document | `{ format: "pdf"|"docx"|"xlsx", spec }` | `202 { jobId, status: "pending" }` |
+| `GET` | `/api/docintel/jobs/:id` | Bearer | Poll background job progress | Param `id` | `200 { status, progress, result }` |
+| `POST` | `/api/docintel/jobs/:id/cancel` | Bearer | Cancel running document job | Param `id` | `200 { status: "cancelled" }` |
+| `GET` | `/api/docintel/results/:id` | Bearer | Fetch paginated large result set | Param `id`, Query `?page=1&pageSize=50` | `200 { rows, page, totalPages }` |
+
+---
+
+## 8. Coding Agent Service (`/api/coding`)
+
+Mounted from `backend/src/routes/coding.js`.
+
+| Method | Endpoint | Auth | Purpose | Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/coding/models` | Bearer | Query installed coding models | None | `200 { models: [...] }` |
+| `GET` | `/api/coding/resources` | Bearer | Inspect RAM/VRAM resource pressure | None | `200 { memory, loadedModels }` |
+| `POST` | `/api/coding/resources/free` | Bearer | Free idle coding models | None | `200 { freed: [...] }` |
+| `GET` | `/api/coding/tools` | Bearer | Inspect coding tool engine definitions | None | `200 { tools: [...] }` |
+| `POST` | `/api/coding/projects` | Bearer | Scaffold a new project workspace | `{ name, template, targetDir }` | `201 { project, workspaceId }` |
+| `GET` | `/api/coding/tasks` | Bearer | List coding tasks for user | None | `200 { tasks: [...] }` |
+| `POST` | `/api/coding/tasks` | Bearer | Start autonomous coding task | `{ workspaceId, goal, model? }` | `202 { taskId, status: "running" }` |
+| `GET` | `/api/coding/tasks/:id` | Bearer | Get coding task details and changes | Param `id` | `200 { task }` |
+| `POST` | `/api/coding/tasks/:id/approval` | Bearer | Approve or reject a coding action | `{ approvalId, approved: boolean }` | `200 { status }` |
+| `POST` | `/api/coding/tasks/:id/cancel` | Bearer | Cancel coding task execution | Param `id` | `200 { cancelled: true }` |
+| `GET` | `/api/coding/workspaces/:id/tree` | Bearer | Read project directory tree | Param `id` | `200 { tree: [...] }` |
+| `GET` | `/api/coding/workspaces/:id/file` | Bearer | Read file content inside workspace | Query `?path=src/App.jsx` | `200 { content }` |
+| `GET` | `/api/coding/workspaces/:id/runtime` | Bearer | Inspect running dev server processes | Param `id` | `200 { processes: [...] }` |
+| `POST` | `/api/coding/workspaces/:id/execution-policy` | Bearer | Set execution permissions | `{ autoInstall, autoRun }` | `200 { policy }` |
+| `POST` | `/api/coding/workspaces/:id/processes/:jobId/stop` | Bearer | Terminate dev server process | Param `id`, Param `jobId` | `200 { stopped: true }` |
+
+---
+
+## 9. Speech, Translation, Memory & Workspaces
+
+- **Transcribe** (`/api/transcribe`):
+  - `POST /api/transcribe`: Accepts WAV recording multipart buffer, transcribes locally via Windows `System.Speech.Recognition`. Returns `200 { text }`.
+- **Translate** (`/api/translate`):
+  - `POST /api/translate`: Accepts `{ text, sourceLanguage, targetLanguage }`. Forwards to IndicTrans2 service (127.0.0.1:8100). Returns `200 { translation }`.
+- **Memory** (`/api/memory`):
+  - `GET /api/memory`: List memories (`?type=session|pinned|project`).
+  - `POST /api/memory`: Add explicit memory (`{ content, type }`).
+  - `DELETE /api/memory/:memoryId`: Delete memory.
+  - `GET /api/memory/long-term`: Search long-term user memories.
+  - `GET /api/memory/system`: Read system hardware telemetry memory snapshot.
+- **File Agent** (`/api/file-agent`):
+  - `GET /api/file-agent/outputs/:id`: Authenticated file download for generated reports (PDF, Word, Excel).
+  - `POST /api/file-agent/plans/:id/apply`: Apply proposed folder reorganization plan.
+  - `POST /api/file-agent/plans/:id/undo`: Revert folder reorganization moves.
+- **Workspaces** (`/api/workspaces`):
+  - `GET /api/workspaces`: List configured workspaces.
+  - `POST /api/workspaces`: Create or bind a new workspace folder.
+  - `POST /api/workspaces/choose-directory`: Opens native Windows folder picker dialog.
+  - `POST /api/workspaces/:id/index`: Trigger workspace document indexing.
+
+---
+*Next Document: [AI_ARCHITECTURE.md](file:///d:/chatbot/docs/AI_ARCHITECTURE.md)*

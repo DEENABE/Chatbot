@@ -21,7 +21,7 @@
 import { config } from '../config.js';
 import { LANGUAGES } from './languageRegistry.js';
 import { resolveGeneralModel } from './modelRouter.js';
-import { fetchInference } from './inferenceTransport.js';
+import { fetchInference, ollamaEndpoint } from './inferenceTransport.js';
 
 function buildInstruction(targetLanguage) {
   const languageName = LANGUAGES[targetLanguage]?.label || targetLanguage;
@@ -62,7 +62,7 @@ export async function postProcessTranslation({ text, targetLanguage, userId = nu
     options: { temperature: 0, num_ctx: 8192 },
   };
 
-  const response = await fetchInference(`${config.ollamaUrl}/api/chat`, {
+  const response = await fetchInference(ollamaEndpoint('/api/chat'), {
     method: 'POST',
     redirect: 'error',
     headers: { 'Content-Type': 'application/json' },

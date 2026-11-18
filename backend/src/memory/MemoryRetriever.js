@@ -34,6 +34,19 @@ export function formatMemoryContext(context) {
  * conversation, so they are retrieved whatever the message says — a brand-new chat that opens with "hi" must still
  * know who it is talking to. Other long-term memories are only retrieved when the message mentions them.
  */
+/**
+ * MEM-02: a memory with an unresolved contradiction is passed to the model as uncertain, with the
+ * other value, so the answer can ask instead of asserting either one.
+ */
+export function withUncertainty(r) {
+  if (r.status !== 'uncertain' || !r.alternatives?.length) return r.value;
+  const others = r.alternatives
+    .slice(0, 3)
+    .map((a) => `"${a.value}"`)
+    .join(', ');
+  return `${r.value} (uncertain: the user has also said ${others}; if it matters for the answer, ask which is right)`;
+}
+
 export const isProfileMemory = (r) =>
   r.key === 'preferred_language' ||
   r.key === 'preferred_application' ||
@@ -147,9 +160,13 @@ export class MemoryRetriever {
       )
       .map((r) => ({
         key: r.key,
-        value: r.value,
+        value: withUncertainty(r),
         source: r.source,
         confidence: r.confidence,
+        // MEM-01: where it was said, so an answer can point back to the conversation.
+        ...(r.sourceConversationId ? { sourceConversationId: r.sourceConversationId } : {}),
+        ...(r.sourceMessageId ? { sourceMessageId: r.sourceMessageId } : {}),
+        ...(r.status === 'uncertain' ? { status: 'uncertain' } : {}),
       }));
     for (const type of ['task', 'shortTerm', 'system', 'longTerm']) {
       let used = 0;
@@ -190,6 +207,6 @@ export class MemoryRetriever {
       .filter((r) => isProfileMemory(r) && !containsSecret(r.value))
       .sort((a, b) => profileRank(a.key) - profileRank(b.key) || b.updatedAt - a.updatedAt)
       .slice(0, MAX_PROFILE_FACTS)
-      .map((r) => ({ key: r.key, value: r.value }));
+      .map((r) => ({ key: r.key, value: withUncertainty(r) }));
   }
 }

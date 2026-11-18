@@ -18,6 +18,12 @@ import { presets } from '../animations/presets.js';
 import { parseMetadata, formatBytes, toolStatus } from '../utils/attachments.js';
 import { copyText, markdownToPlainText } from '../utils/clipboard.js';
 import UserAvatar from '../components/UserAvatar.jsx';
+import {
+  AnswerActions,
+  QuestionActions,
+  QuestionEditor,
+  VersionSwitcher,
+} from './MessageActions.jsx';
 
 export default function MessageList() {
   const messages = useAppStore((state) => state.activeMessages);
@@ -31,6 +37,8 @@ export default function MessageList() {
   const scrollRef = useRef(null);
   const stickToBottomRef = useRef(true);
   const [selectionBox, setSelectionBox] = useState(null);
+  // The question being edited in place (CHAT-01), if any.
+  const [editingId, setEditingId] = useState(null);
 
   // Track whether the user is near the bottom; only auto-scroll when they are,
   // so scrolling up to read history isn't yanked back down during streaming.
@@ -246,6 +254,7 @@ export default function MessageList() {
                           >
                             <Volume2 size={12} />
                           </button>
+                          <AnswerActions message={message} isLast={isLast} />
                           {copied?.startsWith(message.id) && (
                             <span
                               role="status"
@@ -286,10 +295,21 @@ export default function MessageList() {
                         </details>
                       )}
                     </div>
+                  ) : editingId === message.id ? (
+                    <QuestionEditor message={message} onDone={() => setEditingId(null)} />
                   ) : (
                     <div className="select-text whitespace-pre-wrap break-words">
                       {message.content}
                     </div>
+                  )}
+                  {message.role !== 'tool' && (
+                    <VersionSwitcher
+                      message={message}
+                      align={message.role === 'user' ? 'end' : 'start'}
+                    />
+                  )}
+                  {message.role === 'user' && editingId !== message.id && !isGenerating && (
+                    <QuestionActions message={message} onEdit={() => setEditingId(message.id)} />
                   )}
                   {attachments.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-2" aria-label="Message attachments">

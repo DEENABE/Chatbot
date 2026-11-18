@@ -11,7 +11,11 @@
  */
 
 import { config } from '../config.js';
-import { fetchInference } from '../services/inferenceTransport.js';
+import {
+  fetchInference,
+  ollamaEndpoint,
+  OLLAMA_UNAVAILABLE,
+} from '../services/inferenceTransport.js';
 
 /**
  * Model used for agent reasoning. Overridable per request or via AGENT_MODEL.
@@ -91,7 +95,7 @@ export async function decideNextStep({
     );
   let response;
   try {
-    response = await fetchInference(`${config.ollamaUrl}/api/generate`, {
+    response = await fetchInference(ollamaEndpoint('/api/generate'), {
       redirect: 'error',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -107,6 +111,7 @@ export async function decideNextStep({
       }),
     });
   } catch (error) {
+    if (signal?.aborted || error.code === OLLAMA_UNAVAILABLE) throw error;
     throw new Error(
       `Cannot reach Ollama at ${config.ollamaUrl}. Is it running? (${error.message})`,
     );

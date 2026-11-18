@@ -22,6 +22,7 @@ import {
   cancelIngestionJob,
   enqueueIngestion,
   getIngestionJob,
+  retryIngestionJob,
 } from '../services/ingestionQueue.js';
 
 const storage = multer.diskStorage({
@@ -208,6 +209,18 @@ uploadRouter.get(
     if (!job)
       return response.status(404).json({ error: 'Upload job not found. Upload the files again.' });
     response.json(job);
+  }),
+);
+
+// OPS-01: re-run an upload a restart interrupted, with the files it had already staged.
+uploadRouter.post(
+  '/jobs/:id/retry',
+  requireAuth,
+  uploadLimiter,
+  route(async (request, response) => {
+    const job = await retryIngestionJob(request.userId, request.params.id);
+    if (!job) return response.status(404).json({ error: 'Upload job not found.' });
+    response.status(202).json(job);
   }),
 );
 

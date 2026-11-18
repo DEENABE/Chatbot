@@ -4,7 +4,7 @@ import { isSupportedPair, LANGUAGES } from './languageRegistry.js';
 import { applyGlossary } from './glossary.js';
 import { postProcessTranslation } from './translationPostProcess.js';
 import { resolveGeneralModel } from './modelRouter.js';
-import { fetchInference } from './inferenceTransport.js';
+import { fetchInference, ollamaEndpoint } from './inferenceTransport.js';
 
 /**
  * @module services/translationService
@@ -176,7 +176,7 @@ async function callOllamaTranslator({ text, sourceLanguage, targetLanguage, user
     // Same one-at-a-time rule as chat: the local model serves one request at a time.
     return await inferenceGate.run(
       async () => {
-        const response = await fetchInference(`${config.ollamaUrl}/api/chat`, {
+        const response = await fetchInference(ollamaEndpoint('/api/chat'), {
           method: 'POST',
           redirect: 'error',
           headers: { 'Content-Type': 'application/json' },

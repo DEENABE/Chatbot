@@ -9,17 +9,82 @@ import { calculatorTask } from './CalculatorTask.js';
 import { isCommandReference } from './CommandReference.js';
 export { setInstalledApps };
 import { sameTarget, targetEvidence } from './ApplicationGoal.js';
+// A play request names a file when it gives a path/extension, or a file/location noun plus at least one word that is
+// not filler ("jailer 2" in "this movie Downloads this location jailer 2 is there"). "the movie" or "some jazz" do not:
+// those stay goals inside the application. The tool engine then matches the words against real files (AppService).
+const FILE_NOUN =
+  /\b(?:downloads?|downlods?|desktop|documents?|videos?|music|pictures?|folder|location|drive|file|movies?|films?|songs?|tracks?|clip)\b/i;
+const FILE_FILLER = new Set(
+  'a an the my your this that these those is are was there here it its please some any to play playing watch listen stream open movie movies film films video videos clip song songs music track tracks audio file files location folder from in on at of named called and then which where with using for me downloads download downlods desktop documents document pictures drive'.split(
+    ' ',
+  ),
+);
+const nameWords = (q) =>
+  q
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .some((w) => w && !FILE_FILLER.has(w));
+// A media-player category (not one app's workflow): anything named to "play" in it is a file to open.
+const MEDIA_PLAYER =
+  /\b(?:vlc|mpv|mpc(?:-hc|-be)?|potplayer|kmplayer|gom(?: player)?|media player|movies (?:&|and) tv|groove|winamp|aimp|musicbee|foobar2000|smplayer|kodi)\b/i;
+export function namesAFile(query, app = '') {
+  const q = String(query || '').trim();
+  if (/^[A-Za-z]:[\\/]|\.[a-z0-9]{2,5}$/i.test(q)) return true;
+  if (MEDIA_PLAYER.test(String(app))) return nameWords(q);
+  if (!FILE_NOUN.test(q)) return false;
+  return nameWords(q);
+}
+// Where the application name ends and the file description starts, when people describe the file before "play":
+// "vlc player downlods location movie1" -> app "vlc player", description "downlods location movie1". The first word that
+// is a location/file word, a drive or path, or carries a digit starts the description. The tool engine still resolves
+// the app name against the installed-app registry.
+const DESCRIPTION_START =
+  /^(?:downloads?|downlods?|desktop|documents?|videos?|music|pictures?|folder|location|drive|file|movies?|films?|songs?|tracks?|clip|from|in|at|on)$|^[A-Za-z]:[\\/]?|\d/i;
+function appAndDescription(phrase) {
+  const words = String(phrase).trim().split(/\s+/);
+  const start = words.findIndex((w, i) => i > 0 && DESCRIPTION_START.test(w));
+  return start > 0
+    ? { app: words.slice(0, start).join(' '), description: words.slice(start).join(' ') }
+    : { app: words.join(' '), description: '' };
+}
+const playRequest = (phrase, after) => {
+  const { app, description } = appAndDescription(phrase);
+  const query = [description, after].filter(Boolean).join(' ').trim();
+  return query ? { app, query, play: true } : null;
+};
 export function compoundAppTask(message) {
   const text = String(message || '').trim();
   let m = text.match(
-    /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:open|launch|start)\s+(.+?)\s+(?:and(?: then)?|then)\s+(?:open|play|load)\s+(.+)$/i,
+    /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:open|launch|start)\s+(.+?)\s+(?:and(?: then)?|then)\s+(open|play|load)\s+(.+)$/i,
   );
-  if (m) return { app: m[1].trim(), query: m[2].trim() };
-  m = text.match(/^(?:open|play)\s+(.+?)\s+(?:using|with|in)\s+(.+)$/i);
-  if (m) return { app: m[2].trim(), query: m[1].trim() };
+  // "play" means a file to hand to the application through its native file argument, not a UI goal.
+  if (m && /^play$/i.test(m[2])) return playRequest(m[1], m[3]);
+  if (m) return { app: m[1].trim(), query: m[3].trim() };
+  // "open vlc player play this movie from Downloads", "run vlc, play jailer 2", and the file described before the verb:
+  // "open vlc player downlods location movie1 play that video".
+  m = text.match(
+    /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:open|launch|start|run)\s+(.+?)\s*(?:,|\b(?:and(?: then)?|then)\b)?\s+(?:play|watch|listen(?:\s+to)?|stream)\b\s*(.*)$/i,
+  );
+  if (m && !/\b(?:play|watch|listen|stream)\b/i.test(m[1])) {
+    const request = playRequest(m[1], m[2]);
+    if (request) return request;
+  }
+  m = text.match(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?(open|play|watch)\s+(.+?)\s+(?:using|with|in|on)\s+(.+)$/i);
+  if (m) {
+    const play = /^(?:play|watch)$/i.test(m[1]);
+    // "play jailer 2 in D drive / in downloads": the last part is where the file is, not an application.
+    if (play && LOCATION_ONLY.test(m[3].trim()))
+      return { app: 'default', query: `${m[2].trim()} ${m[3].trim()}`, play: true };
+    return { app: m[3].trim(), query: m[2].trim(), ...(play ? { play: true } : {}) };
+  }
+  // "play jailer 2 movie", "watch movie1 from D drive": no player named -> the default app for that file type.
+  m = text.match(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:play|watch|listen\s+to)\s+(.+)$/i);
+  if (m && namesAFile(m[1])) return { app: 'default', query: m[1].trim(), play: true };
   m = text.match(/^open\s+([A-Za-z]:[\\/].+|[^\\/]+\.(?:pdf|txt|docx|xlsx|mp4|mp3))$/i);
   return m ? { app: 'default', query: m[1].trim() } : null;
 }
+const LOCATION_ONLY =
+  /^(?:(?:the|my)\s+)?(?:[A-Za-z]:[\\/]?\S*|[A-Za-z]\s+drive|drive\s+[A-Za-z]|downloads?|downlods?|desktop|documents?|videos?|music|pictures?)(?:\s+(?:folder|drive|location))?$/i;
 const SETTING_NOUN =
   '(?:dark\\s*(?:mode|theme)|light\\s*(?:mode|theme)|night\\s*mode|(?:screen\\s*)?brightness|volume|sound|audio|speakers?|mute|unmute|wi-?fi|wireless|bluetooth|mic(?:rophone)?(?:\\s*(?:mute|volume|level))?|transparency|(?:file\\s*)?extensions|hidden\\s*(?:files|items|folders)|notifications|clipboard\\s*history|(?:screen|display|monitor)\\s*(?:timeout|off)|sleep\\s*(?:timeout|timer|after)|(?:mouse|pointer|cursor)\\s*(?:speed|sensitivity|precision|acceleration)|(?:air|aero)plane\\s*mode|flight\\s*mode|scroll(?:ing)?\\s*(?:speed|lines)|double[- ]?click\\s*(?:speed|time)|key(?:board)?\\s*repeat(?:\\s*(?:rate|speed|delay))?|power\\s*(?:mode|plan|button)|performance\\s*mode|lid(?:\\s*(?:close|closing))?(?:\\s*action)?|(?:primary|main)\\s*(?:mouse\\s*)?button|mouse\\s*buttons|left[- ]?handed|right[- ]?handed|(?:cursor|caret|text\\s*cursor)\\s*blink(?:\\s*(?:rate|speed))?|(?:12|24)[- ]?hour|clock\\s*format|time\\s*format|hibernat(?:e|ion)(?:\\s*(?:timeout|timer|after))?|(?:hard\\s*)?disk\\s*(?:timeout|sleep)|lock\\s*screen\\s*(?:timeout|display)|(?:pointer|mouse|cursor)\\s*trails|(?:menu|submenu)\\s*(?:show\\s*)?delay|(?:window\\s*)?animations?|reduce\\s*motion|window\\s*contents|snap\\s*(?:the\\s*)?(?:pointer|mouse|cursor)\\s*to\\s*(?:the\\s*)?default(?:\\s*button)?|hide\\s*(?:the\\s*)?(?:pointer|cursor|mouse)\\s*while\\s*typing|(?:pointer|mouse|cursor)\\s*location|usb\\s*(?:selective\\s*)?suspend|dim(?:\\s*(?:the\\s*)?(?:display|screen))?\\s*(?:timeout|after)|(?:max(?:imum)?\\s*)?(?:processor|cpu)\\s*(?:state|limit|speed|cap)|limit\\s*(?:the\\s*)?cpu|battery\\s*saver\\s*(?:threshold|level)|wake\\s*timers?|cooling\\s*(?:policy|mode)|text\\s*cursor\\s*(?:width|thickness)|caret\\s*width|horizontal\\s*scroll(?:ing)?(?:\\s*(?:chars|characters|speed))?|click\\s*lock|clicklock|underline\\s*(?:keyboard\\s*)?(?:shortcuts|access\\s*keys)|keyboard\\s*(?:cues|underlines)|(?:minimi[sz]e|maximi[sz]e)(?:\\s*(?:and|/)\\s*maximi[sz]e)?\\s*animations?|hybrid\\s*sleep|unattended\\s*sleep|(?:default|plan)\\s*brightness|battery\\s*saver\\s*brightness|(?:low|critical)\\s*battery\\s*(?:action|level)|battery\\s*(?:low|critical)\\s*(?:action|level)|(?:text\\s*)?(?:cursor|caret)\\s*(?:thicker|thinner|wider|narrower)|taskbar(?:\\s*(?:alignment|position|badges?|buttons?|icons?|to\\s*the\\s*(?:left|center|centre)))?|task\\s*view(?:\\s*button)?|(?:clock|taskbar\\s*clock)\\s*seconds|seconds\\s*(?:in|on)\\s*(?:the\\s*)?(?:taskbar\\s*)?clock|desktop\\s*icons|full\\s*path|(?:open|start)\\s*(?:file\\s*)?explorer\\s*(?:to|in|at)|compact\\s*(?:view|mode)|(?:item\\s*)?check\\s*boxes|thumbnails|recent\\s*(?:items|files|documents)|frequent\\s*folders|quick\\s*access|(?:classic|old|windows\\s*10)\\s*(?:right[- ]?click|context)\\s*menu|(?:accent|title\\s*bar)\\s*colou?r|advertising\\s*id|tips\\s*and\\s*suggestions|game\\s*mode|mono\\s*(?:audio|sound)|scroll\\s*bars?|notification\\s*sounds?|storage\\s*sense|adaptive\\s*brightness|auto(?:matic)?\\s*brightness|(?:camera|webcam|microphone|mic|location)\\s*(?:access|permission|services)|(?:sign[- ]?in|password)\\s*(?:on|at|after)\\s*(?:wake|resume|sleep)|(?:windows\\s*)?firewall|fast\\s*(?:startup|boot)|remote\\s*desktop|rdp|long\\s*(?:file\\s*)?paths?|(?:windows\\s*update\\s*)?active\\s*hours|wsl|windows\\s*subsystem\\s*for\\s*linux|virtual\\s*machine\\s*platform|hyper-?v|windows\\s*sandbox|aero\\s*shake|shake\\s*to\\s*minimi[sz]e)';
 const SETTING_VERB =
@@ -198,6 +263,13 @@ export function computerTask(message) {
   if (browser) return { requiresTools: true, requiresBrowser: true, call: browser };
   const calculation = calculatorTask(text);
   if (calculation) return calculation;
+  // "open vlc … play jailer 2 from Downloads": find the file and open it in that app (verified native launch path). Checked
+  // before folders, because the folder only says where the file is.
+  // Only when the request points at a file (a folder/location, a path or extension, or a media noun); "open spotify and
+  // play some jazz" is a goal inside the app, not a file, and keeps the UI path.
+  const playTarget = compoundAppTask(text);
+  if (playTarget?.play && namesAFile(playTarget.query, playTarget.app))
+    return { requiresTools: true, requiresTarget: true, compound: playTarget };
   // Drives and folders ("open D drive", "list drives", "open desktop", folder sizes).
   const explorer = explorerTask(text);
   if (explorer) return { requiresTools: true, explorer };

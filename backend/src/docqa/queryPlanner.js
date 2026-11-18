@@ -11,7 +11,7 @@
 //   2. the local LLM — only for questions the rules cannot fully explain. Its plan
 //      is then repaired against the real columns/values (repairPlan) before running.
 import { config } from '../config.js';
-import { fetchInference } from '../services/inferenceTransport.js';
+import { fetchInference, ollamaEndpoint } from '../services/inferenceTransport.js';
 import { toNumber, toDate, normalizeName } from './valueUtils.js';
 import { compileQuestion, profileTable, repairPlan, normText } from './questionCompiler.js';
 
@@ -652,7 +652,7 @@ async function ollamaJson({ model, system, user, signal, numCtx, keepAlive }) {
   const timeout = AbortSignal.timeout(seconds * 1000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const request = (withThinkOff) =>
-    fetchInference(`${config.ollamaUrl}/api/chat`, {
+    fetchInference(ollamaEndpoint('/api/chat'), {
       redirect: 'error',
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

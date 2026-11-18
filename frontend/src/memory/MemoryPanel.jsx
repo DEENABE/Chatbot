@@ -1,7 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { memories as api } from '../services/api.js';
+import { useAppStore } from '../stores/useAppStore.js';
+import { useNavStore } from '../stores/useNavStore.js';
 
 export default function MemoryPanel() {
+  const selectChat = useAppStore((state) => state.selectChat);
+  const setNavTab = useNavStore((state) => state.setTab);
+  // MEM-01: jump to the conversation a memory was learned from.
+  const openSourceChat = (conversationId) => {
+    selectChat(conversationId);
+    setNavTab('chat');
+  };
   const [tab, setTab] = useState('long'),
     [rows, setRows] = useState([]),
     [error, setError] = useState(''),
@@ -158,7 +167,63 @@ export default function MemoryPanel() {
           .map((r) => (
             <li key={r.id} className="rounded border border-white/10 p-3">
               <strong>{r.key || r.type}</strong>
+              {r.status === 'uncertain' && (
+                <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                  Uncertain
+                </span>
+              )}
               <p className="whitespace-pre-wrap break-words">{r.value || r.content}</p>
+              {tab === 'long' && (
+                <p className="mt-1 text-[11px] text-stone-500">
+                  {r.userCorrection ? 'Set by you' : 'Learned from a chat'}
+                  {r.updatedAt ? ` · ${new Date(r.updatedAt).toLocaleDateString()}` : ''}
+                  {r.sourceConversationId && (
+                    <>
+                      {' · '}
+                      <button
+                        type="button"
+                        className="underline decoration-dotted hover:text-stone-300"
+                        onClick={() => openSourceChat(r.sourceConversationId)}
+                      >
+                        Open the chat it came from
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+              {/* MEM-02: contradicting statements are kept side by side until you choose. */}
+              {tab === 'long' && r.alternatives?.length > 0 && (
+                <div className="mt-2 rounded border border-amber-500/20 bg-amber-500/5 p-2 text-xs">
+                  <p className="text-amber-200">
+                    {r.status === 'uncertain'
+                      ? 'You have also said something different. Which is right?'
+                      : 'You have also said this. Your saved answer is kept unless you switch.'}
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {r.alternatives.map((alt) => (
+                      <li key={alt.id} className="flex flex-wrap items-center gap-2">
+                        <span className="text-stone-200">{alt.value}</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="rounded border border-white/10 px-2 py-0.5 text-[11px] hover:bg-white/5"
+                          onClick={() => act(() => api.resolveLongTerm(r.id, alt.id))}
+                        >
+                          Use this
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="mt-1 rounded border border-white/10 px-2 py-0.5 text-[11px] hover:bg-white/5"
+                    onClick={() => act(() => api.resolveLongTerm(r.id, null))}
+                  >
+                    Keep “{r.value}”
+                  </button>
+                </div>
+              )}
               {tab === 'long' && (
                 <button
                   disabled={busy}

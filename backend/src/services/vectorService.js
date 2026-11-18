@@ -1,5 +1,5 @@
 import * as lancedb from '@lancedb/lancedb';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config } from '../config.js';
@@ -9,6 +9,58 @@ import { isValidUuid } from '../lib/validateUuid.js';
 const TABLE_NAME = 'document_chunks';
 const connections = new Map();
 const writes = new Map();
+
+// AnythingLLM-inspired SHA-256 content-hash embedding cache (bounded LRU).
+const MAX_VECTOR_CACHE_ENTRIES = 4000;
+const vectorCache = new Map();
+let cacheHits = 0;
+let cacheMisses = 0;
+
+export function hashChunkText(text) {
+  return createHash('sha256')
+    .update(String(text || '').trim())
+    .digest('hex');
+}
+
+export function getCachedEmbedding(text) {
+  const key = hashChunkText(text);
+  const vec = vectorCache.get(key);
+  if (vec) {
+    // Refresh LRU order
+    vectorCache.delete(key);
+    vectorCache.set(key, vec);
+    cacheHits++;
+    return vec;
+  }
+  cacheMisses++;
+  return null;
+}
+
+export function setCachedEmbedding(text, vector) {
+  if (!Array.isArray(vector) || !vector.length) return;
+  const key = hashChunkText(text);
+  if (vectorCache.has(key)) vectorCache.delete(key);
+  else if (vectorCache.size >= MAX_VECTOR_CACHE_ENTRIES) {
+    const oldest = vectorCache.keys().next().value;
+    if (oldest !== undefined) vectorCache.delete(oldest);
+  }
+  vectorCache.set(key, vector);
+}
+
+export function clearVectorCache() {
+  vectorCache.clear();
+  cacheHits = 0;
+  cacheMisses = 0;
+}
+
+export function vectorCacheStats() {
+  return {
+    size: vectorCache.size,
+    maxSize: MAX_VECTOR_CACHE_ENTRIES,
+    hits: cacheHits,
+    misses: cacheMisses,
+  };
+}
 async function writeForUser(userId, operation) {
   const previous = writes.get(userId) || Promise.resolve();
   const current = previous.catch(() => {}).then(operation);
@@ -48,21 +100,40 @@ async function db(userId) {
 export async function indexChunks(
   { documentId, filename, chunks, chunkIndexes },
   userId,
-  { signal } = {},
+  { signal, useCache = false } = {},
 ) {
   if (!chunks.length) return 0;
   if (!isValidUuid(documentId) || !isValidUuid(userId))
     throw new Error('Invalid document indexing identity.');
-  const vectors = [];
+  const vectors = new Array(chunks.length);
   // Larger batches = far fewer Ollama round-trips for big spreadsheets/folders.
   const requestedBatch = Number(process.env.EMBED_BATCH_SIZE || 48);
   const EMBED_BATCH =
     Number.isInteger(requestedBatch) && requestedBatch >= 1 && requestedBatch <= 128
       ? requestedBatch
       : 48;
-  for (let i = 0; i < chunks.length; i += EMBED_BATCH) {
+
+  const missingIndexes = [];
+  for (let i = 0; i < chunks.length; i++) {
+    if (useCache) {
+      const cached = getCachedEmbedding(chunks[i]);
+      if (cached) {
+        vectors[i] = cached;
+        continue;
+      }
+    }
+    missingIndexes.push(i);
+  }
+
+  for (let i = 0; i < missingIndexes.length; i += EMBED_BATCH) {
     signal?.throwIfAborted();
-    vectors.push(...(await embed(chunks.slice(i, i + EMBED_BATCH), { signal })));
+    const sliceIdx = missingIndexes.slice(i, i + EMBED_BATCH);
+    const batchTexts = sliceIdx.map((idx) => chunks[idx]);
+    const batchVectors = await embed(batchTexts, { signal });
+    sliceIdx.forEach((chunkIdx, bIdx) => {
+      vectors[chunkIdx] = batchVectors[bIdx];
+      if (Array.isArray(batchVectors[bIdx])) setCachedEmbedding(chunks[chunkIdx], batchVectors[bIdx]);
+    });
   }
   validateEmbeddings(vectors, chunks.length);
   const rows = chunks.map((text, index) => ({

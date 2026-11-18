@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   Bookmark,
+  Download,
   Check,
   ChevronDown,
   ChevronRight,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
+import { history as historyApi } from '../services/api.js';
 
 // Electron renderers do not implement window.prompt() / window.confirm(), so
 // every rename, create and delete confirmation here is done inline.
@@ -23,6 +27,7 @@ const FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'pinned', label: 'Pinned' },
   { id: 'saved', label: 'Bookmarked' },
+  { id: 'archived', label: 'Archived' },
 ];
 
 function formatWhen(value) {
@@ -107,7 +112,9 @@ function InlineEditor({ initial = '', placeholder, onSubmit, onCancel, label }) 
   );
 }
 
-function ChatItem({ chat, active, folders, accent, onOpen, nested = false }) {
+function ChatItem({ chat, active, folders, accent, onOpen, nested = false, onArchived }) {
+  const archiveChat = useAppStore((state) => state.archiveChat);
+  const exportChat = useAppStore((state) => state.exportChat);
   const renameChat = useAppStore((state) => state.renameChat);
   const deleteChat = useAppStore((state) => state.deleteChat);
   const pinChat = useAppStore((state) => state.pinChat);
@@ -231,6 +238,27 @@ function ChatItem({ chat, active, folders, accent, onOpen, nested = false }) {
           </button>
           <button
             type="button"
+            className={iconButton}
+            onClick={() => exportChat(chat.id, 'md')}
+            aria-label="Export conversation as Markdown"
+            title="Export as Markdown"
+          >
+            <Download size={12} />
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            onClick={async () => {
+              await archiveChat(chat.id, !chat.archivedAt);
+              onArchived?.();
+            }}
+            aria-label={chat.archivedAt ? 'Restore from archive' : 'Archive conversation'}
+            title={chat.archivedAt ? 'Unarchive' : 'Archive'}
+          >
+            {chat.archivedAt ? <ArchiveRestore size={12} /> : <Archive size={12} />}
+          </button>
+          <button
+            type="button"
             className={`${iconButton} hover:text-red-400`}
             onClick={() => setConfirming(true)}
             aria-label="Delete conversation"
@@ -335,17 +363,34 @@ export default function HistoryPanel() {
   const needle = query.trim().toLowerCase();
   const flat = needle !== '' || filter !== 'all';
 
+  // Archived chats are not in the normal list; the Archived filter loads them on demand.
+  const [archived, setArchived] = useState([]);
+  const [archivedVersion, setArchivedVersion] = useState(0);
+  useEffect(() => {
+    if (filter !== 'archived') return;
+    let live = true;
+    historyApi
+      .archived()
+      .then(({ data }) => {
+        if (live) setArchived((data.conversations || []).filter((chat) => chat.archivedAt));
+      })
+      .catch(() => live && setArchived([]));
+    return () => {
+      live = false;
+    };
+  }, [filter, archivedVersion, conversations]);
+
   const visible = useMemo(() => {
-    return conversations.filter((chat) => {
+    return (filter === 'archived' ? archived : conversations).filter((chat) => {
       if (filter === 'pinned' && !chat.isPinned) return false;
       if (filter === 'saved' && !chat.isBookmarked) return false;
       if (needle && !conversationText(chat).includes(needle)) return false;
       return true;
     });
-  }, [conversations, filter, needle]);
+  }, [conversations, archived, filter, needle]);
 
   const open = (chat) => {
-    selectChat(chat.id);
+    selectChat(chat.id, chat.archivedAt ? chat.messages : null);
     setTab('chat');
   };
 
@@ -363,6 +408,7 @@ export default function HistoryPanel() {
       folders={folders}
       accent={accent}
       onOpen={() => open(chat)}
+      onArchived={() => setArchivedVersion((n) => n + 1)}
     />
   );
 

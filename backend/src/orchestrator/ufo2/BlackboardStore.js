@@ -54,5 +54,41 @@ export function createBlackboardStore(directory) {
       throw error;
     }
   };
-  return { save, load, remove, ownerOf };
+  /**
+   * This owner's most recently updated boards. Only the newest `scan` files are opened, so the cost
+   * stays bounded however many boards accumulate; unreadable or foreign boards are skipped.
+   */
+  const listForOwner = (ownerId, { limit = 20, scan = 60 } = {}) => {
+    if (ownerId === undefined || ownerId === null) return [];
+    let names;
+    try {
+      names = fs.readdirSync(directory).filter((name) => /^[A-Za-z0-9_-]{1,100}\.json$/.test(name));
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+    const newest = names
+      .map((name) => {
+        try {
+          return { name, mtime: fs.statSync(path.join(directory, name)).mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.mtime - a.mtime)
+      .slice(0, scan);
+    const boards = [];
+    for (const { name } of newest) {
+      if (boards.length >= limit) break;
+      try {
+        const board = restoreBlackboard(fs.readFileSync(path.join(directory, name), 'utf8'));
+        if (board.ownerId === String(ownerId)) boards.push(board);
+      } catch {
+        /* half-written or invalid file: not shown */
+      }
+    }
+    return boards;
+  };
+  return { save, load, remove, ownerOf, listForOwner };
 }

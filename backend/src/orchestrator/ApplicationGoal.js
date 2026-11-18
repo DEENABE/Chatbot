@@ -23,7 +23,9 @@ export function targetEvidence(data, target, app) {
     typeof data.app?.id === 'string' &&
     !!data.app.id &&
     data.verification?.status === 'verified' &&
-    data.verification.criterion === 'window_title' &&
+    // window_title: the window names the file. launched_with_target: a windowed process of that app was started with
+    // this exact path (media players often title the window with the file's embedded metadata instead).
+    ['window_title', 'launched_with_target'].includes(data.verification.criterion) &&
     typeof data.verification.windowTitle === 'string' &&
     !!data.verification.windowTitle &&
     Number.isFinite(Date.parse(data.verification.observedAt))

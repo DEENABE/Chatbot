@@ -8,20 +8,42 @@ import {
   updateFolder,
   deleteFolder,
   searchChats,
+  switchBranch,
+  forkConversation,
+  setMessageFeedback,
+  exportConversation,
 } from '../services/historyService.js';
 import { requireAuth } from '../middleware/auth.js';
-import { requireString, optionalString, requireUuidParam, scalar } from '../lib/validate.js';
+import {
+  ValidationError,
+  requireString,
+  optionalString,
+  requireUuidParam,
+  scalar,
+} from '../lib/validate.js';
+import { isValidUuid } from '../lib/validateUuid.js';
 
 export const historyRouter = Router();
 
 historyRouter.use(requireAuth);
 
-// Get history (conversations & folders)
+const messageIdFrom = (value) => {
+  if (!isValidUuid(value)) throw new ValidationError('A valid messageId is required.');
+  return value;
+};
+// ValidationError (400) from the history service is safe to show; anything else goes to next().
+const clientError = (error, response, next) =>
+  error instanceof ValidationError || error?.status === 400
+    ? response.status(400).json({ error: error.message })
+    : next(error);
+
+// Get history (conversations & folders). ?archived=1 includes archived chats.
 historyRouter.get('/', async (request, response, next) => {
   try {
     const userId = request.userId;
+    const includeArchived = scalar(request.query.archived) === '1';
     const [conversations, folders] = await Promise.all([
-      getConversations(userId),
+      getConversations(userId, { includeArchived }),
       getFolders(userId),
     ]);
     response.json({ conversations, folders });
@@ -80,12 +102,13 @@ historyRouter.patch(
         rawFolderId === null || rawFolderId === undefined
           ? rawFolderId
           : requireString(rawFolderId, 'folderId', { max: 200 });
-      const { isPinned, isBookmarked } = request.body || {};
+      const { isPinned, isBookmarked, isArchived } = request.body || {};
       await updateConversation(conversationId, userId, {
         title,
         folderId,
         isPinned,
         isBookmarked,
+        isArchived: isArchived === undefined ? undefined : Boolean(isArchived),
       });
       response.json({ ok: true });
     } catch (error) {
@@ -96,6 +119,77 @@ historyRouter.patch(
     }
   },
 );
+
+// CHAT-01: show another version of a message (and the newest replies under it).
+historyRouter.post(
+  '/:conversationId/switch',
+  requireUuidParam('conversationId'),
+  (request, response, next) => {
+    try {
+      const messages = switchBranch(
+        request.params.conversationId,
+        messageIdFrom(request.body?.messageId),
+        request.userId,
+      );
+      response.json({ messages });
+    } catch (error) {
+      clientError(error, response, next);
+    }
+  },
+);
+
+// CHAT-03: a new conversation from the path up to a message; the source is not changed.
+historyRouter.post(
+  '/:conversationId/branch',
+  requireUuidParam('conversationId'),
+  (request, response, next) => {
+    try {
+      const conversation = forkConversation(
+        request.params.conversationId,
+        messageIdFrom(request.body?.messageId),
+        request.userId,
+      );
+      response.status(201).json({ conversation });
+    } catch (error) {
+      clientError(error, response, next);
+    }
+  },
+);
+
+// Export the shown path as Markdown (default) or JSON.
+historyRouter.get(
+  '/:conversationId/export',
+  requireUuidParam('conversationId'),
+  (request, response, next) => {
+    try {
+      const format = scalar(request.query.format) === 'json' ? 'json' : 'md';
+      const file = exportConversation(request.params.conversationId, request.userId, format);
+      response.setHeader('Content-Type', `${file.mimeType}; charset=utf-8`);
+      response.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${encodeURIComponent(file.filename)}"`,
+      );
+      response.send(file.body);
+    } catch (error) {
+      clientError(error, response, next);
+    }
+  },
+);
+
+// Thumbs up / down on an answer: { rating: 'up' | 'down' | null, comment? }
+historyRouter.put('/messages/:messageId/feedback', (request, response, next) => {
+  try {
+    const rating = request.body?.rating ?? null;
+    const comment = optionalString(request.body?.comment, 'comment', { max: 1000 }) || '';
+    const saved = setMessageFeedback(messageIdFrom(request.params.messageId), request.userId, {
+      rating,
+      comment,
+    });
+    response.json({ rating: saved });
+  } catch (error) {
+    clientError(error, response, next);
+  }
+});
 
 // Create folder
 historyRouter.post('/folders', async (request, response, next) => {

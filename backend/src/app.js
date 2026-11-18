@@ -19,6 +19,8 @@ import { agentRouter } from './routes/agent.js';
 import { repairRouter } from './routes/repair.js';
 import { orchestrateRouter } from './routes/orchestrate.js';
 import { blackboardRouter } from './routes/blackboards.js';
+import { tasksRouter } from './routes/tasks.js';
+import { backupRouter } from './routes/backups.js';
 import { rpcRouter } from './routes/rpc.js';
 import { routingRouter } from './routes/routing.js';
 import { translateRouter } from './routes/translate.js';
@@ -148,6 +150,8 @@ app.use('/api/agent', askLimiter, agentRouter);
 app.use('/api/repair', askLimiter, repairRouter);
 app.use('/api/orchestrate', askLimiter, orchestrateRouter);
 app.use('/api/blackboards', blackboardRouter); // own limiter inside; must not share askLimiter
+app.use('/api/tasks', tasksRouter); // task monitor poll; own limiter inside
+app.use('/api/backups', backupRouter); // OPS-02 backup and staged restore; own limiter inside
 app.use('/api/rpc', askLimiter, rpcRouter);
 app.use('/api/routing', routingRouter);
 app.use('/api/translate', translateRouter);
