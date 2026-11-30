@@ -1,0 +1,82 @@
+/**
+ * @module routes/orchestration
+ * @description Diagnostics for the Adaptive Multi-Model Orchestrator (authenticated, read-only, no prompt content
+ * stored or returned). Intended for a developer/debug panel; normal chat never needs it.
+ *
+ *   GET  /api/orchestration/config      effective configuration (flags, limits, model preferences)
+ *   GET  /api/orchestration/registry    capability registry over the installed Ollama models
+ *   POST /api/orchestration/analyze     dry run: analysis + workflow + model routing + plan shape (no model call)
+ *   GET  /api/orchestration/telemetry   recent execution records and a per-workflow summary
+ */
+import { Router } from 'express';
+import { requireAuth } from '../middleware/auth.js';
+import {
+  describeRegistry,
+  explainOrchestration,
+  getCapabilityRegistry,
+  getOrchestrationConfig,
+  orchestrationTelemetry,
+} from '../orchestration/index.js';
+
+export const orchestrationRouter = Router();
+orchestrationRouter.use(requireAuth);
+orchestrationRouter.use((_request, response, next) => {
+  response.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
+const route = (fn) => (request, response, next) => Promise.resolve().then(() => fn(request, response)).catch(next);
+
+orchestrationRouter.get(
+  '/config',
+  route(async (_request, response) => {
+    const cfg = getOrchestrationConfig();
+    response.json({
+      enabled: cfg.enabled,
+      multiModel: cfg.multiModel,
+      maxParallelModels: cfg.maxParallelModels,
+      maxWorkflowSteps: cfg.maxWorkflowSteps,
+      maxRetry: cfg.maxRetry,
+      maxVerificationLoops: cfg.maxVerificationLoops,
+      thresholds: cfg.thresholds,
+      modelBudget: cfg.modelBudget,
+      models: cfg.models,
+      timeouts: cfg.timeouts,
+      analyzer: cfg.analyzer,
+      planner: cfg.planner,
+      web: { provider: cfg.web.provider, configured: Boolean(cfg.web.url) },
+    });
+  }),
+);
+
+orchestrationRouter.get(
+  '/registry',
+  route(async (request, response) => {
+    const registry = await getCapabilityRegistry({ refresh: request.query.refresh === '1' });
+    response.json({ memoryBudgetBytes: registry.memoryBudgetBytes, models: describeRegistry(registry) });
+  }),
+);
+
+orchestrationRouter.post(
+  '/analyze',
+  route(async (request, response) => {
+    const query = typeof request.body?.query === 'string' ? request.body.query.trim() : '';
+    if (!query || query.length > 20_000) return response.status(400).json({ error: 'query (1-20000 characters) is required.' });
+    const context = {
+      hasAttachments: request.body?.hasAttachments === true,
+      documentCount: Number.isInteger(request.body?.documentCount) ? Math.max(0, Math.min(request.body.documentCount, 100)) : 0,
+      wantsKnowledge: request.body?.wantsKnowledge === true,
+    };
+    const result = await explainOrchestration(query, context);
+    const { registry, ...rest } = result;
+    response.json(rest);
+  }),
+);
+
+orchestrationRouter.get(
+  '/telemetry',
+  route(async (request, response) => {
+    const limit = Math.max(1, Math.min(Number(request.query.limit) || 50, 500));
+    response.json({ summary: orchestrationTelemetry.summary(), records: orchestrationTelemetry.recent(limit) });
+  }),
+);

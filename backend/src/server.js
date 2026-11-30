@@ -1,7 +1,12 @@
+import './lib/restoreOnStartup.js'; // first: a staged restore is applied before the database opens
+import fs from 'node:fs';
 import path from 'node:path';
 import { app } from './app.js';
 import { config } from './config.js';
 import { getDb } from './db/connection.js';
+import { pruneOrphanDocumentStructure } from './docqa/structuredStore.js';
+import { recoverIngestionJobs } from './services/ingestionQueue.js';
+import { jobs as docintelJobs } from './docintel/runtime.js';
 import { recordOwnPid, clearOwnPid } from './lib/portGuard.js';
 import { ensureIndicTransRunning, stopOwnedIndicTrans } from './services/indictransProcess.js';
 import { logStartupDiagnostics, logDatabaseInitialized } from './lib/storageDiagnostics.js';
@@ -16,6 +21,29 @@ logStartupDiagnostics();
 // Initialize JSON database
 getDb();
 logDatabaseInitialized();
+
+// DOC-04: clear structure rows whose document is gone (old account deletions, or a crash between
+// saving a document's structure and registering it). Safe only here, before any ingestion starts.
+try {
+  const removed = pruneOrphanDocumentStructure();
+  const total = Object.values(removed).reduce((sum, n) => sum + n, 0);
+  if (total) console.log(`[storage] Removed ${total} orphaned document index rows:`, removed);
+} catch (error) {
+  console.warn('[storage] Orphaned document index cleanup skipped:', error.message);
+}
+
+// OPS-01: jobs the previous process left queued or running can never finish now. Mark them
+// interrupted (upload files are kept for a Retry from Workspace → Tasks) before uploads reopen.
+try {
+  const uploads = recoverIngestionJobs();
+  const documents = docintelJobs.recover();
+  if (uploads || documents)
+    console.log(
+      `[jobs] Marked interrupted after restart: ${uploads} upload, ${documents} document`,
+    );
+} catch (error) {
+  console.warn('[jobs] Interrupted job recovery skipped:', error.message);
+}
 
 const port = config.port;
 
@@ -86,8 +114,10 @@ server.on('error', (error) => {
 // instance can always bind right away either way.
 let shuttingDown = false;
 function shutdown(signal) {
+  import('./services/pyWorkerService.js').then((m) => m.pyWorker.shutdown()).catch(() => {});
   if (shuttingDown) return;
   shuttingDown = true;
+  lifecycle(`shutdown signal=${signal}`);
   console.log(`\n${signal} received — shutting down (releasing port ${port})...`);
   const forceExitTimer = setTimeout(() => {
     console.warn('Graceful shutdown timed out after 5s — forcing exit.');
@@ -114,12 +144,35 @@ if (process.env.CHANAKYA_DESKTOP_CHILD === '1') {
 
 // Last-resort safety net: log the real cause instead of the process dying
 // silently (or hanging) with no trace of why the port never got released.
+// Persistent lifecycle log: in `npm run dev` the console is the only other record, so a crash
+// or an external restart (node --watch, taskkill) would otherwise leave no trace on disk.
+const lifecycleLog = path.join(config.appDataPath, 'storage', 'logs', 'backend-lifecycle.log');
+function lifecycle(line) {
+  try {
+    fs.mkdirSync(path.dirname(lifecycleLog), { recursive: true });
+    fs.appendFileSync(lifecycleLog, `[${new Date().toISOString()}] pid=${process.pid} ${line}\n`);
+  } catch {
+    /* diagnostics never break the server */
+  }
+}
+lifecycle(
+  `start node=${process.version} args=${process.execArgv.join(' ') || '-'} rssMB=${Math.round(process.memoryUsage().rss / 1048576)}`,
+);
+process.on('exit', (code) =>
+  lifecycle(
+    `exit code=${code} reason=${shuttingDown ? 'shutdown' : 'exit'} rssMB=${Math.round(process.memoryUsage().rss / 1048576)}`,
+  ),
+);
+process.on('warning', (warning) => lifecycle(`warning ${warning.name}: ${warning.message}`));
+
 process.on('uncaughtException', (err) => {
   console.error('Uncaught exception:', err);
+  lifecycle(`uncaughtException ${err?.stack || err}`);
   shutdown('uncaughtException');
 });
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled promise rejection:', reason);
+  lifecycle(`unhandledRejection ${reason?.stack || reason}`);
 });
 
 // Non-blocking readiness check for the IndicTrans2 translation service —
@@ -140,7 +193,8 @@ process.on('unhandledRejection', (reason) => {
 // isn't running.
 async function checkIndicTransHealth() {
   if (process.env.INDICTRANS_AUTOSTART === '0') return;
-  await ensureIndicTransRunning();
+  const launch = await ensureIndicTransRunning();
+  if (launch?.status === 'disabled' || launch?.status === 'not_configured') return;
 
   const pollIntervalMs = 5000;
   const maxWaitMs = 90_000;
@@ -148,6 +202,15 @@ async function checkIndicTransHealth() {
   let attempt = 0;
 
   while (Date.now() < deadline) {
+    if (
+      launch?.child &&
+      (launch.child.exitCode !== null || launch.child.signalCode !== null)
+    ) {
+      console.warn(
+        `[translate] IndicTrans2 process exited early (code=${launch.child.exitCode ?? launch.child.signalCode}) — check backend/storage/indictrans.log. Translation will fall back until Python/IndicTrans2 is repaired.`,
+      );
+      return;
+    }
     attempt += 1;
     try {
       const response = await fetch(`${config.translate.serviceUrl}/health`, {
@@ -160,6 +223,15 @@ async function checkIndicTransHealth() {
       );
       return;
     } catch (error) {
+      if (
+        launch?.child &&
+        (launch.child.exitCode !== null || launch.child.signalCode !== null)
+      ) {
+        console.warn(
+          `[translate] IndicTrans2 process exited early (code=${launch.child.exitCode ?? launch.child.signalCode}) — check backend/storage/indictrans.log. Translation will fall back until Python/IndicTrans2 is repaired.`,
+        );
+        return;
+      }
       if (Date.now() + pollIntervalMs >= deadline) {
         console.warn(
           `[translate] IndicTrans2 service not reachable at ${config.translate.serviceUrl} after ` +

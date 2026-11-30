@@ -1,0 +1,2261 @@
+text,intent,split,group,source
+enable night light,APP_CONTROL,test,APP_CONTROL/settings#0,template
+ensble night light,APP_CONTROL,test,APP_CONTROL/settings#0,typo
+open up outlook pls,APP_CONTROL,test,APP_CONTROL/open#8,template
+open up skpe pls,APP_CONTROL,test,APP_CONTROL/open#8,typo
+open up skype pls,APP_CONTROL,test,APP_CONTROL/open#8,template
+open up the calculator app pls,APP_CONTROL,test,APP_CONTROL/open#8,template
+open up word pls,APP_CONTROL,test,APP_CONTROL/open#8,template
+play musc on snipping tool,APP_CONTROL,test,APP_CONTROL/media#0,typo
+play music on media player,APP_CONTROL,test,APP_CONTROL/media#0,template
+play music on photoshop,APP_CONTROL,test,APP_CONTROL/media#0,template
+play music on snipping tool,APP_CONTROL,test,APP_CONTROL/media#0,template
+play music on visual studio,APP_CONTROL,test,APP_CONTROL/media#0,template
+play music on whatsapp,APP_CONTROL,test,APP_CONTROL/media#0,template
+remove audacity from my pc,APP_CONTROL,test,APP_CONTROL/install#5,template
+remove excel from my pc,APP_CONTROL,test,APP_CONTROL/install#5,template
+remove firefox from my pc,APP_CONTROL,test,APP_CONTROL/install#5,template
+remove opera from my pc,APP_CONTROL,test,APP_CONTROL/install#5,template
+remove vlc from my pc,APP_CONTROL,test,APP_CONTROL/install#5,template
+schedule a teams meeting tomorrow at 10am,APP_CONTROL,test,APP_CONTROL/app_action#7,template
+show me the audacity window,APP_CONTROL,test,APP_CONTROL/switch#5,template
+show me the chrome window,APP_CONTROL,test,APP_CONTROL/switch#5,template
+show me the firefox window,APP_CONTROL,test,APP_CONTROL/switch#5,template
+show me the media player window,APP_CONTROL,test,APP_CONTROL/switch#5,template
+show me the media playwr window,APP_CONTROL,test,APP_CONTROL/switch#5,typo
+show me the vlc window,APP_CONTROL,test,APP_CONTROL/switch#5,template
+terminate audacity,APP_CONTROL,test,APP_CONTROL/close#6,template
+terminate discord,APP_CONTROL,test,APP_CONTROL/close#6,template
+terminate obs,APP_CONTROL,test,APP_CONTROL/close#6,template
+terminate vlc,APP_CONTROL,test,APP_CONTROL/close#6,template
+terminate vs codde,APP_CONTROL,test,APP_CONTROL/close#6,typo
+terminate vs code,APP_CONTROL,test,APP_CONTROL/close#6,template
+turn down night light,APP_CONTROL,test,APP_CONTROL/settings#0,template
+turn off airplane mode,APP_CONTROL,test,APP_CONTROL/settings#0,template
+turn off the brightness,APP_CONTROL,test,APP_CONTROL/settings#0,template
+turn up the wifi,APP_CONTROL,test,APP_CONTROL/settings#0,template
+bring android studio to the front,APP_CONTROL,train,APP_CONTROL/switch#1,template
+bring gimp to the front,APP_CONTROL,train,APP_CONTROL/switch#1,template
+bring task manager to the front,APP_CONTROL,train,APP_CONTROL/switch#1,template
+bring teams to the front,APP_CONTROL,train,APP_CONTROL/switch#1,template
+bring telegram to the front,APP_CONTROL,train,APP_CONTROL/switch#1,template
+bring telegram to the frront,APP_CONTROL,train,APP_CONTROL/switch#1,typo
+can you decrease the mute,APP_CONTROL,train,APP_CONTROL/settings#1,template
+can you disable the mute,APP_CONTROL,train,APP_CONTROL/settings#1,template
+can you open blender,APP_CONTROL,train,APP_CONTROL/open#3,template
+can you open control panel,APP_CONTROL,train,APP_CONTROL/open#3,template
+can you open sticky notes,APP_CONTROL,train,APP_CONTROL/open#3,template
+can you open visual studio,APP_CONTROL,train,APP_CONTROL/open#3,template
+can you open whatsapp,APP_CONTROL,train,APP_CONTROL/open#3,template
+can you opne control panel,APP_CONTROL,train,APP_CONTROL/open#3,typo
+can you turn off nighht light,APP_CONTROL,train,APP_CONTROL/settings#1,typo
+can you turn off night light,APP_CONTROL,train,APP_CONTROL/settings#1,template
+can you turn off the brightness,APP_CONTROL,train,APP_CONTROL/settings#1,template
+can you turn up the wifi,APP_CONTROL,train,APP_CONTROL/settings#1,template
+cllose telegram,APP_CONTROL,train,APP_CONTROL/close#0,typo
+close all gimp windows,APP_CONTROL,train,APP_CONTROL/close#5,template
+close all notepad windows,APP_CONTROL,train,APP_CONTROL/close#5,template
+close all opera windows,APP_CONTROL,train,APP_CONTROL/close#5,template
+close all telegram windows,APP_CONTROL,train,APP_CONTROL/close#5,template
+close discod,APP_CONTROL,train,APP_CONTROL/close#0,typo
+close discord,APP_CONTROL,train,APP_CONTROL/close#0,template
+close excel,APP_CONTROL,train,APP_CONTROL/close#0,template
+close spotify,APP_CONTROL,train,APP_CONTROL/close#0,template
+close telegram,APP_CONTROL,train,APP_CONTROL/close#0,template
+close visual studio,APP_CONTROL,train,APP_CONTROL/close#0,template
+clse visual studio,APP_CONTROL,train,APP_CONTROL/close#0,typo
+create a new spreadsheet in excel,APP_CONTROL,train,APP_CONTROL/app_action#1,template
+decrease night light on my laptop,APP_CONTROL,train,APP_CONTROL/settings#3,template
+diable airplane mode on my laptop,APP_CONTROL,train,APP_CONTROL/settings#3,typo
+disable airplane mode on my laptop,APP_CONTROL,train,APP_CONTROL/settings#3,template
+download and install android studio,APP_CONTROL,train,APP_CONTROL/install#1,template
+download and install outlook,APP_CONTROL,train,APP_CONTROL/install#1,template
+download and install powerpoint,APP_CONTROL,train,APP_CONTROL/install#1,template
+download and install the camera app,APP_CONTROL,train,APP_CONTROL/install#1,template
+exit outlook,APP_CONTROL,train,APP_CONTROL/close#2,template
+exit powerpoint,APP_CONTROL,train,APP_CONTROL/close#2,template
+exit snipping tiol,APP_CONTROL,train,APP_CONTROL/close#2,typo
+exit snipping tool,APP_CONTROL,train,APP_CONTROL/close#2,template
+exit visual studio,APP_CONTROL,train,APP_CONTROL/close#2,template
+exit whatsapp,APP_CONTROL,train,APP_CONTROL/close#2,template
+fire up android studio,APP_CONTROL,train,APP_CONTROL/open#5,template
+fire up obs,APP_CONTROL,train,APP_CONTROL/open#5,template
+fire up spotify,APP_CONTROL,train,APP_CONTROL/open#5,template
+fire up telegram,APP_CONTROL,train,APP_CONTROL/open#5,template
+fire up vlc,APP_CONTROL,train,APP_CONTROL/open#5,template
+force close gimp,APP_CONTROL,train,APP_CONTROL/close#7,template
+force close opera,APP_CONTROL,train,APP_CONTROL/close#7,template
+force close photoshop,APP_CONTROL,train,APP_CONTROL/close#7,template
+force close the calculator app,APP_CONTROL,train,APP_CONTROL/close#7,template
+force close vlc,APP_CONTROL,train,APP_CONTROL/close#7,template
+force colse photoshop,APP_CONTROL,train,APP_CONTROL/close#7,typo
+kill audacity,APP_CONTROL,train,APP_CONTROL/close#3,template
+kill control panel,APP_CONTROL,train,APP_CONTROL/close#3,template
+kill excel,APP_CONTROL,train,APP_CONTROL/close#3,template
+kill paint,APP_CONTROL,train,APP_CONTROL/close#3,template
+kill sticky notes,APP_CONTROL,train,APP_CONTROL/close#3,template
+launch control panel,APP_CONTROL,train,APP_CONTROL/open#1,template
+launch discord,APP_CONTROL,train,APP_CONTROL/open#1,template
+launch gimp,APP_CONTROL,train,APP_CONTROL/open#1,template
+launch outlook,APP_CONTROL,train,APP_CONTROL/open#1,template
+launch outloook,APP_CONTROL,train,APP_CONTROL/open#1,typo
+launch whatsapp,APP_CONTROL,train,APP_CONTROL/open#1,template
+lock my computer,APP_CONTROL,train,APP_CONTROL/app_action#5,template
+lqunch control panel,APP_CONTROL,train,APP_CONTROL/open#1,typo
+maximize photoshop,APP_CONTROL,train,APP_CONTROL/switch#3,template
+maximize task manager,APP_CONTROL,train,APP_CONTROL/switch#3,template
+maximize teams,APP_CONTROL,train,APP_CONTROL/switch#3,template
+maximize word,APP_CONTROL,train,APP_CONTROL/switch#3,template
+maximize zoom,APP_CONTROL,train,APP_CONTROL/switch#3,template
+maximuze word,APP_CONTROL,train,APP_CONTROL/switch#3,typo
+minimize media player,APP_CONTROL,train,APP_CONTROL/switch#2,template
+minimize outlook,APP_CONTROL,train,APP_CONTROL/switch#2,template
+minimize photoshop,APP_CONTROL,train,APP_CONTROL/switch#2,template
+minimize the calculator app,APP_CONTROL,train,APP_CONTROL/switch#2,template
+minimize word,APP_CONTROL,train,APP_CONTROL/switch#2,template
+open a new document in word,APP_CONTROL,train,APP_CONTROL/app_action#0,template
+open audacity,APP_CONTROL,train,APP_CONTROL/open#0,template
+open photoshop,APP_CONTROL,train,APP_CONTROL/open#0,template
+open teams,APP_CONTROL,train,APP_CONTROL/open#0,template
+open teas,APP_CONTROL,train,APP_CONTROL/open#0,typo
+open the gimp application,APP_CONTROL,train,APP_CONTROL/open#7,template
+open the media player application,APP_CONTROL,train,APP_CONTROL/open#7,template
+open the start mebu,APP_CONTROL,train,APP_CONTROL/app_action#6,typo
+open the start menu,APP_CONTROL,train,APP_CONTROL/app_action#6,template
+open the the calculator app application,APP_CONTROL,train,APP_CONTROL/open#7,template
+open the the camera app application,APP_CONTROL,train,APP_CONTROL/open#7,template
+open the word application,APP_CONTROL,train,APP_CONTROL/open#7,template
+open vs code,APP_CONTROL,train,APP_CONTROL/open#0,template
+pause the sogn,APP_CONTROL,train,APP_CONTROL/media#1,typo
+pause the song,APP_CONTROL,train,APP_CONTROL/media#1,template
+play my playlist on spotify,APP_CONTROL,train,APP_CONTROL/media#4,template
+play the next track,APP_CONTROL,train,APP_CONTROL/media#2,template
+please disable the mute,APP_CONTROL,train,APP_CONTROL/settings#2,template
+please disable the wifi,APP_CONTROL,train,APP_CONTROL/settings#2,template
+please enable the mute,APP_CONTROL,train,APP_CONTROL/settings#2,template
+please increase the wifi,APP_CONTROL,train,APP_CONTROL/settings#2,template
+please launch firefox for me,APP_CONTROL,train,APP_CONTROL/open#4,template
+please launch spotify for me,APP_CONTROL,train,APP_CONTROL/open#4,template
+please launch steam for me,APP_CONTROL,train,APP_CONTROL/open#4,template
+please launch the camera app for me,APP_CONTROL,train,APP_CONTROL/open#4,template
+please launch visual studio for me,APP_CONTROL,train,APP_CONTROL/open#4,template
+please lsunch the camera app for me,APP_CONTROL,train,APP_CONTROL/open#4,typo
+please turn up airplane mode,APP_CONTROL,train,APP_CONTROL/settings#2,template
+reinstall brave,APP_CONTROL,train,APP_CONTROL/install#4,template
+reinstall file explorer,APP_CONTROL,train,APP_CONTROL/install#4,template
+reinstall skype,APP_CONTROL,train,APP_CONTROL/install#4,template
+reinstall snipping tool,APP_CONTROL,train,APP_CONTROL/install#4,template
+restore the chrome window,APP_CONTROL,train,APP_CONTROL/switch#4,template
+restore the telegram window,APP_CONTROL,train,APP_CONTROL/switch#4,template
+restore the the camera app window,APP_CONTROL,train,APP_CONTROL/switch#4,template
+restore the word window,APP_CONTROL,train,APP_CONTROL/switch#4,template
+restore the wrod window,APP_CONTROL,train,APP_CONTROL/switch#4,typo
+restore the zoom window,APP_CONTROL,train,APP_CONTROL/switch#4,template
+rrinstall brave,APP_CONTROL,train,APP_CONTROL/install#4,typo
+set brightness to 70,APP_CONTROL,train,APP_CONTROL/settings#6,template
+set the volume to 50 percent,APP_CONTROL,train,APP_CONTROL/settings#4,template
+shut steam,APP_CONTROL,train,APP_CONTROL/close#4,template
+shut the calculator app,APP_CONTROL,train,APP_CONTROL/close#4,template
+shut visual studio,APP_CONTROL,train,APP_CONTROL/close#4,template
+shut whatsapp,APP_CONTROL,train,APP_CONTROL/close#4,template
+skip this song,APP_CONTROL,train,APP_CONTROL/media#3,template
+skip tihs song,APP_CONTROL,train,APP_CONTROL/media#3,typo
+start a new meeting in teams,APP_CONTROL,train,APP_CONTROL/app_action#2,template
+start brave,APP_CONTROL,train,APP_CONTROL/open#2,template
+start edge,APP_CONTROL,train,APP_CONTROL/open#2,template
+start egde,APP_CONTROL,train,APP_CONTROL/open#2,typo
+start media player,APP_CONTROL,train,APP_CONTROL/open#2,template
+start notepad,APP_CONTROL,train,APP_CONTROL/open#2,template
+start snipping tool,APP_CONTROL,train,APP_CONTROL/open#2,template
+stop the music,APP_CONTROL,train,APP_CONTROL/media#5,template
+switch off airplane mode on my laptop,APP_CONTROL,train,APP_CONTROL/settings#3,template
+take a screenshot,APP_CONTROL,train,APP_CONTROL/app_action#3,template
+takke a screenshot,APP_CONTROL,train,APP_CONTROL/app_action#3,typo
+turn off do not disturb on my laptop,APP_CONTROL,train,APP_CONTROL/settings#3,template
+turn off do not disturb on my lpatop,APP_CONTROL,train,APP_CONTROL/settings#3,typo
+turn up dark mode on my laptop,APP_CONTROL,train,APP_CONTROL/settings#3,template
+uninstall file explorer,APP_CONTROL,train,APP_CONTROL/install#2,template
+uninstall powerpoint,APP_CONTROL,train,APP_CONTROL/install#2,template
+uninstall the camera app,APP_CONTROL,train,APP_CONTROL/install#2,template
+uninstall visual studio,APP_CONTROL,train,APP_CONTROL/install#2,template
+updae vs code to the latest version,APP_CONTROL,train,APP_CONTROL/install#3,typo
+update blender to the latest version,APP_CONTROL,train,APP_CONTROL/install#3,template
+update notepad to the latest version,APP_CONTROL,train,APP_CONTROL/install#3,template
+update obs to the latest version,APP_CONTROL,train,APP_CONTROL/install#3,template
+update outlook to the latest version,APP_CONTROL,train,APP_CONTROL/install#3,template
+update vs code to the latest version,APP_CONTROL,train,APP_CONTROL/install#3,template
+install discord,APP_CONTROL,validation,APP_CONTROL/install#0,template
+install powerpoint,APP_CONTROL,validation,APP_CONTROL/install#0,template
+install skype,APP_CONTROL,validation,APP_CONTROL/install#0,template
+install teams,APP_CONTROL,validation,APP_CONTROL/install#0,template
+install vs code,APP_CONTROL,validation,APP_CONTROL/install#0,template
+mute the sound,APP_CONTROL,validation,APP_CONTROL/settings#5,template
+open settings,APP_CONTROL,validation,APP_CONTROL/app_action#4,template
+quit android studio,APP_CONTROL,validation,APP_CONTROL/close#1,template
+quit blender,APP_CONTROL,validation,APP_CONTROL/close#1,template
+quit notepad++,APP_CONTROL,validation,APP_CONTROL/close#1,template
+quit vlc,APP_CONTROL,validation,APP_CONTROL/close#1,template
+qut vlc,APP_CONTROL,validation,APP_CONTROL/close#1,typo
+resume playback,APP_CONTROL,validation,APP_CONTROL/media#6,template
+run notepad,APP_CONTROL,validation,APP_CONTROL/open#6,template
+run the calculator app,APP_CONTROL,validation,APP_CONTROL/open#6,template
+run vs code,APP_CONTROL,validation,APP_CONTROL/open#6,template
+run zoom,APP_CONTROL,validation,APP_CONTROL/open#6,template
+switch to chrome,APP_CONTROL,validation,APP_CONTROL/switch#0,template
+switch to firefox,APP_CONTROL,validation,APP_CONTROL/switch#0,template
+switch to gimp,APP_CONTROL,validation,APP_CONTROL/switch#0,template
+switch to word,APP_CONTROL,validation,APP_CONTROL/switch#0,template
+close the other tabs,BROWSER_CONTROL,test,BROWSER_CONTROL/tabs#10,template
+look for best laptops under 50000 on the web,BROWSER_CONTROL,test,BROWSER_CONTROL/search#9,template
+look for gold rate today on the web,BROWSER_CONTROL,test,BROWSER_CONTROL/search#9,template
+look for how to tie a tie on the web,BROWSER_CONTROL,test,BROWSER_CONTROL/search#9,template
+look for movie showtimes near me on the web,BROWSER_CONTROL,test,BROWSER_CONTROL/search#9,template
+loook for how to tie a tie on the web,BROWSER_CONTROL,test,BROWSER_CONTROL/search#9,typo
+naviate to facebook,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,typo
+navigate to facebook,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,template
+navigate to giithub,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,typo
+navigate to github,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,template
+navigate to gogle,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,typo
+navigate to google,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,template
+navigate to insragram,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,typo
+navigate to instagram,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,template
+navigate to youtube,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#6,template
+open amazon for me,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#8,template
+open an incognito window,BROWSER_CONTROL,test,BROWSER_CONTROL/tabs#7,template
+open github.com for me,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#8,template
+open google for me,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#8,template
+open instagram for me,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#8,template
+open my bookmarks,BROWSER_CONTROL,test,BROWSER_CONTROL/bookmarks#1,template
+open youtube.com for me,BROWSER_CONTROL,test,BROWSER_CONTROL/open_site#8,template
+opne an incognito window,BROWSER_CONTROL,test,BROWSER_CONTROL/tabs#7,typo
+play a song on youtube,BROWSER_CONTROL,test,BROWSER_CONTROL/web_media#0,template
+web search cheap flights to delhi,BROWSER_CONTROL,test,BROWSER_CONTROL/search#10,template
+web search gold rate today,BROWSER_CONTROL,test,BROWSER_CONTROL/search#10,template
+web search how to tie a tie,BROWSER_CONTROL,test,BROWSER_CONTROL/search#10,template
+web search today's cricket score,BROWSER_CONTROL,test,BROWSER_CONTROL/search#10,template
+web search weather in chennai,BROWSER_CONTROL,test,BROWSER_CONTROL/search#10,template
+bing cheap flights to delhi,BROWSER_CONTROL,train,BROWSER_CONTROL/search#6,template
+bing latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/search#6,template
+bing the nearest pharmacy,BROWSER_CONTROL,train,BROWSER_CONTROL/search#6,template
+bing today's cricket score,BROWSER_CONTROL,train,BROWSER_CONTROL/search#6,template
+bookmark this page,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#0,template
+bring up github.com,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#9,template
+bring up instagram,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#9,template
+bring up w3schools,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#9,template
+bring up youtube.com,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#9,template
+can you search best laptops under 50000,BROWSER_CONTROL,train,BROWSER_CONTROL/search#8,template
+can you search cheap flights to delhi,BROWSER_CONTROL,train,BROWSER_CONTROL/search#8,template
+can you search chepa flights to delhi,BROWSER_CONTROL,train,BROWSER_CONTROL/search#8,typo
+can you search python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/search#8,template
+can you search today's crickeet score,BROWSER_CONTROL,train,BROWSER_CONTROL/search#8,typo
+can you search today's cricket score,BROWSER_CONTROL,train,BROWSER_CONTROL/search#8,template
+check my email in the browser,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#3,template
+clear browsing hiatory in edge,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#3,typo
+clear browsing history in chrome,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#3,template
+clear browsing history in chrone,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#3,typo
+clear browsing history in edge,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#3,template
+clear browsing history in the broswer,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#3,typo
+clear browsing history in the browser,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#3,template
+close this tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#1,template
+giogle gold rate today,BROWSER_CONTROL,train,BROWSER_CONTROL/search#1,typo
+go back to the previous page,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#3,template
+google biryai recipes,BROWSER_CONTROL,train,BROWSER_CONTROL/search#1,typo
+google biryani recipes,BROWSER_CONTROL,train,BROWSER_CONTROL/search#1,template
+google gold rate today,BROWSER_CONTROL,train,BROWSER_CONTROL/search#1,template
+google latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/search#1,template
+google python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/search#1,template
+laubch w3schools website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#10,typo
+launch github website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#10,template
+launch github.com website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#10,template
+launch instagram website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#10,template
+launch reddit website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#10,template
+launch w3schools website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#10,template
+load github.com,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#5,template
+load reddit,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#5,template
+load stackoverflow,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#5,template
+load youtube,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#5,template
+lod github.com,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#5,typo
+look up cheap flights to delhi online,BROWSER_CONTROL,train,BROWSER_CONTROL/search#3,template
+look up cheap flights to delih online,BROWSER_CONTROL,train,BROWSER_CONTROL/search#3,typo
+look up the nearest pharmacy online,BROWSER_CONTROL,train,BROWSER_CONTROL/search#3,template
+look up today's cricket score online,BROWSER_CONTROL,train,BROWSER_CONTROL/search#3,template
+look up weather in chennai online,BROWSER_CONTROL,train,BROWSER_CONTROL/search#3,template
+loook up today's cricket score online,BROWSER_CONTROL,train,BROWSER_CONTROL/search#3,typo
+oen the downloads page in firefox,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#5,typo
+open a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#0,template
+open a private widnow in the browser,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#12,typo
+open a private window in chrome,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#12,template
+open a private window in firefox,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#12,template
+open a private window in the browser,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#12,template
+open facebook in the browser,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#3,template
+open github.com in a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#8,template
+open google mapps and find how to tie a tie,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,typo
+open google maps and find how to tie a tie,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,template
+open google maps and find latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,template
+open google maps and find python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,template
+open google maps and find today's cricket score,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,template
+open google maps and find weather in chennai,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,template
+open google maps in a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#8,template
+open ibstagram in a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#8,typo
+open instagram in a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#8,template
+open irctc in chrome,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#3,template
+open redddit in chrome,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#3,typo
+open reddit in chrome,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#3,template
+open stackoverflow in the browser,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#3,template
+open the bbc news site in edge,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#3,template
+open the downloads page in chrome,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#5,template
+open the downloads page in edge,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#5,template
+open the downloads page in firefox,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#5,template
+open the downloads pge in edge,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#5,typo
+open the flipkart website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#7,template
+open the gmail website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#7,template
+open the linkedin website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#7,template
+open the w3schools webbsite,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#7,typo
+open the w3schools website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#7,template
+open the wikipedia website,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#7,template
+open youtube in a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#8,template
+opn youtube in a new tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#8,typo
+opne google maps and find python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#5,typo
+pull up instaggram,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#11,typo
+pull up instagram,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#11,template
+pull up linkedin,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#11,template
+pull up netflix,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#11,template
+pull up stackoverflow,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#11,template
+refresh the page,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#4,template
+reopen the last closed tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#5,template
+seaarch for how to tie a tie,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,typo
+search for best laptops under 50000,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,template
+search for cheap flights to delhi,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,template
+search for how to tie a tie,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,template
+search for python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,template
+search for train timings to madurai,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,template
+search google for latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/search#0,template
+search google for the nearest pharmacy,BROWSER_CONTROL,train,BROWSER_CONTROL/search#0,template
+search google for train timings to madurai,BROWSER_CONTROL,train,BROWSER_CONTROL/search#0,template
+search google for weather in chennai,BROWSER_CONTROL,train,BROWSER_CONTROL/search#0,template
+search the web for best laptops under 50000,BROWSER_CONTROL,train,BROWSER_CONTROL/search#2,template
+search the web for gold rate today,BROWSER_CONTROL,train,BROWSER_CONTROL/search#2,template
+search the web for latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/search#2,template
+search the web for the nearest pharmacy,BROWSER_CONTROL,train,BROWSER_CONTROL/search#2,template
+search the web for the nerest pharmacy,BROWSER_CONTROL,train,BROWSER_CONTROL/search#2,typo
+search the web for weather in chennai,BROWSER_CONTROL,train,BROWSER_CONTROL/search#2,template
+search youtube for best laptops under 50000,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#1,template
+search youtube for latest nees,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#1,typo
+search youtube for latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#1,template
+search youtube for python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#1,template
+search youtube for the nearest pharmacy,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#1,template
+search youtube for train timings to madurai,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#1,template
+searhc for python tutorials,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,typo
+searhc for train timings to madurai,BROWSER_CONTROL,train,BROWSER_CONTROL/search#7,typo
+seatch google for latest news,BROWSER_CONTROL,train,BROWSER_CONTROL/search#0,typo
+show me facebook,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#12,template
+show me github.com,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#12,template
+show me gmaiil,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#12,typo
+show me gmail,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#12,template
+show me irctc,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#12,template
+show me stackoverflow,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#12,template
+show my browser history,BROWSER_CONTROL,train,BROWSER_CONTROL/bookmarks#2,template
+switch to the next tab,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#6,template
+take me to github,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#4,template
+take me to goofle,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#4,typo
+take me to google,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#4,template
+take me to google drive,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#4,template
+take me to stackoverflow,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#4,template
+take me to wikipedia,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#4,template
+visit facebook,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#2,template
+visit github.com,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#2,template
+visit google,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#2,template
+visit irctc,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#2,template
+visit linkedin,BROWSER_CONTROL,train,BROWSER_CONTROL/open_site#2,template
+watch the latest video on youtube,BROWSER_CONTROL,train,BROWSER_CONTROL/web_media#4,template
+zoom in on this page,BROWSER_CONTROL,train,BROWSER_CONTROL/tabs#11,template
+add amazon to my bookmarks,BROWSER_CONTROL,validation,BROWSER_CONTROL/bookmarks#4,template
+add github.com to my bookmarks,BROWSER_CONTROL,validation,BROWSER_CONTROL/bookmarks#4,template
+add w3schools to my bookmarks,BROWSER_CONTROL,validation,BROWSER_CONTROL/bookmarks#4,template
+add wikipedia to my bookmarks,BROWSER_CONTROL,validation,BROWSER_CONTROL/bookmarks#4,template
+cllose all tabs in the browser,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#2,typo
+close all taabs in edge,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#2,typo
+close all tabs in brave,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#2,template
+close all tabs in chrome,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#2,template
+close all tabs in edge,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#2,template
+close all tabs in the browser,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#2,template
+find best laptops under 50000 on the internet,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#5,template
+find latest news on the internet,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#5,template
+find weather in chennai on the internet,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#5,template
+go forward a page,BROWSER_CONTROL,validation,BROWSER_CONTROL/tabs#9,template
+go to flipkart,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#1,template
+go to github,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#1,template
+go to gmail,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#1,template
+go to google drice,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#1,typo
+go to google drive,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#1,template
+go to youtube.com,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#1,template
+open gmail,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#0,template
+open instagram,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#0,template
+open my gmail inbox,BROWSER_CONTROL,validation,BROWSER_CONTROL/web_media#2,template
+open youtube.com,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#0,template
+opwn instagram,BROWSER_CONTROL,validation,BROWSER_CONTROL/open_site#0,typo
+search biryani recipes on googe,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,typo
+search biryani recipes on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,template
+search laetst news on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,typo
+search latest news on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,template
+search today's cricket score on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,template
+search train timings to madurai on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,template
+search weather in chennai on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,template
+sesrch today's cricket score on google,BROWSER_CONTROL,validation,BROWSER_CONTROL/search#4,typo
+create a chat server using react,CODING,test,CODING/write#2,template
+create a crud app using react,CODING,test,CODING/write#2,template
+create a sorting algorithm using python,CODING,test,CODING/write#2,template
+create a todo app using java,CODING,test,CODING/write#2,template
+create unit tests for this module using c++,CODING,test,CODING/write#2,template
+debug this c++ code,CODING,test,CODING/debug#0,template
+debug this go code,CODING,test,CODING/debug#0,template
+debug this python code,CODING,test,CODING/debug#0,template
+debug this typescript code,CODING,test,CODING/debug#0,template
+improve the performance of this query,CODING,test,CODING/refactor_review#6,template
+what does an unhandled promise rejection mean,CODING,test,CODING/error#1,template
+what does nullpointerexception mean,CODING,test,CODING/error#1,template
+what does segmentation fault mean,CODING,test,CODING/error#1,template
+what does stack overflow error man,CODING,test,CODING/error#1,typo
+what does stack overflow error mean,CODING,test,CODING/error#1,template
+what does typeerror: undefined is not a function mean,CODING,test,CODING/error#1,template
+write a regex for phone numbers,CODING,test,CODING/snippets#1,template
+add comments to this c# code,CODING,train,CODING/refactor_review#5,template
+add comments to this go code,CODING,train,CODING/refactor_review#5,template
+add comments to this java code,CODING,train,CODING/refactor_review#5,template
+add comments to this javascript code,CODING,train,CODING/refactor_review#5,template
+add comments to this powershell code,CODING,train,CODING/refactor_review#5,template
+build a bash project for a toddo list,CODING,train,CODING/create_project#1,typo
+build a bash project for a todo list,CODING,train,CODING/create_project#1,template
+build a javascript project for a todo list,CODING,train,CODING/create_project#1,template
+build a php project for a todo liat,CODING,train,CODING/create_project#1,typo
+build a php project for a todo list,CODING,train,CODING/create_project#1,template
+can you write a binary search for me,CODING,train,CODING/write#6,template
+can you write a regex to validate emaiks for me,CODING,train,CODING/write#6,typo
+can you write a regex to validate emails for me,CODING,train,CODING/write#6,template
+can you write a rest api for me,CODING,train,CODING/write#6,template
+can you write unit tests for this module for me,CODING,train,CODING/write#6,template
+can you wrte a rest api for me,CODING,train,CODING/write#6,typo
+code a script to rename files in c++,CODING,train,CODING/write#3,template
+code a script to rename files in javascript,CODING,train,CODING/write#3,template
+code a script to rename foles in javascript,CODING,train,CODING/write#3,typo
+code a todo app in node.js,CODING,train,CODING/write#3,template
+code a todo app in powershell,CODING,train,CODING/write#3,template
+code a todo app in typescript,CODING,train,CODING/write#3,template
+code a too app in powershell,CODING,train,CODING/write#3,typo
+create a bash application,CODING,train,CODING/create_project#0,template
+create a c++ application,CODING,train,CODING/create_project#0,template
+create a go application,CODING,train,CODING/create_project#0,template
+create a new react app,CODING,train,CODING/create_project#6,template
+create a php application,CODING,train,CODING/create_project#0,template
+crreate a php application,CODING,train,CODING/create_project#0,typo
+explain thus compiler error,CODING,train,CODING/error#0,typo
+find the bug in this looop,CODING,train,CODING/debug#4,typo
+find the bug in this loop,CODING,train,CODING/debug#4,template
+fix the bug in my node.js function,CODING,train,CODING/debug#1,template
+fix the bug in my react function,CODING,train,CODING/debug#1,template
+fix the bug in my rust function,CODING,train,CODING/debug#1,template
+fix the bug in my typescript function,CODING,train,CODING/debug#1,template
+git command to undo the last commit,CODING,train,CODING/snippets#6,template
+how do i fix indentationerror,CODING,train,CODING/error#3,template
+how do i fix indentationerrror,CODING,train,CODING/error#3,typo
+how do i fix typeerror: undefined is not a function,CODING,train,CODING/error#3,template
+how do i fix undefined reference to main,CODING,train,CODING/error#3,template
+how do i sort a list in bash,CODING,train,CODING/snippets#3,template
+how do i sort a list in java,CODING,train,CODING/snippets#3,template
+how do i sort a list in php,CODING,train,CODING/snippets#3,template
+how do i sort a list in powershell,CODING,train,CODING/snippets#3,template
+how do i sort a list in python,CODING,train,CODING/snippets#3,template
+how to cnonect to a database in bash,CODING,train,CODING/snippets#4,typo
+how to connect to a database in bash,CODING,train,CODING/snippets#4,template
+how to connect to a database in c#,CODING,train,CODING/snippets#4,template
+how to connect to a database in javascript,CODING,train,CODING/snippets#4,template
+how to connect to a database in powershell,CODING,train,CODING/snippets#4,template
+how to connect to a database in react,CODING,train,CODING/snippets#4,template
+how to read a file in bash,CODING,train,CODING/snippets#2,template
+how to read a file in c++,CODING,train,CODING/snippets#2,template
+how to read a file in node.js,CODING,train,CODING/snippets#2,template
+how to read a file in react,CODING,train,CODING/snippets#2,template
+how to read a file in recat,CODING,train,CODING/snippets#2,typo
+how to read a file in rust,CODING,train,CODING/snippets#2,template
+i'm getting an unhandled promise rejection in react,CODING,train,CODING/error#2,template
+i'm getting segmentation fault in c#,CODING,train,CODING/error#2,template
+i'm getting segmentation fault in powershell,CODING,train,CODING/error#2,template
+i'm getting syntax error on line 12 in go,CODING,train,CODING/error#2,template
+i'm getting typeerror: undefined is not a function in go,CODING,train,CODING/error#2,template
+impleement a function to reverse a string in powershell,CODING,train,CODING/write#4,typo
+implement a binary search in c#,CODING,train,CODING/write#4,template
+implement a fibonacci function in javascript,CODING,train,CODING/write#4,template
+implement a function to reverse a string in powershell,CODING,train,CODING/write#4,template
+implement a regex to validate emails in c++,CODING,train,CODING/write#4,template
+implement a rest api in c#,CODING,train,CODING/write#4,template
+make this code cleaner,CODING,train,CODING/refactor_review#3,template
+my code throws an exception,CODING,train,CODING/debug#6,template
+my java program gives the wrong output,CODING,train,CODING/debug#3,template
+my javascript program gives the wrong output,CODING,train,CODING/debug#3,template
+my javascript program givves the wrong output,CODING,train,CODING/debug#3,typo
+my kotlin program gives the wrong output,CODING,train,CODING/debug#3,template
+my node.js program gives the wrong output,CODING,train,CODING/debug#3,template
+my python program gives the wrong output,CODING,train,CODING/debug#3,template
+nullpointerexception when running my kotlin code,CODING,train,CODING/error#4,template
+optimize this bash function,CODING,train,CODING/refactor_review#2,template
+optimize this go function,CODING,train,CODING/refactor_review#2,template
+optimize this javascript function,CODING,train,CODING/refactor_review#2,template
+optimize this kotlin function,CODING,train,CODING/refactor_review#2,template
+optimize this react function,CODING,train,CODING/refactor_review#2,template
+refactor this go code,CODING,train,CODING/refactor_review#0,template
+refactor this php code,CODING,train,CODING/refactor_review#0,template
+refactor this rust code,CODING,train,CODING/refactor_review#0,template
+review my bash code,CODING,train,CODING/refactor_review#1,template
+review my c++ code,CODING,train,CODING/refactor_review#1,template
+review my java code,CODING,train,CODING/refactor_review#1,template
+review my javascript code,CODING,train,CODING/refactor_review#1,template
+review my php code,CODING,train,CODING/refactor_review#1,template
+scafflod a powershell backend,CODING,train,CODING/create_project#4,typo
+scaffold a go backend,CODING,train,CODING/create_project#4,template
+scaffold a go backrnd,CODING,train,CODING/create_project#4,typo
+scaffold a powershell backend,CODING,train,CODING/create_project#4,template
+scaffold a typecript backend,CODING,train,CODING/create_project#4,typo
+scaffold a typescript backend,CODING,train,CODING/create_project#4,template
+segmentation fault when rnning my rust code,CODING,train,CODING/error#4,typo
+segmentation fault when running my php code,CODING,train,CODING/error#4,template
+segmentation fault when running my rust code,CODING,train,CODING/error#4,template
+set up a new c++ app,CODING,train,CODING/create_project#2,template
+set up a new php app,CODING,train,CODING/create_project#2,template
+set up a new powershell app,CODING,train,CODING/create_project#2,template
+set up a new python app,CODING,train,CODING/create_project#2,template
+set up a new rudt app,CODING,train,CODING/create_project#2,typo
+set up a new rust app,CODING,train,CODING/create_project#2,template
+sql query to find duplicate rows,CODING,train,CODING/snippets#0,template
+syntax error on line 12 when running my kotlin code,CODING,train,CODING/error#4,template
+"this node.js script crashes, help me fix it",CODING,train,CODING/debug#5,template
+"this node.js scrpit crashes, help me fix it",CODING,train,CODING/debug#5,typo
+"this php script crashes, help me fix it",CODING,train,CODING/debug#5,template
+"this powershel script crashes, help me fix it",CODING,train,CODING/debug#5,typo
+"this powershell script crashes, help me fix it",CODING,train,CODING/debug#5,template
+"this react script crashes, help me fix it",CODING,train,CODING/debug#5,template
+undefined reference to main when runnign my kotlin code,CODING,train,CODING/error#4,typo
+undefined reference to main when running my kotlin code,CODING,train,CODING/error#4,template
+write a binary search,CODING,train,CODING/write#1,template
+write a chat server,CODING,train,CODING/write#1,template
+write a class for a bank account,CODING,train,CODING/write#1,template
+write a class for a bank account in rust,CODING,train,CODING/write#0,template
+write a class for a bank account in typescript,CODING,train,CODING/write#0,template
+write a fibonacci function in rust,CODING,train,CODING/write#0,template
+write a reat api in rust,CODING,train,CODING/write#0,typo
+write a regex to validate emails,CODING,train,CODING/write#1,template
+write a rest api in php,CODING,train,CODING/write#0,template
+write a rest api in rust,CODING,train,CODING/write#0,template
+write a web scraper,CODING,train,CODING/write#1,template
+write a web srcaper,CODING,train,CODING/write#1,typo
+convert this c++ code to bash,CODING,validation,CODING/refactor_review#4,template
+convert this go code to java,CODING,validation,CODING/refactor_review#4,template
+convert this java code to java,CODING,validation,CODING/refactor_review#4,template
+convert this kotlin code to rust,CODING,validation,CODING/refactor_review#4,template
+convert this rust code to kotlin,CODING,validation,CODING/refactor_review#4,template
+geneate go code for a binary search,CODING,validation,CODING/write#5,typo
+generate go code for a binary search,CODING,validation,CODING/write#5,template
+generate go code for a calculator program,CODING,validation,CODING/write#5,template
+generate javascript code for a web scraper,CODING,validation,CODING/write#5,template
+generate python code for a script to rename files,CODING,validation,CODING/write#5,template
+generate rust code for a rest api,CODING,validation,CODING/write#5,template
+"geting keyerror, any idea",CODING,validation,CODING/error#5,typo
+"getting indentationerror, any idea",CODING,validation,CODING/error#5,template
+"getting keyerror, any idea",CODING,validation,CODING/error#5,template
+"getting nullpointerexception, any idea",CODING,validation,CODING/error#5,template
+"getting nullpointerexception, any iea",CODING,validation,CODING/error#5,typo
+"getting syntax error on line 12, any idea",CODING,validation,CODING/error#5,template
+how to make an htp request in powershell,CODING,validation,CODING/snippets#5,typo
+how to make an http request in go,CODING,validation,CODING/snippets#5,template
+how to make an http request in kotlin,CODING,validation,CODING/snippets#5,template
+how to make an http request in powershell,CODING,validation,CODING/snippets#5,template
+how to make an http request in python,CODING,validation,CODING/snippets#5,template
+how to make an http request in rust,CODING,validation,CODING/snippets#5,template
+how to make an http request in rut,CODING,validation,CODING/snippets#5,typo
+make a simple webite with c#,CODING,validation,CODING/create_project#3,typo
+make a simple website with c#,CODING,validation,CODING/create_project#3,template
+make a simple website with javascript,CODING,validation,CODING/create_project#3,template
+make a simple website with powershell,CODING,validation,CODING/create_project#3,template
+mke a simple website with powershell,CODING,validation,CODING/create_project#3,typo
+why is my javascript code not working,CODING,validation,CODING/debug#2,template
+why is my node.js code not working,CODING,validation,CODING/debug#2,template
+why is my php code not working,CODING,validation,CODING/debug#2,template
+why is my typescript code not working,CODING,validation,CODING/debug#2,template
+clean up the empty rows in this spreadsheet,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/edit#4,template
+compare the old and new contract,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/compare#4,template
+copare the old and new contract,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/compare#4,typo
+creae a word report summarizing the csv file,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/generate#4,typo
+create a word report summarizing the csv file,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/generate#4,template
+create a word report summarizing the docx,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/generate#4,template
+create a word report summarizing the excel sheet,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/generate#4,template
+create a word report summarizing the report,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/generate#4,template
+create a word report summarizing the spreadsheet,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/generate#4,template
+extract the table from this pdf,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/extract#0,template
+group marks by month in this workbook,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/table_calc#5,template
+group price by month in this workbook,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/table_calc#5,template
+group profit by month in this workbook,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/table_calc#5,template
+group revenue by month in this workbook,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/table_calc#5,template
+summarize this presentation,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/read_summarize#0,template
+summarize this report,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/read_summarize#0,template
+summarize this spreadsheet,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/read_summarize#0,template
+summarize this workbook,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/read_summarize#0,template
+who signed this csv file,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/qa#3,template
+who signed this invoice,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/qa#3,template
+who signed this presentation,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/qa#3,template
+who signed this resume,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/qa#3,template
+who singed this invoice,DOCUMENT_INTELLIGENCE,test,DOCUMENT_INTELLIGENCE/qa#3,typo
+"acccording to the word file, what is the deadline",DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#0,typo
+"according to the document, what is the deadline",DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#0,template
+"according to the docx, what is the deadline",DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#0,template
+"according to the uploaded pdf, what is the deadline",DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#0,template
+"according to the uploaded pdf, what is the dwadline",DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#0,typo
+"according to the word file, what is the deadline",DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#0,template
+add a conclusion to the contract,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,template
+add a conclusion to the ppptx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,typo
+add a conclusion to the pptx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,template
+add a conclusion to the report,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,template
+add a conclusion to the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,template
+add a conclusion to the spreadshete,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,typo
+add a conclusion to the uploaded pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#2,template
+build a powerpoint from this report,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#5,template
+calculate the total marks in this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#1,template
+calculate the total profit in this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#1,template
+calculate the total quantity in this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#1,template
+calculate the total sales in this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#1,template
+change this spreadsheet to csv,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#6,template
+chnge this spreadsheet to csv,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#6,typo
+convert the word file to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#5,template
+convert this contract to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#1,template
+convert this invoice to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#1,template
+convert this pptx to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#1,template
+convert this presentation to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#1,template
+convert this wirkbook to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#1,typo
+convert this workbook to pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#1,template
+create a report from this excel sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#0,template
+create a report from this presentation,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#0,template
+diff these two reports,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#5,template
+export this docx as docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#4,template
+export this resume as docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#4,template
+export this uploaded pdf as docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#4,template
+export this word file as docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#4,template
+export this workbook as docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#4,template
+extract the text fom this scanned workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,typo
+extract the text from this scanned pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,template
+extract the text from this scanned pptx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,template
+extract the text from this scanned resume,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,template
+extract the text from this scanned uploaded pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,template
+extract the text from this scanned workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,template
+extract the text from thus scanned pptx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,typo
+extract the text from tis scanned pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#2,typo
+find differences between these files,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#3,template
+find the highest price in the excel file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#4,template
+find the highest profit in the excel file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#4,template
+find the highest revenue in the excel file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#4,template
+find the highest salary in the excel file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#4,template
+find the incoice number in this resume,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,typo
+find the invoice number in thiis attached file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,typo
+find the invoice number in this attached file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,template
+find the invoice number in this documebt,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,typo
+find the invoice number in this document,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,template
+find the invoice number in this invoice,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,template
+find the invoice number in this resume,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#2,template
+fix the grammar in this attached file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#0,template
+fix the grammar in this contract,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#0,template
+fix the grammar in this excel sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#0,template
+fix the grammar in this pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#0,template
+fix the grammar in this workbok,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#0,typo
+fix the grammar in this workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#0,template
+generate a chart from the excel data,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#2,template
+get all the names from the attached attached file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#3,template
+get all the names from the attached contract,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#3,template
+get all the names from the attached pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#3,template
+get all the names from the attached report,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#3,template
+get all the names from the attached resume,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#3,template
+give me a summary of the invoice,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#2,template
+give me a summary of the pptx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#2,template
+give me a summary of the resume,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#2,template
+key points from the contract,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#6,template
+key points from the csv file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#6,template
+key points from the document,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#6,template
+key points from the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#6,template
+key points from the workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#6,template
+make a pie chart of expenses from this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#3,template
+make a pie chart of marks from this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#3,template
+make a pie chart of price from this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#3,template
+make a pie chart of revenue from this sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/generate#3,template
+ocr this scanned document,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#5,template
+ocr this scanned doument,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#5,typo
+pull out all email addresses from the document,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#1,template
+pull out all email addresses from the docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#1,template
+pull out all email addresses from the pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#1,template
+pull out all email addresses from the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#1,template
+pull out all email addresses from the workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#1,template
+pull out all emal addresses from the docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/extract#1,typo
+read the csv file and tell me the main points,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#7,template
+read the invoice and tell me the main points,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#7,template
+read the invoice and tell me the mian points,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#7,typo
+read the presentation and tell me the main points,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#7,template
+read the report and tell me the main points,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#7,template
+read the word file and tell me the main points,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#7,template
+read this docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#1,template
+read this excel sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#1,template
+read this invoice,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#1,template
+read this spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#1,template
+read this workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#1,template
+reead this invoice,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#1,typo
+rewrite the introduction of this csv file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#1,template
+rewrite the introduction of this pptx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#1,template
+rewrite the introduction of this presentation,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#1,template
+rewrite the introduction of this word file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#1,template
+rewrite the introduction of this workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#1,template
+show total marks per region from the csv,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#6,template
+show total profit per region from the csv,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#6,template
+show total sales per region from the csv,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#6,template
+sum the expenses column,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#2,template
+sum the marks column,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#2,template
+sum the profit column,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#2,template
+sum the profit colunn,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#2,typo
+sum the quantity column,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#2,template
+sum the sales column,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#2,template
+summarise the attached attached file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#4,template
+summarise the attached docx,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#4,template
+summarise the attached excel sheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#4,template
+summarise the attached report,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#4,template
+summarise the attached repport,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#4,typo
+summarise the attached uploaded pdf,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#4,template
+translate the headings in this presentation,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#3,template
+translate the headings in this spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#3,template
+translate the headings in this word fie,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#3,typo
+translate the headings in this word file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/edit#3,template
+turn this pdf into a word document,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/convert#3,template
+what changed between the two versions of the csv file,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#2,template
+what changed between the two versions of the invoice,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#2,template
+what changed between the two versions of the report,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#2,template
+what changed between the two versions of the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#2,template
+what changed between the two versions of the workbook,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#2,template
+what does the document say about refunds,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#1,template
+what does the invoice say about refunds,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#1,template
+what does the presentation say about refunds,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#1,template
+what does the uploaded pdf say about refunds,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#1,template
+what is the averaeg marks in the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#3,typo
+what is the average expenses in the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#3,template
+what is the average marks in the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#3,template
+what is the average price in the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#3,template
+what is the average revenue in the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/table_calc#3,template
+what is the total amount in this invoice,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/qa#5,template
+what is this document about,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#3,template
+what is this pdf about,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#3,template
+what is this pptx about,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#3,template
+what is this report about,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#3,template
+what is this word file about,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/read_summarize#3,template
+whta changed between the two versions of the spreadsheet,DOCUMENT_INTELLIGENCE,train,DOCUMENT_INTELLIGENCE/compare#2,typo
+calculate total quantity in excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/table_calc#0,template
+calculate total revenue in excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/table_calc#0,template
+calculate total salary in excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/table_calc#0,template
+calculate total salqry in excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/table_calc#0,typo
+callculate total revenue in excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/table_calc#0,typo
+compare these two csv files,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/compare#1,template
+compare these two documents,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/compare#1,template
+compare these two invoices,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/compare#1,template
+compare these two pptxs,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/compare#1,template
+convert this attached file to excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/convert#2,template
+convert this document to excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/convert#2,template
+convert this docx to excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/convert#2,template
+convert this spreadsheet to excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/convert#2,template
+convert this workbook to excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/convert#2,template
+extract all dates from the csv file,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/qa#4,template
+extract all dates from the report,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/qa#4,template
+extract all dates from the spreadsheet,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/qa#4,template
+extract tables from the attached file into excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/extract#4,template
+extract tables from the excel sheet into excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/extract#4,template
+extract tables from the pdf into excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/extract#4,template
+extract tables from the workbook into excel,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/extract#4,template
+make a presentation from this contract,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/generate#1,template
+make a presentation from this csv file,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/generate#1,template
+make a presentation from this excel sheet,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/generate#1,template
+make a presentation from this resume,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/generate#1,template
+make a presentation from this uploaded pdf,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/generate#1,template
+remove duplicate rows in the excel file,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/edit#5,template
+tl;dr of this csv file,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/read_summarize#5,template
+tl;dr of this docx,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/read_summarize#5,template
+tl;dr of this excel sheet,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/read_summarize#5,template
+tl;dr of this pdf,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/read_summarize#5,template
+tl;dr of this resume,DOCUMENT_INTELLIGENCE,validation,DOCUMENT_INTELLIGENCE/read_summarize#5,template
+creare a zip of setup.exe,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,typo
+create a zip of budget.xlsx,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,template
+create a zip of notes.txt,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,template
+create a zip of project.zip,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,template
+create a zip of setup.exe,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,template
+creaye a zip of project.zip,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,typo
+crete a zip of setup.exe,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,typo
+crwate a zip of notes.txt,FILE_MANAGEMENT,test,FILE_MANAGEMENT/archive#5,typo
+download the file from this link into downloads,FILE_MANAGEMENT,test,FILE_MANAGEMENT/download#4,template
+download the file from this link into e drive,FILE_MANAGEMENT,test,FILE_MANAGEMENT/download#4,template
+download the file from this link into pictures,FILE_MANAGEMENT,test,FILE_MANAGEMENT/download#4,template
+download the file from this link into projects folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/download#4,template
+download the file from this link into the backup folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/download#4,template
+download the file from this link itno pictures,FILE_MANAGEMENT,test,FILE_MANAGEMENT/download#4,typo
+maje a folder called projects in music folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/create#3,typo
+make a folder called projects in downloads,FILE_MANAGEMENT,test,FILE_MANAGEMENT/create#3,template
+make a folder called projects in music folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/create#3,template
+make a folder called projects in projects folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/create#3,template
+make a folder called projects in videos folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/create#3,template
+move all pdf files from documents to downloads,FILE_MANAGEMENT,test,FILE_MANAGEMENT/move_copy#2,template
+move all pdf files from the backup folder to music folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/move_copy#2,template
+move all text files frm the backup folder to pictures,FILE_MANAGEMENT,test,FILE_MANAGEMENT/move_copy#2,typo
+move all text files from e drive to e drive,FILE_MANAGEMENT,test,FILE_MANAGEMENT/move_copy#2,template
+move all text files from the backup folder to pictures,FILE_MANAGEMENT,test,FILE_MANAGEMENT/move_copy#2,template
+move all videos from downloads to projects folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/move_copy#2,template
+organize my downloads folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/organize#0,template
+organize my e drive folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/organize#0,template
+organize my projects folder folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/organize#0,template
+organize my projeects folder folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/organize#0,typo
+organize my the backup folder folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/organize#0,template
+remove budget.xlsx from desktop,FILE_MANAGEMENT,test,FILE_MANAGEMENT/rename_delete#3,template
+remove notes.txt from the backup folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/rename_delete#3,template
+remove project.zip from desktop,FILE_MANAGEMENT,test,FILE_MANAGEMENT/rename_delete#3,template
+remove resume.pdf from projects folder,FILE_MANAGEMENT,test,FILE_MANAGEMENT/rename_delete#3,template
+where is notes.txt,FILE_MANAGEMENT,test,FILE_MANAGEMENT/find#1,template
+where is photo.jpg,FILE_MANAGEMENT,test,FILE_MANAGEMENT/find#1,template
+where is song.mp3,FILE_MANAGEMENT,test,FILE_MANAGEMENT/find#1,template
+arrange duplicate files into folders by year,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#5,template
+arrange excel files into folders by year,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#5,template
+arrange old installers into folders by year,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#5,template
+arrange text files into folders by year,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#5,template
+clean up my pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#2,template
+clean up my projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#2,template
+clean up my the backup folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#2,template
+clean up my videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#2,template
+cllean up my pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#2,typo
+compress my duplicate files imto a zip,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#3,typo
+compress my duplicate files into a zip,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#3,template
+compress my excel files into a zip,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#3,template
+compress my old installers into a zip,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#3,template
+compress my videos into a zip,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#3,template
+compress my zip files into a zip,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#3,template
+copy budget.xlsx to d drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,template
+copy data.csv to d drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,template
+copy invoice_march.pdf to desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,template
+copy my duplicate files to downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#3,template
+copy my excel files to desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#3,template
+copy my pdf files to music folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#3,template
+copy my photos to projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#3,template
+copy my zip files to the backup folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#3,template
+copy photo.jpg to the backup folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,template
+copy resume.pdf to muisc folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,typo
+copy resume.pdf to music folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,template
+coy budget.xlsx to d drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#1,typo
+create a directory for my invoices,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#4,template
+create a folder named budget.xlsx on the desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#0,template
+create a folder named photo.jpg on the desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#0,template
+create a folder named project.zip on the desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#0,template
+create a folder named resume.pdf on the desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#0,template
+create a new text file called notes in desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#2,template
+create a new text file called notes in e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#2,template
+create a new text file called notes in pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#2,template
+create a new text file called notes in the backup folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/create#2,template
+deleet notes.txt,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#1,typo
+delete all large files in videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#2,template
+delete all pdf files in music folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#2,template
+delete all photos in videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#2,template
+delete all text files in videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#2,template
+delete all videos in projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#2,template
+delete invoice_march.pdf,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#1,template
+delete notes.txt,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#1,template
+delete photo.jpg,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#1,template
+delete report.docx,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#1,template
+download the attachment and save it in deskotp,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#2,typo
+download the attachment and save it in desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#2,template
+download the attachment and save it in downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#2,template
+download the attachment and save it in videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#2,template
+download the attachment and savve it in downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#2,typo
+download this project and extract it,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#3,template
+empty the recycle bin,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#6,template
+extract data.csv,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#1,template
+extract invoice_march.pdf,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#1,template
+extract notes.txt,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#1,template
+extract photo.jpg,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#1,template
+extract resume.pdf,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#1,template
+extratc photo.jpg,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#1,typo
+find data.csv on my computer,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#0,template
+find large files in e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#4,template
+find large files in e drve,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#4,typo
+find large files in music folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#4,template
+find large files in the backup folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#4,template
+find large files in videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#4,template
+find resume.pdf on my computer,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#0,template
+find resume.pdf on my computre,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#0,typo
+find song.mp3 on my computer,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#0,template
+group the files in d drive by type,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#3,template
+group the files in desktop by type,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#3,template
+group the files in e drive by type,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#3,template
+group the files in music folder by type,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#3,template
+group the files in the backup folder by type,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#3,template
+mobe resume.pdf to downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#0,typo
+move invoice_march.pdf to desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#0,template
+move notes.txt to e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#0,template
+move report.docx to projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#0,template
+move resume.pdf to downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#0,template
+move resume.pdf to projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#0,template
+move this file into desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#5,template
+move this file into pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#5,template
+move this file into videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/move_copy#5,template
+rename budget.xlsx to final_setup.exe,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#0,template
+rename notes.txt to final_photo.jpg,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#0,template
+rename photo.jpg to final_invoice_march.pdf,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#0,template
+rename photo.jpg to final_notes.txt,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#0,template
+rename project.zip to final_report.docx,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#0,template
+rename the folder in d drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#4,template
+rename the folder in e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#4,template
+rename the folder in projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#4,template
+rename the folder in the backup folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#4,template
+rename the folder in videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#4,template
+rensme photo.jpg to final_invoice_march.pdf,FILE_MANAGEMENT,train,FILE_MANAGEMENT/rename_delete#0,typo
+saave this file to e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#1,typo
+save this file to d drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#1,template
+save this file to desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#1,template
+save this file to e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#1,template
+save this file to pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/download#1,template
+search for duplicate files in desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#2,template
+search for duplicate files in projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#2,template
+search for large files in downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#2,template
+search for large files in pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#2,template
+search for photos in projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#2,template
+show me recent files in desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#5,template
+show me recent files in downloads,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#5,template
+show me recent files in e drive,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#5,template
+show me recent files in projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/find#5,template
+tidy up desktop,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#4,template
+tidy up music folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#4,template
+tidy up projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#4,template
+tidy up videos folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/organize#4,template
+unzip budget.xlsx inro projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#2,typo
+unzip budget.xlsx into music folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#2,template
+unzip budget.xlsx into projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#2,template
+unzip invoice_march.pdf into projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#2,template
+unzip notes.txt into projects folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#2,template
+unzip resume.pdf into pictures,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#2,template
+zip the documents folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#0,template
+zip the music folder folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#0,template
+zip the projects folder folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#0,template
+zip the the backup folder folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#0,template
+zip the videos folder folder,FILE_MANAGEMENT,train,FILE_MANAGEMENT/archive#0,template
+download data.csv to e drive,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/download#0,template
+download data.csv to videos folder,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/download#0,template
+download invoice_march.pdf to documents,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/download#0,template
+download photo.jpg to the backup folder,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/download#0,template
+downloqd invoice_march.pdf to documents,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/download#0,typo
+extract this archive to d drive,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/archive#4,template
+extract this archive to desktop,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/archive#4,template
+extract this archive to downloads,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/archive#4,template
+extract this archive to dsktop,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/archive#4,typo
+extract this archive to projects folder,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/archive#4,template
+extract this archive to videos folder,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/archive#4,template
+locate my excel files,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/find#3,template
+locate my screenshots,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/find#3,template
+locate my scrrenshots,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/find#3,typo
+locate my videos,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/find#3,template
+make a new folder in d drive,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/create#1,template
+make a new folder in desktop,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/create#1,template
+make a new folder in documents,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/create#1,template
+make a new folder in downloads,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/create#1,template
+make a new folder in music folder,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/create#1,template
+makke a new folder in downloads,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/create#1,typo
+send project.zip to the recycle bin,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/rename_delete#5,template
+send project.zip to the reyccle bin,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/rename_delete#5,typo
+send resume.pdf to the rcycle bin,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/rename_delete#5,typo
+send resume.pdf to the recycle bin,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/rename_delete#5,template
+send song.mp3 to the recycle bin,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/rename_delete#5,template
+sort duplicate files in pictures by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,template
+sort excel files in desktop by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,template
+sort excel files in pictures by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,template
+sort excel filles in desktop by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,typo
+sort photos in music folder by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,template
+sort phottos in music folder by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,typo
+sort text files in desktop by date,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/organize#1,template
+transfer duplicate files to e drive,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/move_copy#4,template
+transfer large files to e drive,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/move_copy#4,template
+transfer screenshots to downloads,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/move_copy#4,template
+transfer text files to e drive,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/move_copy#4,template
+transfer text files to the backup folder,FILE_MANAGEMENT,validation,FILE_MANAGEMENT/move_copy#4,template
+cheers,GENERAL_CHAT,test,GENERAL_CHAT/thanks#5,template
+chers,GENERAL_CHAT,test,GENERAL_CHAT/thanks#5,typo
+do you like music,GENERAL_CHAT,test,GENERAL_CHAT/smalltalk#7,template
+gotta go,GENERAL_CHAT,test,GENERAL_CHAT/goodbye#7,template
+"great, thanks",GENERAL_CHAT,test,GENERAL_CHAT/thanks#3,template
+gtota go,GENERAL_CHAT,test,GENERAL_CHAT/goodbye#7,typo
+hey there,GENERAL_CHAT,test,GENERAL_CHAT/greeting#2,template
+heyy chanakya how's it going,GENERAL_CHAT,test,GENERAL_CHAT/greeting#15,template
+i had a long day at work,GENERAL_CHAT,test,GENERAL_CHAT/smalltalk#6,template
+i passed my exam,GENERAL_CHAT,test,GENERAL_CHAT/feelings#11,template
+i'm bord,GENERAL_CHAT,test,GENERAL_CHAT/smalltalk#4,typo
+i'm bored,GENERAL_CHAT,test,GENERAL_CHAT/smalltalk#4,template
+my friend ignored me today,GENERAL_CHAT,test,GENERAL_CHAT/feelings#14,template
+namaste,GENERAL_CHAT,test,GENERAL_CHAT/greeting#9,template
+namatse,GENERAL_CHAT,test,GENERAL_CHAT/greeting#9,typo
+talk to you tomorrow,GENERAL_CHAT,test,GENERAL_CHAT/goodbye#3,template
+tel me a dad joke,GENERAL_CHAT,test,GENERAL_CHAT/jokes#13,typo
+tell me a dad joke,GENERAL_CHAT,test,GENERAL_CHAT/jokes#13,template
+tell me a pun,GENERAL_CHAT,test,GENERAL_CHAT/jokes#5,template
+thanks,GENERAL_CHAT,test,GENERAL_CHAT/thanks#0,template
+that's great,GENERAL_CHAT,test,GENERAL_CHAT/thanks#17,template
+tlel me a pun,GENERAL_CHAT,test,GENERAL_CHAT/jokes#5,typo
+what should i name my puppy,GENERAL_CHAT,test,GENERAL_CHAT/opinion#8,template
+what's new with you,GENERAL_CHAT,test,GENERAL_CHAT/smalltalk#15,template
+would you rather fly or be invisible,GENERAL_CHAT,test,GENERAL_CHAT/opinion#5,template
+appreciate it,GENERAL_CHAT,train,GENERAL_CHAT/thanks#19,template
+are you a rboot,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#11,typo
+are you a robot,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#11,template
+are you smarter than me,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#18,template
+are you there,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#3,template
+bye,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#0,template
+bye bye,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#6,template
+bye for now,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#11,template
+can we just chat for a while,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#14,template
+can you be my friend,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#19,template
+catch you later,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#5,template
+"cool, thanks buddy",GENERAL_CHAT,train,GENERAL_CHAT/thanks#13,template
+do you believe in luck,GENERAL_CHAT,train,GENERAL_CHAT/opinion#7,template
+do you get tired of questions,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#22,template
+do you know a good pun,GENERAL_CHAT,train,GENERAL_CHAT/jokes#12,template
+do you know any riddles,GENERAL_CHAT,train,GENERAL_CHAT/jokes#4,template
+do you like cricket or football,GENERAL_CHAT,train,GENERAL_CHAT/opinion#11,template
+do you like cricket or footbball,GENERAL_CHAT,train,GENERAL_CHAT/opinion#11,typo
+do you prefer tea or coffee,GENERAL_CHAT,train,GENERAL_CHAT/opinion#2,template
+entertain me,GENERAL_CHAT,train,GENERAL_CHAT/jokes#14,template
+give me a joke about programmers,GENERAL_CHAT,train,GENERAL_CHAT/jokes#6,template
+good afternoon,GENERAL_CHAT,train,GENERAL_CHAT/greeting#13,template
+good evening,GENERAL_CHAT,train,GENERAL_CHAT/greeting#8,template
+"good morning, hope you're well",GENERAL_CHAT,train,GENERAL_CHAT/greeting#19,template
+good night chanakya,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#8,template
+great job,GENERAL_CHAT,train,GENERAL_CHAT/thanks#22,template
+hello again,GENERAL_CHAT,train,GENERAL_CHAT/greeting#14,template
+"hello, how are you",GENERAL_CHAT,train,GENERAL_CHAT/greeting#4,template
+hey chanakya,GENERAL_CHAT,train,GENERAL_CHAT/greeting#12,template
+hey channakya,GENERAL_CHAT,train,GENERAL_CHAT/greeting#12,typo
+"hey, what's up",GENERAL_CHAT,train,GENERAL_CHAT/greeting#5,template
+hi,GENERAL_CHAT,train,GENERAL_CHAT/greeting#0,template
+hi buddy,GENERAL_CHAT,train,GENERAL_CHAT/greeting#6,template
+"hi, nice to meet you",GENERAL_CHAT,train,GENERAL_CHAT/greeting#17,template
+hiii,GENERAL_CHAT,train,GENERAL_CHAT/greeting#11,template
+how are you doing today,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#0,template
+how old are you,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#24,template
+how was your weekend,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#16,template
+how's your day going,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#1,template
+i am so happy right now,GENERAL_CHAT,train,GENERAL_CHAT/feelings#1,template
+i can't sleep,GENERAL_CHAT,train,GENERAL_CHAT/feelings#8,template
+i feel anxious,GENERAL_CHAT,train,GENERAL_CHAT/feelings#12,template
+i feel lonely,GENERAL_CHAT,train,GENERAL_CHAT/feelings#3,template
+i'm excited for the weekend,GENERAL_CHAT,train,GENERAL_CHAT/feelings#9,template
+i'm feeling sad today,GENERAL_CHAT,train,GENERAL_CHAT/feelings#0,template
+i'm having a bad day,GENERAL_CHAT,train,GENERAL_CHAT/feelings#13,template
+i'm nervous about my exam tomorrow,GENERAL_CHAT,train,GENERAL_CHAT/feelings#2,template
+i'm proud of myself,GENERAL_CHAT,train,GENERAL_CHAT/feelings#15,template
+i'm so angry right now,GENERAL_CHAT,train,GENERAL_CHAT/feelings#10,template
+i'm stressed out,GENERAL_CHAT,train,GENERAL_CHAT/feelings#5,template
+let's talk about something fun,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#20,template
+maek me laugh,GENERAL_CHAT,train,GENERAL_CHAT/jokes#2,typo
+make me laugh,GENERAL_CHAT,train,GENERAL_CHAT/jokes#2,template
+morning!,GENERAL_CHAT,train,GENERAL_CHAT/greeting#16,template
+much appreciated,GENERAL_CHAT,train,GENERAL_CHAT/thanks#11,template
+muhc appreciated,GENERAL_CHAT,train,GENERAL_CHAT/thanks#11,typo
+nice,GENERAL_CHAT,train,GENERAL_CHAT/thanks#7,template
+night night,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#12,template
+night nigth,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#12,typo
+ok bye,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#14,template
+ok cool,GENERAL_CHAT,train,GENERAL_CHAT/thanks#6,template
+ok thanks,GENERAL_CHAT,train,GENERAL_CHAT/thanks#21,template
+okay got it,GENERAL_CHAT,train,GENERAL_CHAT/thanks#12,template
+perfect,GENERAL_CHAT,train,GENERAL_CHAT/thanks#8,template
+prefect,GENERAL_CHAT,train,GENERAL_CHAT/thanks#8,typo
+say a funny quote,GENERAL_CHAT,train,GENERAL_CHAT/jokes#11,template
+see ya,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#9,template
+see you later,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#2,template
+see you soon,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#13,template
+should i get a haircut,GENERAL_CHAT,train,GENERAL_CHAT/opinion#4,template
+suggest a name for my cat,GENERAL_CHAT,train,GENERAL_CHAT/opinion#9,template
+tell me a fun fact,GENERAL_CHAT,train,GENERAL_CHAT/jokes#3,template
+tell me a joke,GENERAL_CHAT,train,GENERAL_CHAT/jokes#0,template
+tell me a knock knock joke,GENERAL_CHAT,train,GENERAL_CHAT/jokes#10,template
+tell me a short story,GENERAL_CHAT,train,GENERAL_CHAT/jokes#9,template
+tell me a short stroy,GENERAL_CHAT,train,GENERAL_CHAT/jokes#9,typo
+tell me something interesting,GENERAL_CHAT,train,GENERAL_CHAT/jokes#7,template
+thank you so much,GENERAL_CHAT,train,GENERAL_CHAT/thanks#1,template
+"thanks a lot, that helped",GENERAL_CHAT,train,GENERAL_CHAT/thanks#2,template
+"thanks, taht works",GENERAL_CHAT,train,GENERAL_CHAT/thanks#23,typo
+"thanks, that works",GENERAL_CHAT,train,GENERAL_CHAT/thanks#23,template
+that's all for today,GENERAL_CHAT,train,GENERAL_CHAT/goodbye#10,template
+"that's helpful, thanks",GENERAL_CHAT,train,GENERAL_CHAT/thanks#9,template
+today was a great day,GENERAL_CHAT,train,GENERAL_CHAT/feelings#4,template
+vamakkam,GENERAL_CHAT,train,GENERAL_CHAT/greeting#10,typo
+vanakkam,GENERAL_CHAT,train,GENERAL_CHAT/greeting#10,template
+what are you up to,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#2,template
+what do you do for fun,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#9,template
+what do you think about pineapple on pizza,GENERAL_CHAT,train,GENERAL_CHAT/opinion#0,template
+what is your name,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#13,template
+what's the best season of the year,GENERAL_CHAT,train,GENERAL_CHAT/opinion#12,template
+what's the meaning of life,GENERAL_CHAT,train,GENERAL_CHAT/opinion#6,template
+what's your favourite colour,GENERAL_CHAT,train,GENERAL_CHAT/opinion#10,template
+what's your favourite movie,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#8,template
+where do you live,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#23,template
+"whhich is better, cats or dogs",GENERAL_CHAT,train,GENERAL_CHAT/opinion#1,typo
+which city would you like to viist,GENERAL_CHAT,train,GENERAL_CHAT/opinion#13,typo
+which city would you like to visit,GENERAL_CHAT,train,GENERAL_CHAT/opinion#13,template
+"which is better, cats or dogs",GENERAL_CHAT,train,GENERAL_CHAT/opinion#1,template
+who made you,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#12,template
+whree do you live,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#23,typo
+whst do you do for fun,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#9,typo
+whta are you up to,GENERAL_CHAT,train,GENERAL_CHAT/smalltalk#2,typo
+wow nice,GENERAL_CHAT,train,GENERAL_CHAT/thanks#18,template
+wow nixe,GENERAL_CHAT,train,GENERAL_CHAT/thanks#18,typo
+yo,GENERAL_CHAT,train,GENERAL_CHAT/greeting#7,template
+you're awesome,GENERAL_CHAT,train,GENERAL_CHAT/thanks#20,template
+you're the best,GENERAL_CHAT,train,GENERAL_CHAT/thanks#10,template
+alright,GENERAL_CHAT,validation,GENERAL_CHAT/thanks#14,template
+are mornings better than nights,GENERAL_CHAT,validation,GENERAL_CHAT/opinion#14,template
+awesome thank you,GENERAL_CHAT,validation,GENERAL_CHAT/thanks#4,template
+cheer me up,GENERAL_CHAT,validation,GENERAL_CHAT/jokes#8,template
+cher me up,GENERAL_CHAT,validation,GENERAL_CHAT/jokes#8,typo
+do you ever sleep,GENERAL_CHAT,validation,GENERAL_CHAT/smalltalk#10,template
+do you have feelings,GENERAL_CHAT,validation,GENERAL_CHAT/smalltalk#17,template
+good morning chanakya,GENERAL_CHAT,validation,GENERAL_CHAT/greeting#3,template
+hello hello,GENERAL_CHAT,validation,GENERAL_CHAT/greeting#18,template
+i am feeling tired today,GENERAL_CHAT,validation,GENERAL_CHAT/smalltalk#5,template
+i got promoted today,GENERAL_CHAT,validation,GENERAL_CHAT/feelings#6,template
+i miss my family,GENERAL_CHAT,validation,GENERAL_CHAT/feelings#7,template
+i'm leaving now,GENERAL_CHAT,validation,GENERAL_CHAT/goodbye#4,template
+i'm leavung now,GENERAL_CHAT,validation,GENERAL_CHAT/goodbye#4,typo
+say something funny,GENERAL_CHAT,validation,GENERAL_CHAT/jokes#1,template
+sup,GENERAL_CHAT,validation,GENERAL_CHAT/greeting#20,template
+thank u,GENERAL_CHAT,validation,GENERAL_CHAT/thanks#15,template
+thanks for the help,GENERAL_CHAT,validation,GENERAL_CHAT/thanks#16,template
+what kind of music do you like,GENERAL_CHAT,validation,GENERAL_CHAT/smalltalk#21,template
+what's your opinion on mondays,GENERAL_CHAT,validation,GENERAL_CHAT/opinion#3,template
+explaain climate change,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/explain_concept#0,typo
+explain climate change,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/explain_concept#0,template
+explain photosynthesis,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/explain_concept#0,template
+explain the water cycle,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/explain_concept#0,template
+explsin photosynthesis,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/explain_concept#0,typo
+how old is the universe,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/facts#7,template
+how old is the univrrse,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/facts#7,typo
+what did apj abdul kalam discover,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/who#5,template
+what did cv raman discover,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/who#5,template
+what did cv raman discovwr,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/who#5,typo
+what did isaac newton discover,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/who#5,template
+what did thiruvalluvar discover,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/who#5,template
+what exactly is bluetooth,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/what_is#7,template
+what exactly is climate change,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/what_is#7,template
+what exactly is gravity,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/what_is#7,template
+what exactly is gst,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/what_is#7,template
+what exactly is the internet,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/what_is#7,template
+what is the difference between ram and storage,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/compare#3,template
+what language is spokeen in tamil nadu,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/place#2,typo
+what language is spoken in egypt,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/place#2,template
+what language is spoken in keerala,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/place#2,typo
+what language is spoken in kerala,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/place#2,template
+what language is spoken in tamil nadu,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/place#2,template
+what makes a neural network work,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,template
+what makes democracy work,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,template
+what makes quantum computing work,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,template
+what makes quantum computing wrk,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,typo
+what makes the french revolution work,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,template
+what makes the internet work,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,template
+what makes the internet wrok,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/how_works#5,typo
+when did world war 2 end,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/facts#6,template
+where was penicillin invented,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/invent#4,template
+where was radio invented,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/invent#4,template
+where was the computer invented,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/invent#4,template
+where was the internet invented,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/invent#4,template
+where was the steam engine invented,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/invent#4,template
+why is the ocean salty,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/why#4,template
+why is the oecan salty,GENERAL_KNOWLEDGE,test,GENERAL_KNOWLEDGE/why#4,typo
+biography of ada lovelace,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#4,template
+biography of cv raman,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#4,template
+biography of mahatma gandhi,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#4,template
+biography of nelson mandela,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#4,template
+biography of thiruvalluvar,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#4,template
+blockchain definition,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#6,template
+brief explanation of 5g,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#4,template
+brief explanation of a printer spooler,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#4,template
+brief explanation of climate change,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#4,template
+brief explanation of gst,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#4,template
+brief explanation of photosynthesis,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#4,template
+can you explain an operating system,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#1,template
+can you explain climate change,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#1,template
+can you explain cloud computing,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#1,template
+can you explain the french revolution,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#1,template
+can you explain the stock market,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#1,template
+compare electricity and a vaccine,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,template
+compare quantum computing and the internet,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,template
+compare the immune system and the water cycle,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,template
+compare the water cycle and a neural network,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,template
+compare the watre cycle and a neural network,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,typo
+compare wifi and gravity,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,template
+compsre electricity and a vaccine,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#2,typo
+define bluetooth,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#3,template
+define gst,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#3,template
+define inflation,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#3,template
+define quantum computing,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#3,template
+define the immune system,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#3,template
+definne bluetooth,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#3,typo
+difference between a printer spooler and photosynthesis,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#0,template
+difference between an ip address and the stock market,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#0,template
+difference between an operating system and dns,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#0,template
+difference between electricity and wifi,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#0,template
+difference between the stock market and 5g,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#0,template
+explain how a solar eclipse works,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,template
+explain how an ip address woorks,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,typo
+explain how an ip address works,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,template
+explain how an operating system works,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,template
+explain how an operating systme works,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,typo
+explain how electricity works,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,template
+explain how gst works,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#3,template
+giive me an overview of electricity,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#3,typo
+give me an overview of a black hole,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#3,template
+give me an overview of bluetooth,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#3,template
+give me an overview of electricity,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#3,template
+give me an overview of inflation,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#3,template
+give me an overview of machine learning,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#3,template
+gst definition,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#6,template
+history of penicillin,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#2,template
+history of radio,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#2,template
+history of television,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#2,template
+history of the computer,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#2,template
+history of the telephone,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#2,template
+histoy of the computer,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#2,typo
+how big is brazil,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,template
+how big is canaad,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,typo
+how big is canada,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,template
+how big is egypt,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,template
+how big is india,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,template
+how big is japan,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,template
+how big is jspan,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#6,typo
+how do a cpu systems work,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#2,template
+how do democracy sstems work,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#2,typo
+how do democracy systems work,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#2,template
+how do the french revolution systems work,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#2,template
+how do the water cycle systems work,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#2,template
+how do wifi systems work,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#2,template
+how does democracy work?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#1,template
+how does gst work?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#1,template
+how does the stick market work?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#1,typo
+how does the stock market work?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#1,template
+how dose democracy work?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#1,typo
+how far is the moon from earth,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/facts#0,template
+how is 5g different from machine learning,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#5,template
+how is a black hole different from 5g,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#5,template
+how is a solar eclipse different from quantum computing,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#5,template
+how is dns different from photosynthesis,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#5,template
+how is the french revolution different from cloud computing,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#5,template
+how many bones are in the human body,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/facts#4,template
+how many planets are in the solar system,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/facts#1,template
+how many states are there in india,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/facts#9,template
+machine learning definition,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#6,template
+population of australia,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#1,template
+population of egypt,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#1,template
+population of germany,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#1,template
+population of germay,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#1,typo
+population of india,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#1,template
+quantum computing definition,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#6,template
+tell me about a black hloe,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#2,typo
+tell me about a black hole,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#2,template
+tell me about a cpu,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#2,template
+tell me about a vaccine,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#2,template
+tell me about the french revolution,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#2,template
+tell me about the immune system,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/explain_concept#2,template
+what currency does germany use,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#4,template
+what currency does japan use,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#4,template
+what currency does kerala use,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#4,template
+what currency does tamil nadu use,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#4,template
+what currenxy does tamil nadu use,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#4,typo
+what does a neural network mean,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#4,template
+what does a vaccine mean,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#4,template
+what does climate change mean,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#4,template
+what does photosynthesis mean,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#4,template
+what does the french revolution mean,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#4,template
+what is a black hole,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#0,template
+what is a cpu,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#0,template
+what is a neural network?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#1,template
+what is a solar eclipse?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#1,template
+what is albert einstein famous for,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#3,template
+what is an operating system,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#0,template
+what is apj abdul kalam famous for,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#3,template
+what is apj abdul klam famous for,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#3,typo
+what is climate change,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#0,template
+what is marie curie famous for,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#3,template
+what is the capital of brazil,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#0,template
+what is the capital of egypt,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#0,template
+what is the capital of germany,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#0,template
+what is the capital of india,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#0,template
+what is the immune system?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#1,template
+what is the immunne system?,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#1,typo
+what is the internet,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#0,template
+what is the largest ocean,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/facts#8,template
+what is the speed of light,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/facts#5,template
+what is thiruvalluvar famous for,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#3,template
+what's cloud computing,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#2,template
+what's democracy,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#2,template
+what's the french revolution,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/what_is#2,template
+when was penicillin invented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,template
+when was radio invented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,template
+when was radoo invented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,typo
+when was television invented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,template
+when was the airplane invented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,template
+when was the light bulb inveented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,typo
+when was the light bulb invented,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#1,template
+where is beazil,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#3,typo
+where is brazil,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#3,template
+where is canada,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#3,template
+where is germany,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#3,template
+where is kerala,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/place#3,template
+who created peincillin,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,typo
+who created penicillin,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,template
+who created teleevision,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,typo
+who created television,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,template
+who created the computer,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,template
+who created the staem engine,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,typo
+who created the steam engine,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,template
+who created the syeam engine,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/invent#3,typo
+who is mahatma gandhi,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#0,template
+who is srinivasa ramanujan,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#0,template
+who is thiruvakluvar,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#0,typo
+who is thiruvalluvar,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#0,template
+who was albert einstein,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#1,template
+who was marie curie,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#1,template
+who was srinivasa ramanujan,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#1,template
+who was thiruvalluvar,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/who#1,template
+why do cats purr,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#3,template
+why do leaves change colour,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#5,template
+why do leaves chnage colour,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#5,typo
+why do we have seasons,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#1,template
+why does a nerual network matter,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#6,typo
+why does a neural network matter,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#6,template
+why does a vaccine matter,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#6,template
+why does ice float,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#2,template
+why does photosynthesis matter,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#6,template
+why does photosynthesis mattre,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#6,typo
+why is the sky blue,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/why#0,template
+wifi vs ethernet which is faster,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/compare#4,template
+working principle of a firewall,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#4,template
+working principle of an operating system,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#4,template
+working principle of an operating systme,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#4,typo
+working principle of blockchain,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#4,template
+working principle of climate change,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#4,template
+working principle of gst,GENERAL_KNOWLEDGE,train,GENERAL_KNOWLEDGE/how_works#4,template
+5g vs a vaccine,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/compare#1,template
+a vaccie vs the immune system,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/compare#1,typo
+a vaccine vs the immune system,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/compare#1,template
+bluetooth vs an operating system,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/compare#1,template
+describe a firewall,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/explain_concept#5,template
+describe a printer spooler,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/explain_concept#5,template
+describe an operating system,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/explain_concept#5,template
+describe the immune system,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/explain_concept#5,template
+describe the water cycle,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/explain_concept#5,template
+famous food of france,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/place#5,template
+famous food of germany,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/place#5,template
+famous food of kerala,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/place#5,template
+famous food of keralla,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/place#5,typo
+famous food of tamil nadu,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/place#5,template
+famuos food of kerala,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/place#5,typo
+how does a firewall work,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/how_works#0,template
+how does blockchain work,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/how_works#0,template
+how does gravity work,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/how_works#0,template
+how does the french revolution work,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/how_works#0,template
+how does wifi work,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/how_works#0,template
+how tall is mount everest,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/facts#3,template
+meaning of a vaccine,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/what_is#5,template
+meaning of gravity,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/what_is#5,template
+meaning of the water cycle,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/what_is#5,template
+quantum computing vs an ip address,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/compare#1,template
+ram vs machine learning,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/compare#1,template
+tell me about ada lovelace,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/who#2,template
+tell me about albert einstein,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/who#2,template
+tell me about apj abdul kalam,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/who#2,template
+tell me about cv raman,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/who#2,template
+what is the boiling point of water,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/facts#2,template
+who invented penicillin,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/invent#0,template
+who invented the light bulb,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/invent#0,template
+who invented the printing press,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/invent#0,template
+who invented the steam engine,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/invent#0,template
+why is a printer spooler important,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/why#7,template
+why is a solar eclipse important,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/why#7,template
+why is a vaccine important,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/why#7,template
+why is inflation important,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/why#7,template
+why is photosynthesis important,GENERAL_KNOWLEDGE,validation,GENERAL_KNOWLEDGE/why#7,template
+clear your memory about me,MEMORY,test,MEMORY/forget#6,template
+don't forget that i am allergic to peanuts,MEMORY,test,MEMORY/remember#5,template
+don't forget that i work as a teacher,MEMORY,test,MEMORY/remember#5,template
+don't forget that my favourite colour is blue,MEMORY,test,MEMORY/remember#5,template
+don't forget that my manager is suresh,MEMORY,test,MEMORY/remember#5,template
+don't forget that my name is ravi,MEMORY,test,MEMORY/remember#5,template
+don't remember my allergies anymore,MEMORY,test,MEMORY/forget#8,template
+don't remember my birthday anymore,MEMORY,test,MEMORY/forget#8,template
+don't remember my job anymore,MEMORY,test,MEMORY/forget#8,template
+don't remember my wife's name anymore,MEMORY,test,MEMORY/forget#8,template
+don't remember my wife's name anymorre,MEMORY,test,MEMORY/forget#8,typo
+don't remember where i live anymore,MEMORY,test,MEMORY/forget#8,template
+"i moved, update where i live",MEMORY,test,MEMORY/update#4,template
+i want you to remember that i am allergic to peanuts,MEMORY,test,MEMORY/remember#7,template
+i want you to remember that i prefer short answers,MEMORY,test,MEMORY/remember#7,template
+i want you to remember that i work as a teacher,MEMORY,test,MEMORY/remember#7,template
+i want you to remember that my favourite colour is blue,MEMORY,test,MEMORY/remember#7,template
+i want you to remember that my laptop is a dell,MEMORY,test,MEMORY/remember#7,template
+tell me my favourite colour,MEMORY,test,MEMORY/recall#5,template
+tell me my job,MEMORY,test,MEMORY/recall#5,template
+tell me my manager's name,MEMORY,test,MEMORY/recall#5,template
+tell me my preferences,MEMORY,test,MEMORY/recall#5,template
+tell me where i live,MEMORY,test,MEMORY/recall#5,template
+twll me where i live,MEMORY,test,MEMORY/recall#5,typo
+what have you saved about me,MEMORY,test,MEMORY/list#0,template
+what's my favourite colour,MEMORY,test,MEMORY/recall#10,template
+change my birthday in your memory,MEMORY,train,MEMORY/update#3,template
+change my favourite colour in your memory,MEMORY,train,MEMORY/update#3,template
+change my job in your memory,MEMORY,train,MEMORY/update#3,template
+change my name in your memory,MEMORY,train,MEMORY/update#3,template
+change my name in your meomry,MEMORY,train,MEMORY/update#3,typo
+changge my favourite colour in your memory,MEMORY,train,MEMORY/update#3,typo
+"correction, i live in coimbatore",MEMORY,train,MEMORY/update#2,template
+"correction, i livve in coimbatore",MEMORY,train,MEMORY/update#2,typo
+"correction, i prefer short answers",MEMORY,train,MEMORY/update#2,template
+"correction, my name is ravi",MEMORY,train,MEMORY/update#2,template
+"correction, my wife's name is priya",MEMORY,train,MEMORY/update#2,template
+delete what you know about my birthday,MEMORY,train,MEMORY/forget#2,template
+delete what you know about my favourite colour,MEMORY,train,MEMORY/forget#2,template
+delete what you know about my job,MEMORY,train,MEMORY/forget#2,template
+delete what you know about my manager's name,MEMORY,train,MEMORY/forget#2,template
+do you remember my allergies,MEMORY,train,MEMORY/recall#1,template
+do you remember my birthday,MEMORY,train,MEMORY/recall#1,template
+do you remember my manager's name,MEMORY,train,MEMORY/recall#1,template
+do you remember my preferences,MEMORY,train,MEMORY/recall#1,template
+eraase my name from memory,MEMORY,train,MEMORY/forget#7,typo
+erase my allergies from memory,MEMORY,train,MEMORY/forget#7,template
+erase my birthday from memory,MEMORY,train,MEMORY/forget#7,template
+erase my name from memory,MEMORY,train,MEMORY/forget#7,template
+erase my preferences from memory,MEMORY,train,MEMORY/forget#7,template
+"for future reference, i use vs code for coding",MEMORY,train,MEMORY/remember#9,template
+"for future reference, my birthday is on june 5",MEMORY,train,MEMORY/remember#9,template
+"for future reference, my laptop is a dell",MEMORY,train,MEMORY/remember#9,template
+"for future reference, my manager is suresh",MEMORY,train,MEMORY/remember#9,template
+forget that i am vegetarian,MEMORY,train,MEMORY/forget#1,template
+forget that i use vs code for coding,MEMORY,train,MEMORY/forget#1,template
+forget that my birthday is on june 5,MEMORY,train,MEMORY/forget#1,template
+forget that my favourite colour is blue,MEMORY,train,MEMORY/forget#1,template
+forget that my name is ravi,MEMORY,train,MEMORY/forget#1,template
+"fyi my birthday is on june 5, remember it",MEMORY,train,MEMORY/remember#10,template
+"fyi my favourite colour is blue, remember it",MEMORY,train,MEMORY/remember#10,template
+"fyi my laptop is a dell, remember it",MEMORY,train,MEMORY/remember#10,template
+"fyi my maanger is suresh, remember it",MEMORY,train,MEMORY/remember#10,typo
+"fyi my manager is suresh, remember it",MEMORY,train,MEMORY/remember#10,template
+"fyi my name is ravi, remember it",MEMORY,train,MEMORY/remember#10,template
+keep in mind that i am allergic to peanuts,MEMORY,train,MEMORY/remember#4,template
+keep in mind that i am vegetarian,MEMORY,train,MEMORY/remember#4,template
+keep in mind that i prefer short answers,MEMORY,train,MEMORY/remember#4,template
+keep in mind that i use vs code for coding,MEMORY,train,MEMORY/remember#4,template
+keep in mind that my wife's name is priya,MEMORY,train,MEMORY/remember#4,template
+"my preferences changed, i am allergic to peanuts",MEMORY,train,MEMORY/update#5,template
+"my preferences changed, i prefer short answers",MEMORY,train,MEMORY/update#5,template
+"my preferences changed, my manager is suresh",MEMORY,train,MEMORY/update#5,template
+"my preferences changed, my name is ravi",MEMORY,train,MEMORY/update#5,template
+note that i am allergic to peanuts,MEMORY,train,MEMORY/remember#3,template
+note that my favourite colour is blue,MEMORY,train,MEMORY/remember#3,template
+note that my laptop is a dell,MEMORY,train,MEMORY/remember#3,template
+note that my manager is suresh,MEMORY,train,MEMORY/remember#3,template
+note that my mangaer is suresh,MEMORY,train,MEMORY/remember#3,typo
+note that my name is raavi,MEMORY,train,MEMORY/remember#3,typo
+note that my name is ravi,MEMORY,train,MEMORY/remember#3,template
+please forget everything about me,MEMORY,train,MEMORY/forget#4,template
+please remember i prefer short answers,MEMORY,train,MEMORY/remember#1,template
+please remember i work as a teacher,MEMORY,train,MEMORY/remember#1,template
+please remember my laptop is a dell,MEMORY,train,MEMORY/remember#1,template
+please remember my manager is suresh,MEMORY,train,MEMORY/remember#1,template
+remember that i am allergic to peanuts,MEMORY,train,MEMORY/remember#0,template
+remember that i am vegetarian,MEMORY,train,MEMORY/remember#0,template
+remember that my birthday is on june 5,MEMORY,train,MEMORY/remember#0,template
+remember that my favourite colour is blue,MEMORY,train,MEMORY/remember#0,template
+remember that my name is ravi,MEMORY,train,MEMORY/remember#0,template
+remind me what my allergies is,MEMORY,train,MEMORY/recall#4,template
+remind me what my birthday is,MEMORY,train,MEMORY/recall#4,template
+remind me what my favourite colour is,MEMORY,train,MEMORY/recall#4,template
+remind me what my job is,MEMORY,train,MEMORY/recall#4,template
+show me my profile memory,MEMORY,train,MEMORY/list#4,template
+show my saved memories,MEMORY,train,MEMORY/list#1,template
+show my saved mempries,MEMORY,train,MEMORY/list#1,typo
+stop remembeing my name,MEMORY,train,MEMORY/forget#5,typo
+stop remembering my allergies,MEMORY,train,MEMORY/forget#5,template
+stop remembering my name,MEMORY,train,MEMORY/forget#5,template
+stop remembering my wife's name,MEMORY,train,MEMORY/forget#5,template
+stop remembering where i liev,MEMORY,train,MEMORY/forget#5,typo
+stop remembering where i live,MEMORY,train,MEMORY/forget#5,template
+stop rememberng my wife's name,MEMORY,train,MEMORY/forget#5,typo
+store this in your memory: i live in coimbatore,MEMORY,train,MEMORY/remember#6,template
+store this in your memory: i luve in coimbatore,MEMORY,train,MEMORY/remember#6,typo
+store this in your memory: my laptop is a dell,MEMORY,train,MEMORY/remember#6,template
+store this in your memory: my wife's name is priya,MEMORY,train,MEMORY/remember#6,template
+update my profile: i am allergic to peanuts,MEMORY,train,MEMORY/update#1,template
+update my profile: i lie in coimbatore,MEMORY,train,MEMORY/update#1,typo
+update my profile: i live in coimbatore,MEMORY,train,MEMORY/update#1,template
+update my profile: i work as a teacher,MEMORY,train,MEMORY/update#1,template
+update my profile: my laptop is a dell,MEMORY,train,MEMORY/update#1,template
+updte my profile: i work as a teacher,MEMORY,train,MEMORY/update#1,typo
+what did i say my job was,MEMORY,train,MEMORY/recall#12,template
+what did i teell you about where i live,MEMORY,train,MEMORY/recall#3,typo
+what did i tell you about my manager's name,MEMORY,train,MEMORY/recall#3,template
+what did i tell you about my name,MEMORY,train,MEMORY/recall#3,template
+what did i tell you about my wife's name,MEMORY,train,MEMORY/recall#3,template
+what did i tell you about where i live,MEMORY,train,MEMORY/recall#3,template
+what did i telll you about my manager's name,MEMORY,train,MEMORY/recall#3,typo
+what do you know about me,MEMORY,train,MEMORY/recall#2,template
+what do you kow about me,MEMORY,train,MEMORY/recall#2,typo
+what do you remember about me,MEMORY,train,MEMORY/recall#6,template
+what do you remember aboyt me,MEMORY,train,MEMORY/recall#6,typo
+what personal detaills do you have,MEMORY,train,MEMORY/list#3,typo
+what personal details do you have,MEMORY,train,MEMORY/list#3,template
+when is my birthday,MEMORY,train,MEMORY/recall#8,template
+where do i live,MEMORY,train,MEMORY/recall#9,template
+which facts about me are stored,MEMORY,train,MEMORY/list#5,template
+who is my manager,MEMORY,train,MEMORY/recall#11,template
+wipe all my personal data,MEMORY,train,MEMORY/forget#9,template
+wipe all my personla data,MEMORY,train,MEMORY/forget#9,typo
+actually i am allergic to peanuts,MEMORY,validation,MEMORY/update#0,template
+actually i am vegetarian,MEMORY,validation,MEMORY/update#0,template
+actually my birthday is on june 5,MEMORY,validation,MEMORY/update#0,template
+actually my favourite colour is blue,MEMORY,validation,MEMORY/update#0,template
+forget my allergies,MEMORY,validation,MEMORY/forget#0,template
+forget my birthday,MEMORY,validation,MEMORY/forget#0,template
+forget my job,MEMORY,validation,MEMORY/forget#0,template
+forget my manager's name,MEMORY,validation,MEMORY/forget#0,template
+forrget my job,MEMORY,validation,MEMORY/forget#0,typo
+list everything you remember,MEMORY,validation,MEMORY/list#2,template
+make a note: i am allergic to peanuts,MEMORY,validation,MEMORY/remember#8,template
+make a note: i use vs code for coding,MEMORY,validation,MEMORY/remember#8,template
+make a note: my favourite colour is blue,MEMORY,validation,MEMORY/remember#8,template
+make a note: my laptop is a dell,MEMORY,validation,MEMORY/remember#8,template
+make a note: my manager is suresh,MEMORY,validation,MEMORY/remember#8,template
+remove my favourite colour from your memory,MEMORY,validation,MEMORY/forget#3,template
+remove my preferences frmo your memory,MEMORY,validation,MEMORY/forget#3,typo
+remove my preferences from your memory,MEMORY,validation,MEMORY/forget#3,template
+save this: i live in coimbatore,MEMORY,validation,MEMORY/remember#2,template
+save this: i prefer short answers,MEMORY,validation,MEMORY/remember#2,template
+save this: i use vs code for coding,MEMORY,validation,MEMORY/remember#2,template
+save this: my favourite colour is blue,MEMORY,validation,MEMORY/remember#2,template
+save this: my wife's name is priya,MEMORY,validation,MEMORY/remember#2,template
+svae this: i prefer short answers,MEMORY,validation,MEMORY/remember#2,typo
+what is my allergies,MEMORY,validation,MEMORY/recall#0,template
+what is my allregies,MEMORY,validation,MEMORY/recall#0,typo
+what is my preferences,MEMORY,validation,MEMORY/recall#0,template
+whta is my preferences,MEMORY,validation,MEMORY/recall#0,typo
+am i connected to the internet,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/battery_network#10,template
+display my disk space details,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#7,template
+display my free memory details,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#7,template
+display my ip address details,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#7,template
+display my motherboard details,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#7,template
+display my windows version details,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#7,template
+how many cores does my cpu have,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/specs#7,template
+how many gb of disk space does my pc have,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/how_much#6,template
+how many gb of graphics card does my pc have,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/how_much#6,template
+how many gb of processor does my pc have,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/how_much#6,template
+how many gb of uptime does my pc have,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/how_much#6,template
+how mny gb of graphics card does my pc have,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/how_much#6,typo
+is my c drive fll,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/storage#1,typo
+is my c drive full,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/storage#1,template
+shiw my gpu,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#4,typo
+show me the system resource usage,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/usage#5,template
+show my free memory,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#4,template
+show my gpu,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#4,template
+show my graphics card,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#4,template
+show my processor,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#4,template
+show my windows version,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/what_is_my#4,template
+what are my pc specifications,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/specs#1,template
+what is my battery percentage,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/battery_network#0,template
+which app is using the most memory,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/usage#3,template
+whqt is my battery percentage,SYSTEM_INFORMATION,test,SYSTEM_INFORMATION/battery_network#0,typo
+battery health report,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#2,template
+checck my windows version,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#5,typo
+check memory usage,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#1,template
+check my battery,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#5,template
+check my disk space,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#5,template
+check my disk spce,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#5,typo
+check my storage,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#5,template
+check my windows version,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#5,template
+find out my cpu,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#9,template
+find out my disk space,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#9,template
+find out my free memory,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#9,template
+find out my ram,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#9,template
+how big is my downloads folder,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#3,template
+how big is my pictures foldeer,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#3,typo
+how big is my pictures folder,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#3,template
+how big is my the backup folder folder,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#3,template
+how bsuy is my processor,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#10,typo
+how busy is my processor,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#10,template
+how fast is my internet connection right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#9,template
+how much battery does this laptop have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#4,template
+how much cpu do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#0,template
+how much cpu is being used right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#7,template
+how much cpu is left,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#2,template
+how much disk space do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#0,template
+how much disk space is installed,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#5,template
+how much fere space is on my ssd,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#5,typo
+how much free memiry do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#0,typo
+how much free memory do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#0,template
+how much free memory is free,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#1,template
+how much free memory is left,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#2,template
+how much free space is on my ssd,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#5,template
+how much gpu is free,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#1,template
+how much gpu is installed,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#5,template
+how much ip address is being used right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#7,template
+how much ip address is free,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#1,template
+how much ip address is installed,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#5,template
+how much motherboard is being used right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#7,template
+how much motherboard is free,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#1,template
+how much motherboard is installed,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#5,template
+how much processor does this laptop have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#4,template
+how much soace is left on desktop,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#0,typo
+how much spacce is left on desktop,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#0,typo
+how much space is left on d drive,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#0,template
+how much space is left on desktop,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#0,template
+how much space is left on downloads,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#0,template
+how much space is left on pictures,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#0,template
+how much ssd does this laptop have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#4,template
+how much ssd does this laptp have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#4,typo
+how much ssd is left,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#2,template
+how much storage is free,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#1,template
+how much storage is installed,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#5,template
+how much sttorage is installed,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#5,typo
+how much uptime is left,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#2,template
+how much windows version does this laptop have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/how_much#4,template
+is my cpu overloaded right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#6,template
+is my laptop charging,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#6,template
+show computer details,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#3,template
+show current ram usage,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#7,template
+show disk usage of each drive,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/storage#2,template
+show my battery health,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#7,template
+show running processes,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#2,template
+system information,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#2,template
+tell me my battery,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,template
+tell me my graphics card,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,template
+tell me my processoor,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,typo
+tell me my processor,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,template
+tell me my ssd,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,template
+tell me my uptime,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,template
+tell me my uptmie,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#3,typo
+what graphics card is in my pc,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#6,template
+what is my battery,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#0,template
+what is my cpu usage right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#0,template
+what is my free memory,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#0,template
+what is my graphics card,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#0,template
+what is my processor,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#0,template
+what is my public ip,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#8,template
+what is my ssd,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#0,template
+what is my wifi signal strength,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#11,template
+what is the serial number of this laptop,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#8,template
+what is the uptiime of my computer,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#10,typo
+what is the uptime of my computer,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#10,template
+what is using my disk right now,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#9,template
+what model is my laptop,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#4,template
+what model is my laptpo,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#4,typo
+what version of windows am i running,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#5,template
+what's eating my cpu,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/usage#4,template
+what's my disk space,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#1,template
+what's my gpu,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#1,template
+what's my ip address,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#1,template
+what's my ip adress,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#1,typo
+what's my ram,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#1,template
+what's my windows version,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#1,template
+when was windows last updated on this pc,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/specs#9,template
+whhat is my ip address,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#3,typo
+which battery do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#2,template
+which cpu do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#2,template
+which free memory do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#2,template
+which free memry do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#2,typo
+which wifi network am i connecetd to,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#4,typo
+which wifi network am i connected to,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/battery_network#4,template
+which windows version do i have,SYSTEM_INFORMATION,train,SYSTEM_INFORMATION/what_is_my#2,template
+get my gpu info,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#8,template
+get my ip address info,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#8,template
+get my processor info,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#8,template
+get my processor inof,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#8,typo
+get my windos version info,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#8,typo
+get my windows version info,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#8,template
+how long will my battery last,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/battery_network#1,template
+how much disk space is my pc using,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/how_much#3,template
+how much processor is my pc using,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/how_much#3,template
+how much uptime is my pc using,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/how_much#3,template
+how much windows version is my pc using,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/how_much#3,template
+list the top processes by memory,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/usage#8,template
+list the top processes by meomry,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/usage#8,typo
+show my system specs,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/specs#0,template
+show network usage,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/usage#11,template
+show the bios version,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/specs#11,template
+what cpu is in thhis computer,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#6,typo
+what cpu is in this computer,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#6,template
+what ip address is in this computer,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#6,template
+what is my mac address,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/battery_network#5,template
+what processor is in this computer,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#6,template
+what ssd is in this computer,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#6,template
+what uptime is in this computer,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/what_is_my#6,template
+which drive has the most free space,SYSTEM_INFORMATION,validation,SYSTEM_INFORMATION/storage#4,template
+explain chemistry to someone with no background,TEACHING,test,TEACHING/for_level#1,template
+explain chemistry to someonne with no background,TEACHING,test,TEACHING/for_level#1,typo
+explain english grammar step by step,TEACHING,test,TEACHING/step_by_step#0,template
+explain excel formulas to a five year old,TEACHING,test,TEACHING/for_level#1,template
+explain excel formulas to someone with no background,TEACHING,test,TEACHING/for_level#1,template
+explain excel formulas to someone wth no background,TEACHING,test,TEACHING/for_level#1,typo
+explain html and css step by step,TEACHING,test,TEACHING/step_by_step#0,template
+explain python step by step,TEACHING,test,TEACHING/step_by_step#0,template
+explain python to someone with no background,TEACHING,test,TEACHING/for_level#1,template
+explain trigonometry step by step,TEACHING,test,TEACHING/step_by_step#0,template
+giev me a lesson on html and css,TEACHING,test,TEACHING/lesson_plan#0,typo
+giive me practice questions on english grammar,TEACHING,test,TEACHING/quiz#1,typo
+give me a lesson on english grammar,TEACHING,test,TEACHING/lesson_plan#0,template
+give me a lesson on excel formulas,TEACHING,test,TEACHING/lesson_plan#0,template
+give me a lesson on html and css,TEACHING,test,TEACHING/lesson_plan#0,template
+give me a lesson on machine learning,TEACHING,test,TEACHING/lesson_plan#0,template
+give me practice questions on english grammar,TEACHING,test,TEACHING/quiz#1,template
+give me practice questions on fractions,TEACHING,test,TEACHING/quiz#1,template
+give me practice questions on python,TEACHING,test,TEACHING/quiz#1,template
+give me practice questions on tamil grammar,TEACHING,test,TEACHING/quiz#1,template
+give me practixe questions on english grammar,TEACHING,test,TEACHING/quiz#1,typo
+heelp me solve this machine learning homework step by step,TEACHING,test,TEACHING/homework#0,typo
+help me solve this accounting homework step by step,TEACHING,test,TEACHING/homework#0,template
+help me solve this html and css homework step by step,TEACHING,test,TEACHING/homework#0,template
+help me solve this machine learning homework step by step,TEACHING,test,TEACHING/homework#0,template
+help me solve this probability homework step by step,TEACHING,test,TEACHING/homework#0,template
+help me solve this trigonometry homework step by step,TEACHING,test,TEACHING/homework#0,template
+"i haave an exam on data structures, help me prepare",TEACHING,test,TEACHING/tutor#2,typo
+"i have an exam on chemistry, help me prepare",TEACHING,test,TEACHING/tutor#2,template
+"i have an exam on data structures, help me prepare",TEACHING,test,TEACHING/tutor#2,template
+"i have an exam on physics, help me prepare",TEACHING,test,TEACHING/tutor#2,template
+"i have an exam on python, help me prepare",TEACHING,test,TEACHING/tutor#2,template
+"i have an exam on sql, help me prepare",TEACHING,test,TEACHING/tutor#2,template
+"i have an exxam on sql, help me prepare",TEACHING,test,TEACHING/tutor#2,typo
+i want to learn data structures,TEACHING,test,TEACHING/teach_me#2,template
+i want to learn python,TEACHING,test,TEACHING/teach_me#2,template
+i want to learn sql,TEACHING,test,TEACHING/teach_me#2,template
+i want to learn statistics,TEACHING,test,TEACHING/teach_me#2,template
+i wat to learn sql,TEACHING,test,TEACHING/teach_me#2,typo
+act as my tutor for html and css,TEACHING,train,TEACHING/tutor#1,template
+act as my tutor for java,TEACHING,train,TEACHING/tutor#1,template
+act as my tutor for organic chemistry,TEACHING,train,TEACHING/tutor#1,template
+act as my tutor for physics,TEACHING,train,TEACHING/tutor#1,template
+act as my tutor for python,TEACHING,train,TEACHING/tutor#1,template
+act as my tutro for organic chemistry,TEACHING,train,TEACHING/tutor#1,typo
+ask me 5 qeustions about sql,TEACHING,train,TEACHING/quiz#3,typo
+ask me 5 questions about accounting,TEACHING,train,TEACHING/quiz#3,template
+ask me 5 questions about machine learning,TEACHING,train,TEACHING/quiz#3,template
+ask me 5 questions about pyhon,TEACHING,train,TEACHING/quiz#3,typo
+ask me 5 questions about python,TEACHING,train,TEACHING/quiz#3,template
+ask me 5 questions about sql,TEACHING,train,TEACHING/quiz#3,template
+ask me 5 questions about statistics,TEACHING,train,TEACHING/quiz#3,template
+ask me 5 questions anout statistics,TEACHING,train,TEACHING/quiz#3,typo
+break down an ip address step by step so i understand,TEACHING,train,TEACHING/step_by_step#3,template
+break down climate change step by step so i understand,TEACHING,train,TEACHING/step_by_step#3,template
+break down photosynthesis step by step so i understand,TEACHING,train,TEACHING/step_by_step#3,template
+break down the internet step by step so i understand,TEACHING,train,TEACHING/step_by_step#3,template
+break down the water cycle step by step so i understand,TEACHING,train,TEACHING/step_by_step#3,template
+create a study plan for chemistry,TEACHING,train,TEACHING/lesson_plan#1,template
+create a study plan for data structures,TEACHING,train,TEACHING/lesson_plan#1,template
+create a study plan for excel formulas,TEACHING,train,TEACHING/lesson_plan#1,template
+create a study plan for probability,TEACHING,train,TEACHING/lesson_plan#1,template
+create a stuudy plan for probability,TEACHING,train,TEACHING/lesson_plan#1,typo
+explain a neural network in simple terms for a beginner,TEACHING,train,TEACHING/for_level#3,template
+explain an ip address in simple terms for a five year old,TEACHING,train,TEACHING/for_level#3,template
+explain quantum computing in simple terms for a complete beginner,TEACHING,train,TEACHING/for_level#3,template
+explain the immune system in simple terms for a complete beginner,TEACHING,train,TEACHING/for_level#3,template
+explain the solution to this calculus problem step by step,TEACHING,train,TEACHING/homework#5,template
+explain the solution to this chemistry problem step by step,TEACHING,train,TEACHING/homework#5,template
+explain the solution to this machine learning problem step by step,TEACHING,train,TEACHING/homework#5,template
+explain the solution to this machnie learning problem step by step,TEACHING,train,TEACHING/homework#5,typo
+explain the solution to this statistics problem step by step,TEACHING,train,TEACHING/homework#5,template
+explain the solution to ths calculus problem step by step,TEACHING,train,TEACHING/homework#5,typo
+give me a step by step lesson on economics,TEACHING,train,TEACHING/step_by_step#2,template
+give me a step by step lesson on html and css,TEACHING,train,TEACHING/step_by_step#2,template
+give me a step by step lesson on java,TEACHING,train,TEACHING/step_by_step#2,template
+give me a step by step lesson on machine learning,TEACHING,train,TEACHING/step_by_step#2,template
+give me a step by step lesson on tamil grammar,TEACHING,train,TEACHING/step_by_step#2,template
+give me exercises for data structures,TEACHING,train,TEACHING/quiz#4,template
+give me exercises for fractions,TEACHING,train,TEACHING/quiz#4,template
+give me exercises for sql,TEACHING,train,TEACHING/quiz#4,template
+give me exercises for statistics,TEACHING,train,TEACHING/quiz#4,template
+hekp me learn python,TEACHING,train,TEACHING/teach_me#4,typo
+help me learn accounting,TEACHING,train,TEACHING/teach_me#4,template
+help me learn data structures,TEACHING,train,TEACHING/teach_me#4,template
+help me learn dtaa structures,TEACHING,train,TEACHING/teach_me#4,typo
+help me learn fractinos,TEACHING,train,TEACHING/teach_me#4,typo
+help me learn fractions,TEACHING,train,TEACHING/teach_me#4,template
+help me learn python,TEACHING,train,TEACHING/teach_me#4,template
+help me lern python,TEACHING,train,TEACHING/teach_me#4,typo
+help me understand algebra for my exam,TEACHING,train,TEACHING/tutor#3,template
+help me understand excel formulas for my exam,TEACHING,train,TEACHING/tutor#3,template
+help me understand fractions for my exam,TEACHING,train,TEACHING/tutor#3,template
+help me understand html and css for my exam,TEACHING,train,TEACHING/tutor#3,template
+help me understand organic chemistry for my exam,TEACHING,train,TEACHING/tutor#3,template
+how do i solve fractions with different denominators,TEACHING,train,TEACHING/homework#2,template
+how would you explain blockchain to a college student,TEACHING,train,TEACHING/for_level#4,template
+how would you explain gravity to a class 8 student,TEACHING,train,TEACHING/for_level#4,template
+how would you explain gravity to a five year old,TEACHING,train,TEACHING/for_level#4,template
+how would you explain inflation to a college student,TEACHING,train,TEACHING/for_level#4,template
+how would you explain the immune system to a class 8 student,TEACHING,train,TEACHING/for_level#4,template
+"i don't understand a firewall, can you teach me",TEACHING,train,TEACHING/tutor#4,template
+"i don't understand a solar eclipse, can you teach me",TEACHING,train,TEACHING/tutor#4,template
+"i don't understand the immune system, can you teach me",TEACHING,train,TEACHING/tutor#4,template
+"i don't understand the internet, can you teach me",TEACHING,train,TEACHING/tutor#4,template
+"i don't understand the stock market, can you teach me",TEACHING,train,TEACHING/tutor#4,template
+"i don't undestand the immune system, can you teach me",TEACHING,train,TEACHING/tutor#4,typo
+i wanna learn calculus,TEACHING,train,TEACHING/teach_me#6,template
+i wanna learn calulus,TEACHING,train,TEACHING/teach_me#6,typo
+i wanna learn fractions,TEACHING,train,TEACHING/teach_me#6,template
+i wanna learn probability,TEACHING,train,TEACHING/teach_me#6,template
+i wanna leearn probability,TEACHING,train,TEACHING/teach_me#6,typo
+"i'm struggling with english grammar, teach me slowly",TEACHING,train,TEACHING/tutor#5,template
+"i'm struggling with excel formulas, teach me slowly",TEACHING,train,TEACHING/tutor#5,template
+"i'm struggling with html and css, teach me slowly",TEACHING,train,TEACHING/tutor#5,template
+"i'm struggling with html and css, tech me slowly",TEACHING,train,TEACHING/tutor#5,typo
+"i'm struggling with python, teach me slowly",TEACHING,train,TEACHING/tutor#5,template
+"i'm struggling with sql, teach me slowly",TEACHING,train,TEACHING/tutor#5,template
+plan a 30 day course to learn data structures,TEACHING,train,TEACHING/lesson_plan#3,template
+plan a 30 day course to learn html and css,TEACHING,train,TEACHING/lesson_plan#3,template
+plan a 30 day course to learn machine learning,TEACHING,train,TEACHING/lesson_plan#3,template
+plan a 30 day course to learn probability,TEACHING,train,TEACHING/lesson_plan#3,template
+please teach me the basics of data structures,TEACHING,train,TEACHING/teach_me#5,template
+please teach me the basics of economics,TEACHING,train,TEACHING/teach_me#5,template
+please teach me the basics of excel formulas,TEACHING,train,TEACHING/teach_me#5,template
+please teach me the basics of html and css,TEACHING,train,TEACHING/teach_me#5,template
+please teach me the basics of sql,TEACHING,train,TEACHING/teach_me#5,template
+prepare a lesson plan on an operating system,TEACHING,train,TEACHING/lesson_plan#5,template
+prepare a lesson plan on blockchain,TEACHING,train,TEACHING/lesson_plan#5,template
+prepare a lesson plan on the french revolution,TEACHING,train,TEACHING/lesson_plan#5,template
+prepare a lesson plan on the stock market,TEACHING,train,TEACHING/lesson_plan#5,template
+prepare a lesson plan on wifi,TEACHING,train,TEACHING/lesson_plan#5,template
+quiiz me on economics,TEACHING,train,TEACHING/quiz#0,typo
+quiz me on economics,TEACHING,train,TEACHING/quiz#0,template
+quiz me on java,TEACHING,train,TEACHING/quiz#0,template
+quiz me on probability,TEACHING,train,TEACHING/quiz#0,template
+quiz me on probabiliy,TEACHING,train,TEACHING/quiz#0,typo
+quiz me on python,TEACHING,train,TEACHING/quiz#0,template
+show me how to solve quadratic equations,TEACHING,train,TEACHING/homework#1,template
+teach java for a beginner,TEACHING,train,TEACHING/for_level#2,template
+teach java for a five year old,TEACHING,train,TEACHING/for_level#2,template
+teach me a vaccine one step at a time,TEACHING,train,TEACHING/step_by_step#4,template
+teach me accounting,TEACHING,train,TEACHING/teach_me#0,template
+teach me an operating system one step at a time,TEACHING,train,TEACHING/step_by_step#4,template
+teach me bluetooth one step at a time,TEACHING,train,TEACHING/step_by_step#4,template
+teach me chemistry from scratch,TEACHING,train,TEACHING/teach_me#1,template
+teach me english grammar from scratch,TEACHING,train,TEACHING/teach_me#1,template
+teach me gst one step at a time,TEACHING,train,TEACHING/step_by_step#4,template
+teach me how to calculate percentages,TEACHING,train,TEACHING/homework#3,template
+teach me java from scratch,TEACHING,train,TEACHING/teach_me#1,template
+teach me machine learning,TEACHING,train,TEACHING/teach_me#0,template
+teach me organic chemistry from scratch,TEACHING,train,TEACHING/teach_me#1,template
+teach me physics,TEACHING,train,TEACHING/teach_me#0,template
+teach me python from scratch,TEACHING,train,TEACHING/teach_me#1,template
+teach me statistics,TEACHING,train,TEACHING/teach_me#0,template
+teach me tamil grammar,TEACHING,train,TEACHING/teach_me#0,template
+teach me the water cycle one step at a time,TEACHING,train,TEACHING/step_by_step#4,template
+teach organic chemistry for a class 8 student,TEACHING,train,TEACHING/for_level#2,template
+teach python for a 10 year old,TEACHING,train,TEACHING/for_level#2,template
+teach sql for a complete beginner,TEACHING,train,TEACHING/for_level#2,template
+test my knowledge of calculus,TEACHING,train,TEACHING/quiz#2,template
+test my knowledge of java,TEACHING,train,TEACHING/quiz#2,template
+test my knowledge of sql,TEACHING,train,TEACHING/quiz#2,template
+test my knowledge of tamil grammar,TEACHING,train,TEACHING/quiz#2,template
+what should i study first in excel formulas,TEACHING,train,TEACHING/lesson_plan#4,template
+what should i study first in java,TEACHING,train,TEACHING/lesson_plan#4,template
+what should i study first in organic chemistry,TEACHING,train,TEACHING/lesson_plan#4,template
+what should i study first in statistics,TEACHING,train,TEACHING/lesson_plan#4,template
+what should i study first in sttaistics,TEACHING,train,TEACHING/lesson_plan#4,typo
+be my algebra tutor,TEACHING,validation,TEACHING/tutor#0,template
+be my chemistry tutor,TEACHING,validation,TEACHING/tutor#0,template
+be my data structures tutor,TEACHING,validation,TEACHING/tutor#0,template
+be my java tutor,TEACHING,validation,TEACHING/tutor#0,template
+be my organic chemistry tutor,TEACHING,validation,TEACHING/tutor#0,template
+can you teach me algebra,TEACHING,validation,TEACHING/teach_me#3,template
+can you teach me data structures,TEACHING,validation,TEACHING/teach_me#3,template
+can you teach me html and css,TEACHING,validation,TEACHING/teach_me#3,template
+can you teach me tamil grammar,TEACHING,validation,TEACHING/teach_me#3,template
+explain a printer spooler like i'm a five year old,TEACHING,validation,TEACHING/for_level#0,template
+explain a solar eclipse like i'm a college student,TEACHING,validation,TEACHING/for_level#0,template
+explain climate change like i'm a college student,TEACHING,validation,TEACHING/for_level#0,template
+explain democracy like i'm a complete beginner,TEACHING,validation,TEACHING/for_level#0,template
+explain photosynthesis like i'm a class 8 student,TEACHING,validation,TEACHING/for_level#0,template
+maake a learning roadmap for trigonometry,TEACHING,validation,TEACHING/lesson_plan#2,typo
+make a learning roadmap for chemistry,TEACHING,validation,TEACHING/lesson_plan#2,template
+make a learning roadmap for data structures,TEACHING,validation,TEACHING/lesson_plan#2,template
+make a learning roadmap for english grammar,TEACHING,validation,TEACHING/lesson_plan#2,template
+make a learning roadmap for machine learning,TEACHING,validation,TEACHING/lesson_plan#2,template
+make a learning roadmap for trigonometry,TEACHING,validation,TEACHING/lesson_plan#2,template
+make a mcq test on blockchain,TEACHING,validation,TEACHING/quiz#5,template
+make a mcq test on electricity,TEACHING,validation,TEACHING/quiz#5,template
+make a mcq test on the internet,TEACHING,validation,TEACHING/quiz#5,template
+show me how to balance chemical equations,TEACHING,validation,TEACHING/homework#4,template
+walk me through english grammar step by step,TEACHING,validation,TEACHING/step_by_step#1,template
+walk me through excel formulas step by step,TEACHING,validation,TEACHING/step_by_step#1,template
+walk me through java step by step,TEACHING,validation,TEACHING/step_by_step#1,template
+walk me through trigonometry step by step,TEACHING,validation,TEACHING/step_by_step#1,template
+wallk me through trigonometry step by step,TEACHING,validation,TEACHING/step_by_step#1,typo
+bengali for 'welcome to our home',TRANSLATION,test,TRANSLATION/translate#10,template
+english for 'i am hungry',TRANSLATION,test,TRANSLATION/translate#10,template
+kannada for 'what is your name',TRANSLATION,test,TRANSLATION/translate#10,template
+malayalam for 'how are you',TRANSLATION,test,TRANSLATION/translate#10,template
+meaning of this word in english,TRANSLATION,test,TRANSLATION/meaning#7,template
+rewrite this paragraph in german,TRANSLATION,test,TRANSLATION/convert_lang#1,template
+rewrite this paragraph in kannada,TRANSLATION,test,TRANSLATION/convert_lang#1,template
+rewrite this paragraph in marathi,TRANSLATION,test,TRANSLATION/convert_lang#1,template
+rewrite this paragraph in spanish,TRANSLATION,test,TRANSLATION/convert_lang#1,template
+rewrite tihs paragraph in spanish,TRANSLATION,test,TRANSLATION/convert_lang#1,typo
+tamil for 'good morning',TRANSLATION,test,TRANSLATION/translate#10,template
+tell me how to say happy birthday in english,TRANSLATION,test,TRANSLATION/how_say#7,template
+tell me how to say thank you very much in japanese,TRANSLATION,test,TRANSLATION/how_say#7,template
+tell me how to say welcome to our hmoe in arabic,TRANSLATION,test,TRANSLATION/how_say#7,typo
+tell me how to say welcome to our home in arabic,TRANSLATION,test,TRANSLATION/how_say#7,template
+tell me how to say what is your name in spanish,TRANSLATION,test,TRANSLATION/how_say#7,template
+translate to french: i am hungry,TRANSLATION,test,TRANSLATION/translate#7,template
+translate to german: thank you very much,TRANSLATION,test,TRANSLATION/translate#7,template
+translate to marathi: what is your name,TRANSLATION,test,TRANSLATION/translate#7,template
+translate to telugu: how are you,TRANSLATION,test,TRANSLATION/translate#7,template
+translate to telugu: see you tomorrow,TRANSLATION,test,TRANSLATION/translate#7,template
+what does arigato mean,TRANSLATION,test,TRANSLATION/meaning#2,template
+can you put this in arabic,TRANSLATION,train,TRANSLATION/convert_lang#6,template
+can you put this in bengali,TRANSLATION,train,TRANSLATION/convert_lang#6,template
+can you put this in english,TRANSLATION,train,TRANSLATION/convert_lang#6,template
+can you put this in kannada,TRANSLATION,train,TRANSLATION/convert_lang#6,template
+can you translate good morning into german,TRANSLATION,train,TRANSLATION/translate#4,template
+can you translate happy birthday into kannada,TRANSLATION,train,TRANSLATION/translate#4,template
+can you translate how are you into english,TRANSLATION,train,TRANSLATION/translate#4,template
+can you translate welcome to our home into hindi,TRANSLATION,train,TRANSLATION/translate#4,template
+can you translate where is the railway station into telugu,TRANSLATION,train,TRANSLATION/translate#4,template
+can you transltae welcome to our home into hindi,TRANSLATION,train,TRANSLATION/translate#4,typo
+change this message to arabic,TRANSLATION,train,TRANSLATION/convert_lang#3,template
+change this message to bengali,TRANSLATION,train,TRANSLATION/convert_lang#3,template
+change this message to french,TRANSLATION,train,TRANSLATION/convert_lang#3,template
+change this message to japanese,TRANSLATION,train,TRANSLATION/convert_lang#3,template
+convert 'how are you' to french,TRANSLATION,train,TRANSLATION/translate#9,template
+convert 'how are you' to kannada,TRANSLATION,train,TRANSLATION/translate#9,template
+convert 'see you tomorrow' to telugu,TRANSLATION,train,TRANSLATION/translate#9,template
+convert 'the meeting is postponed' to marathi,TRANSLATION,train,TRANSLATION/translate#9,template
+convert 'what is your name' to english,TRANSLATION,train,TRANSLATION/translate#9,template
+convert 'what is youur name' to english,TRANSLATION,train,TRANSLATION/translate#9,typo
+convert this sentence to bengali,TRANSLATION,train,TRANSLATION/convert_lang#0,template
+convert this sentence to kannada,TRANSLATION,train,TRANSLATION/convert_lang#0,template
+convert this sentence to malayalam,TRANSLATION,train,TRANSLATION/convert_lang#0,template
+convert this sentence to spanih,TRANSLATION,train,TRANSLATION/convert_lang#0,typo
+convert this sentence to spanish,TRANSLATION,train,TRANSLATION/convert_lang#0,template
+convert this sentence to telugu,TRANSLATION,train,TRANSLATION/convert_lang#0,template
+coonvert 'how are you' to french,TRANSLATION,train,TRANSLATION/translate#9,typo
+covert 'how are you' to kannada,TRANSLATION,train,TRANSLATION/translate#9,typo
+give me the arabic version of this text,TRANSLATION,train,TRANSLATION/convert_lang#2,template
+give me the malayalam version of this text,TRANSLATION,train,TRANSLATION/convert_lang#2,template
+give me the malayalam version of this trxt,TRANSLATION,train,TRANSLATION/convert_lang#2,typo
+give me the spanish version of this text,TRANSLATION,train,TRANSLATION/convert_lang#2,template
+give me the tamil version of this text,TRANSLATION,train,TRANSLATION/convert_lang#2,template
+good morning -> malayalam,TRANSLATION,train,TRANSLATION/translate#8,template
+good morning in hindi,TRANSLATION,train,TRANSLATION/translate#3,template
+happy birthday -> french,TRANSLATION,train,TRANSLATION/translate#8,template
+happy birthday -> german,TRANSLATION,train,TRANSLATION/translate#8,template
+help me translate happy birthday to english,TRANSLATION,train,TRANSLATION/translate#11,template
+help me translate how are you to japanese,TRANSLATION,train,TRANSLATION/translate#11,template
+help me translate see you tomorrow to arabic,TRANSLATION,train,TRANSLATION/translate#11,template
+help me translate thank you very much to arabic,TRANSLATION,train,TRANSLATION/translate#11,template
+help me translate welcome to our home to marathi,TRANSLATION,train,TRANSLATION/translate#11,template
+hep me translate happy birthday to english,TRANSLATION,train,TRANSLATION/translate#11,typo
+how can i say good morning in kannada,TRANSLATION,train,TRANSLATION/how_say#6,template
+how can i say i love you in tamil,TRANSLATION,train,TRANSLATION/how_say#6,template
+how can i say see you tomorrow in marathi,TRANSLATION,train,TRANSLATION/how_say#6,template
+how can i say thank you very much in english,TRANSLATION,train,TRANSLATION/how_say#6,template
+how can i say what is your name in marathi,TRANSLATION,train,TRANSLATION/how_say#6,template
+how do you say good morning in arabic,TRANSLATION,train,TRANSLATION/how_say#0,template
+how do you say please call me back in telugu,TRANSLATION,train,TRANSLATION/how_say#0,template
+how do you say please call me back in teluug,TRANSLATION,train,TRANSLATION/how_say#0,typo
+how do you say the meeting is postponed in spanish,TRANSLATION,train,TRANSLATION/how_say#0,template
+how do you say welcome to our home in tamil,TRANSLATION,train,TRANSLATION/how_say#0,template
+how do you say what is your name in tamil,TRANSLATION,train,TRANSLATION/how_say#0,template
+how to say happy birthday in hindi,TRANSLATION,train,TRANSLATION/how_say#1,template
+how to say how are you in hindi,TRANSLATION,train,TRANSLATION/how_say#1,template
+how to say see you tomorrow in marathi,TRANSLATION,train,TRANSLATION/how_say#1,template
+how to say the meeting is postponed in malayalam,TRANSLATION,train,TRANSLATION/how_say#1,template
+how to say welcome to our home in spanish,TRANSLATION,train,TRANSLATION/how_say#1,template
+i am hungry -> spanish,TRANSLATION,train,TRANSLATION/translate#8,template
+i am hungry in kannada,TRANSLATION,train,TRANSLATION/translate#3,template
+i love you -> bengali,TRANSLATION,train,TRANSLATION/translate#8,template
+i love you in french,TRANSLATION,train,TRANSLATION/translate#3,template
+meaniing of nandri in english,TRANSLATION,train,TRANSLATION/meaning#1,typo
+meaning of nandri in english,TRANSLATION,train,TRANSLATION/meaning#1,template
+please call me back in tamil,TRANSLATION,train,TRANSLATION/translate#3,template
+reply to this in hindi translation,TRANSLATION,train,TRANSLATION/convert_lang#8,template
+reply to this in japanese translation,TRANSLATION,train,TRANSLATION/convert_lang#8,template
+reply to this in malayalam translation,TRANSLATION,train,TRANSLATION/convert_lang#8,template
+reply to this in tamil translation,TRANSLATION,train,TRANSLATION/convert_lang#8,template
+say good morning in arabci,TRANSLATION,train,TRANSLATION/how_say#3,typo
+say good morning in arabic,TRANSLATION,train,TRANSLATION/how_say#3,template
+say happy birthday in marathi,TRANSLATION,train,TRANSLATION/how_say#3,template
+say thank you very much in arabic,TRANSLATION,train,TRANSLATION/how_say#3,template
+say thank you very much in japanese,TRANSLATION,train,TRANSLATION/how_say#3,template
+say welcome to our home in kannada,TRANSLATION,train,TRANSLATION/how_say#3,template
+translate 'good morning' into bengali,TRANSLATION,train,TRANSLATION/translate#1,template
+translate 'how are you' into telugu,TRANSLATION,train,TRANSLATION/translate#1,template
+translate 'please call me back' into german,TRANSLATION,train,TRANSLATION/translate#1,template
+translate 'see you tomorrow' innto japanese,TRANSLATION,train,TRANSLATION/translate#1,typo
+translate 'see you tomorrow' into japanese,TRANSLATION,train,TRANSLATION/translate#1,template
+translate 'welcome to our home' into german,TRANSLATION,train,TRANSLATION/translate#1,template
+translate dahnyavaad to english,TRANSLATION,train,TRANSLATION/meaning#3,typo
+translate dhanyavaad to english,TRANSLATION,train,TRANSLATION/meaning#3,template
+translate happy birthday to french,TRANSLATION,train,TRANSLATION/translate#0,template
+translate the following paragraph to english,TRANSLATION,train,TRANSLATION/convert_lang#7,template
+translate the following paragraph to german,TRANSLATION,train,TRANSLATION/convert_lang#7,template
+translate the following paragraph to marathi,TRANSLATION,train,TRANSLATION/convert_lang#7,template
+translate the following paragraph to tamil,TRANSLATION,train,TRANSLATION/convert_lang#7,template
+translate the meeting is postponed to english,TRANSLATION,train,TRANSLATION/translate#0,template
+translate the meeting is postponed to japanese,TRANSLATION,train,TRANSLATION/translate#0,template
+translate this bengali sentence to english,TRANSLATION,train,TRANSLATION/meaning#9,template
+translate this german sentence to english,TRANSLATION,train,TRANSLATION/meaning#9,template
+translate this hindi sentence to english,TRANSLATION,train,TRANSLATION/meaning#9,template
+translate this malayalam sentence to english,TRANSLATION,train,TRANSLATION/meaning#9,template
+translate this marathi sentence to english,TRANSLATION,train,TRANSLATION/meaning#9,template
+translate this to english: i love you,TRANSLATION,train,TRANSLATION/translate#2,template
+translate this to french: welcome to our home,TRANSLATION,train,TRANSLATION/translate#2,template
+translate this to german: happy birthday,TRANSLATION,train,TRANSLATION/translate#2,template
+translate this to malayalam: please call me back,TRANSLATION,train,TRANSLATION/translate#2,template
+translate this to marathi: see you tomorrow,TRANSLATION,train,TRANSLATION/translate#2,template
+translate what is your name to kannada,TRANSLATION,train,TRANSLATION/translate#0,template
+translate what is your nmae to kannada,TRANSLATION,train,TRANSLATION/translate#0,typo
+translate where is the railway station to marathi,TRANSLATION,train,TRANSLATION/translate#0,template
+welcome to our home in spanish,TRANSLATION,train,TRANSLATION/translate#3,template
+what does i am hungry mean in german,TRANSLATION,train,TRANSLATION/meaning#6,template
+what does merci mean in english,TRANSLATION,train,TRANSLATION/meaning#0,template
+what does this arabic word mean,TRANSLATION,train,TRANSLATION/meaning#5,template
+what does this french word mean,TRANSLATION,train,TRANSLATION/meaning#5,template
+what does this spanish word mean,TRANSLATION,train,TRANSLATION/meaning#5,template
+what does what is your name mean in french,TRANSLATION,train,TRANSLATION/meaning#6,template
+what does what is your name mean in spanish,TRANSLATION,train,TRANSLATION/meaning#6,template
+what does what is your name mean in spanissh,TRANSLATION,train,TRANSLATION/meaning#6,typo
+what does where is the railway station mean in arabic,TRANSLATION,train,TRANSLATION/meaning#6,template
+what does where is the railway station mean in kannaad,TRANSLATION,train,TRANSLATION/meaning#6,typo
+what does where is the railway station mean in kannada,TRANSLATION,train,TRANSLATION/meaning#6,template
+what dos merci mean in english,TRANSLATION,train,TRANSLATION/meaning#0,typo
+what is happy birthday in japanese,TRANSLATION,train,TRANSLATION/how_say#2,template
+what is happy birthday in telugu,TRANSLATION,train,TRANSLATION/how_say#2,template
+what is how are you in english,TRANSLATION,train,TRANSLATION/how_say#2,template
+what is i am hungry in kannada,TRANSLATION,train,TRANSLATION/how_say#2,template
+what is the english meaning of vanakkam,TRANSLATION,train,TRANSLATION/meaning#4,template
+what's the french word for happy birthday,TRANSLATION,train,TRANSLATION/how_say#5,template
+what's the french word for i am hungry,TRANSLATION,train,TRANSLATION/how_say#5,template
+what's the german word for welcome to our home,TRANSLATION,train,TRANSLATION/how_say#5,template
+what's the marathi word for happy birthday,TRANSLATION,train,TRANSLATION/how_say#5,template
+what's the marathi word for see you tomorrow,TRANSLATION,train,TRANSLATION/how_say#5,template
+wrie this email in german,TRANSLATION,train,TRANSLATION/convert_lang#4,typo
+write this email in arabic,TRANSLATION,train,TRANSLATION/convert_lang#4,template
+write this email in bengali,TRANSLATION,train,TRANSLATION/convert_lang#4,template
+write this email in german,TRANSLATION,train,TRANSLATION/convert_lang#4,template
+write this email in japanese,TRANSLATION,train,TRANSLATION/convert_lang#4,template
+write this email in kannada,TRANSLATION,train,TRANSLATION/convert_lang#4,template
+arabic translation of where is the railway station,TRANSLATION,validation,TRANSLATION/translate#6,template
+arabic translation of where is the railway stqtion,TRANSLATION,validation,TRANSLATION/translate#6,typo
+french translation of i am hungry,TRANSLATION,validation,TRANSLATION/translate#6,template
+how would i say please call me back in malayalam,TRANSLATION,validation,TRANSLATION/how_say#4,template
+how would i say see you tomorrow in japanese,TRANSLATION,validation,TRANSLATION/how_say#4,template
+how would i say see you tomorrow in spanish,TRANSLATION,validation,TRANSLATION/how_say#4,template
+how would i say thank you very much in french,TRANSLATION,validation,TRANSLATION/how_say#4,template
+how would i say the meeting is postponed in german,TRANSLATION,validation,TRANSLATION/how_say#4,template
+kannaad translation of how are you,TRANSLATION,validation,TRANSLATION/translate#6,typo
+kannada translation of how are you,TRANSLATION,validation,TRANSLATION/translate#6,template
+malayalam translation of i love you,TRANSLATION,validation,TRANSLATION/translate#6,template
+please translate how are you from english to tamil,TRANSLATION,validation,TRANSLATION/translate#5,template
+please translate i love you from english to german,TRANSLATION,validation,TRANSLATION/translate#5,template
+please translate please call me back from english to french,TRANSLATION,validation,TRANSLATION/translate#5,template
+please translate welcome to our home from english to telugu,TRANSLATION,validation,TRANSLATION/translate#5,template
+please translate where is the railway station from english to tamil,TRANSLATION,validation,TRANSLATION/translate#5,template
+tamil translation of please call me back,TRANSLATION,validation,TRANSLATION/translate#6,template
+translate my message into arabic,TRANSLATION,validation,TRANSLATION/convert_lang#5,template
+translate my message into german,TRANSLATION,validation,TRANSLATION/convert_lang#5,template
+translate my message into kannada,TRANSLATION,validation,TRANSLATION/convert_lang#5,template
+translate my message into telugu,TRANSLATION,validation,TRANSLATION/convert_lang#5,template
+what does bonjour mean,TRANSLATION,validation,TRANSLATION/meaning#10,template
+what is the meaning of 'shukriya',TRANSLATION,validation,TRANSLATION/meaning#8,template
+bllue screen error on startup,WINDOWS_REPAIR,test,WINDOWS_REPAIR/performance#4,typo
+blue screen error on startup,WINDOWS_REPAIR,test,WINDOWS_REPAIR/performance#4,template
+dns server not responding,WINDOWS_REPAIR,test,WINDOWS_REPAIR/connectivity#6,template
+headphones problem on my pc,WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#6,template
+"help, my headphones is broken",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,template
+"help, my miuse stopped working",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,typo
+"help, my mouse stopped working",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,template
+"help, my sound won't connect",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,template
+"help, my usb poet is not detected",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,typo
+"help, my usb port is not detected",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,template
+"help, my webcam isn't working",WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#5,template
+internet keeps dropping every few minutes,WINDOWS_REPAIR,test,WINDOWS_REPAIR/connectivity#4,template
+my printer is offline,WINDOWS_REPAIR,test,WINDOWS_REPAIR/printer#1,template
+please fix the bluetooth probleem,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#5,typo
+please fix the bluetooth problem,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#5,template
+please fix the bluetooth problwm,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#5,typo
+please fix the hdmi output problem,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#5,template
+please fix the microphone problem,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#5,template
+repair my hdmi outout,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#2,typo
+repair my hdmi output,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#2,template
+repair my hdmi outut,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#2,typo
+repair my microphone,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#2,template
+repair my mouse,WINDOWS_REPAIR,test,WINDOWS_REPAIR/fix#2,template
+sound problem on my pc,WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#6,template
+the screen is flickering,WINDOWS_REPAIR,test,WINDOWS_REPAIR/audio_video#3,template
+usb port problem on my pc,WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#6,template
+why does excel keep crashing,WINDOWS_REPAIR,test,WINDOWS_REPAIR/app_crash#2,template
+why does file explorer keep crashing,WINDOWS_REPAIR,test,WINDOWS_REPAIR/app_crash#2,template
+why does the start menu keep crashing,WINDOWS_REPAIR,test,WINDOWS_REPAIR/app_crash#2,template
+why does windows update keep crashing,WINDOWS_REPAIR,test,WINDOWS_REPAIR/app_crash#2,template
+why does windows updaye keep crashing,WINDOWS_REPAIR,test,WINDOWS_REPAIR/app_crash#2,typo
+wifi problem on my pc,WINDOWS_REPAIR,test,WINDOWS_REPAIR/symptom#6,template
+100 percent disk usage all the time,WINDOWS_REPAIR,train,WINDOWS_REPAIR/performance#2,template
+bluetooth headset not working prooperly on windows 11,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#9,typo
+bluetooth headset not working properly on windows 11,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#9,template
+can you fix my bkuetooth,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,typo
+can you fix my bluetooth,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,template
+can you fix my display,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,template
+can you fix my printer,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,template
+can you fix my speakers,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,template
+can you fix my toucch screen,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,typo
+can you fix my touch screen,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#4,template
+cannot connect to the router,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#11,template
+computer freezes randomly,WINDOWS_REPAIR,train,WINDOWS_REPAIR/performance#3,template
+computer freezrs randomly,WINDOWS_REPAIR,train,WINDOWS_REPAIR/performance#3,typo
+diagnose my aduio,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#6,typo
+diagnose my audio,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#6,template
+diagnose my headphones,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#6,template
+diagnose my printer,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#6,template
+diagnose my soeakers,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#6,typo
+diagnose my speakers,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#6,template
+display not working properly on windows 11,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#9,template
+"excel hangs all the time, please fix it",WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#3,template
+"excel won't open, please fix it",WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#3,template
+fix my camera,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,template
+fix my camra,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,typo
+fix my internet,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,template
+fix my mouse,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,template
+fix my sound,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,template
+fix my touchhpad,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,typo
+fix my touchpad,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#0,template
+graphics driver keeps disconnecting,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,template
+graphics drvier keeps disconnecting,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,typo
+hdmi output not working properly on windows 11,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#9,template
+headdphones isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,typo
+headphones isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,template
+help me fix my camera,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,template
+help me fix my graphics driver,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,template
+help me fix my graphics drivr,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,typo
+help me fix my hdmi output,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,template
+help me fix my mouse,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,template
+help me fix my second monitor,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,template
+hepl me fix my hdmi output,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#7,typo
+iasue with my wifi,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,typo
+issue with my hdmi ouput,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,typo
+issue with my hdmi output,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,template
+issue with my headphones,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,template
+issue with my internet,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,template
+issue with my intrrnet,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,typo
+issue with my printer,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,template
+issue with my wifi,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#8,template
+limited connectivity on wifi,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#7,template
+microphone is not picking up my voice,WINDOWS_REPAIR,train,WINDOWS_REPAIR/audio_video#2,template
+my audio needs repair,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#8,template
+my audio needs repaor,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#8,typo
+my bluetooth has a problem,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#7,template
+my bluetooth has a prpblem,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#7,typo
+my bluetooth headset needs repair,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#8,template
+my bluetooth needs repair,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#8,template
+my display reesolution is wrong,WINDOWS_REPAIR,train,WINDOWS_REPAIR/audio_video#5,typo
+my display resolution is wrong,WINDOWS_REPAIR,train,WINDOWS_REPAIR/audio_video#5,template
+my ethernet has a problem,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#7,template
+my headphones have no audio,WINDOWS_REPAIR,train,WINDOWS_REPAIR/audio_video#1,template
+my internet needs repair,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#8,template
+my laptop can't find any wifi networks,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#3,template
+my laptop is very slow,WINDOWS_REPAIR,train,WINDOWS_REPAIR/performance#0,template
+my laptop keeps losing internet,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#9,template
+my laptop overheats and shuts down,WINDOWS_REPAIR,train,WINDOWS_REPAIR/performance#5,template
+my microphone has a problem,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#7,template
+my outlook won't open,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#1,template
+my pc is running slow after the update,WINDOWS_REPAIR,train,WINDOWS_REPAIR/performance#1,template
+my pc's audio isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,template
+my pc's keyboard keeps disconnecting,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,template
+my pc's microphone is not woorking,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,typo
+my pc's microphone is not working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,template
+my pc's sound is not detected,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,template
+my pc's usb port is not resopnding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,typo
+my pc's usb port is not responding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#3,template
+my sound has a problem,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#7,template
+my the start menu is not responding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#1,template
+my the taskbar hangs all the time,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#1,template
+my the taskbar hqngs all the time,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#1,typo
+my the taskbar is not responding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#1,template
+my windows update freezes every few minutes,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#1,template
+no internet access on my laptop,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#2,template
+no sound from my speakers,WINDOWS_REPAIR,train,WINDOWS_REPAIR/audio_video#0,template
+"outlook hangs all the time, please fix it",WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#3,template
+"outlook won't open, please fix it",WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#3,template
+"outook hangs all the time, please fix it",WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#3,typo
+print jobs are stuck in the queue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/printer#2,template
+print josb are stuck in the queue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/printer#2,typo
+printer keeps disconnecting,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,template
+printer not detected after windows update,WINDOWS_REPAIR,train,WINDOWS_REPAIR/printer#5,template
+printer spooler keeps stopping,WINDOWS_REPAIR,train,WINDOWS_REPAIR/printer#4,template
+pritner keeps disconnecting,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,typo
+resilve the sound issue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#9,typo
+resolbe the second monitor issue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#9,typo
+resolve the internet issue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#9,template
+resolve the second monitor issue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#9,template
+resolve the sound issue,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#9,template
+second monitor is not detected,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,template
+second monitor not working properly on windows 11,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#9,template
+second monitro is not detected,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,typo
+sound won't connect,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#1,template
+the pinter says it's out of paper but it isn't,WINDOWS_REPAIR,train,WINDOWS_REPAIR/printer#3,typo
+the printer says it's out of paper but it isn't,WINDOWS_REPAIR,train,WINDOWS_REPAIR/printer#3,template
+"the start menu freezes every few minutes, please fix it",WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#3,template
+troubleshoot my internet,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#3,template
+troubleshoot my keyboard,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#3,template
+troubleshoot my mouse,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#3,template
+troubleshoot my touch screen,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#3,template
+troubleshoot my wifi,WINDOWS_REPAIR,train,WINDOWS_REPAIR/fix#3,template
+vpn connected but no internet,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#10,template
+webcam shows a black screen,WINDOWS_REPAIR,train,WINDOWS_REPAIR/audio_video#6,template
+why my microphhone has stopped responding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,typo
+why my microphone has stopped responding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,template
+why my soumd isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,typo
+why my sound isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,template
+why my touch screen has stopped responding,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,template
+why my touch screen isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,template
+why my wifi isn't working,WINDOWS_REPAIR,train,WINDOWS_REPAIR/symptom#4,template
+wifi has no valid ip configuration,WINDOWS_REPAIR,train,WINDOWS_REPAIR/connectivity#8,template
+windows update failed with an error,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#4,template
+windows update is stuck at 0 percent,WINDOWS_REPAIR,train,WINDOWS_REPAIR/app_crash#5,template
+chrome is not responding,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/app_crash#0,template
+ethernet shows unidentified network,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/connectivity#5,template
+ethernet shows unidetnified network,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/connectivity#5,typo
+excel closes by itself,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/app_crash#0,template
+fix the audio,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,template
+fix the bluetooth,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,template
+fix the buletooth,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,typo
+fix the hdmi output,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,template
+fix the printer,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,template
+fix the printre,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,typo
+fix the wifi,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#1,template
+internet fix pelase,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,typo
+internet fix please,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,template
+my bluetooth headset won't connect,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#0,template
+my mouse isn't working,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#0,template
+my printer doesn't work anymore,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#0,template
+my speakers keeps dropping,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#0,template
+my touch screen is not detected,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#0,template
+outlook hangs all the time,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/app_crash#0,template
+printer fix please,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,template
+second monitor not detected,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/audio_video#4,template
+speakers fix please,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,template
+the display on my laptop has stopped responding,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#2,template
+the ethernet on my laprop has stopped responding,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#2,typo
+the ethernet on my laptop has stopped responding,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#2,template
+the sound on my laptop is acting up,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#2,template
+the start menu hangs all the time,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/app_crash#0,template
+the touch screen on my laptop isn't working,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#2,template
+the webcam on my laptop stopped working,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/symptom#2,template
+touchpad fix please,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,template
+toucphad fix please,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,typo
+wifi connected but pages won't load,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/connectivity#1,template
+wifi fix please,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/fix#10,template
+windows takes forever to boot,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/performance#6,template
+zoom freezes every few minutes,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/app_crash#0,template
+zoom frreezes every few minutes,WINDOWS_REPAIR,validation,WINDOWS_REPAIR/app_crash#0,typo

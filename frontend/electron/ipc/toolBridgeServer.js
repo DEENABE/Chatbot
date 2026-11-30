@@ -33,6 +33,7 @@ export async function createToolBridgeServer(ledger) {
         req.method !== 'POST' ||
         ![
           '/',
+          '/rpc',
           '/approve',
           '/mcp',
           '/cancel',
@@ -59,7 +60,31 @@ export async function createToolBridgeServer(ledger) {
       try {
         request = JSON.parse(body);
       } catch {
-        send(400, { error: 'Invalid JSON.' });
+        if (req.url === '/rpc') {
+          send(200, {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32700, errorCode: 'PARSE_ERROR', message: 'Parse error' },
+          });
+        } else {
+          send(400, { error: 'Invalid JSON.' });
+        }
+        return;
+      }
+      if (req.url === '/rpc') {
+        if (req.headers['x-model-route'] !== 'windows') {
+          send(403, {
+            error: 'Only the server-selected Windows Agent route may request computer tools.',
+          });
+          return;
+        }
+        const rpcResult = await ledger.router?.dispatchRpc(request, null);
+        if (rpcResult === null) {
+          res.writeHead(204);
+          res.end();
+        } else {
+          send(200, rpcResult);
+        }
         return;
       }
       if (!request || typeof request !== 'object' || Array.isArray(request)) {

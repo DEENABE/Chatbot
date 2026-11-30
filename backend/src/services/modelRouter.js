@@ -3,11 +3,15 @@ import { listInstalledModels, showModel, listLoadedModels } from './ollamaServic
 import { getDb } from '../db/connection.js';
 import { agentProfile, hintRank } from './agentProfiles.js';
 import { isRemoteModel } from './localModelPolicy.js';
+import { emptyModelListHint } from './ollamaModelStore.js';
 import {
   getHardwareProfile,
   getCachedHardwareProfile,
   inferencePlanForHardware,
+  modelArchitecture,
 } from './gpuProfile.js';
+import { isFeatureEnabled } from '../optimization/config.js';
+import { selectDynamicModelForTask } from '../optimization/ModelRoutingPolicy.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const TAG = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
@@ -50,6 +54,8 @@ export function normalizeDiscoveredModel(item, detail = {}) {
       detail.details?.quantization_level || item.details?.quantization_level || 'unknown',
     capabilities: capabilities.filter((value) => typeof value === 'string'),
     contextWindow: Number.isSafeInteger(context) ? context : null,
+    // Layer count and KV-cache cost per token, used to fit the model into GPU memory (null when unknown).
+    ...modelArchitecture(info),
     capabilityVerified: Array.isArray(detail.capabilities) || Array.isArray(item.capabilities),
     // Where the capability list came from: "ollama" (declared by /api/show now), "cached" (declared earlier for
     // the identical build, see discoverModels) or "unknown". Never inferred from a model name.
@@ -60,12 +66,22 @@ export function normalizeDiscoveredModel(item, detail = {}) {
   };
 }
 
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 5 * 60_000;
 // A failed /api/show (Ollama busy loading a model, 8 s timeout) must not hide an installed model for a full
 // cache period, so a partial result is re-queried soon.
 const PARTIAL_CACHE_TTL_MS = 5_000;
 // Last successful /api/show result per model id. Used only when the digest of the installed build is unchanged.
 const lastVerified = new Map();
+
+/** Non-blocking synchronous lookup of already-discovered model metadata (size, layers, kvBytesPerToken). */
+export function getCachedModelMeta(modelId) {
+  if (!modelId || typeof modelId !== 'string') return null;
+  const match = (list) =>
+    (Array.isArray(list) ? list : []).find(
+      (item) => item?.id === modelId || item?.id === `${modelId}:latest`,
+    ) || null;
+  return match(cached?.models) || lastVerified.get(modelId) || lastVerified.get(`${modelId}:latest`) || null;
+}
 
 /** Seed the "same build, verified earlier" memory, e.g. from the persisted registry snapshot after a restart. */
 export function rememberVerifiedModels(models = []) {
@@ -120,6 +136,8 @@ export async function discoverModels({
               quantization: earlier.quantization,
               capabilities: [...earlier.capabilities],
               contextWindow: earlier.contextWindow ?? null,
+              layers: earlier.layers ?? null,
+              kvBytesPerToken: earlier.kvBytesPerToken ?? null,
               capabilityVerified: true,
               capabilitySource: 'cached',
               showFailed: true,
@@ -239,6 +257,18 @@ export function validateModelPreferences(value, models) {
 }
 
 const order = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
+// The house default for everyday chat when nothing is pinned: an installed Qwen 3.5 that fits the
+// memory estimate is chosen before the size / GPU-fit heuristics (override with DEFAULT_CHAT_MODEL).
+const defaultChatModel = () =>
+  String(process.env.DEFAULT_CHAT_MODEL ?? 'qwen3.5')
+    .trim()
+    .toLowerCase();
+const defaultChatRank = (item) => {
+  const wanted = defaultChatModel();
+  return wanted && !CODE_MODEL.test(item.id) && String(item.id).toLowerCase().startsWith(wanted)
+    ? 0
+    : 1;
+};
 const CODE_MODEL = /coder|codellama|starcoder|codestral|codegemma|devstral/i;
 export const codeModelRank = (item) => (CODE_MODEL.test(`${item.id} ${item.family}`) ? 1 : 0);
 
@@ -250,6 +280,10 @@ export function selectModelRoute({
   hasImages = false,
   requestedModel,
   agentId,
+  intent = null,
+  complexity = null,
+  willMerge = false,
+  isTeaching = false,
   totalMemory = os.totalmem(),
   freeMemory = os.freemem(),
   hardware,
@@ -282,8 +316,41 @@ export function selectModelRoute({
         ? 0
         : 1
       : 0;
+  // Without a saved or requested choice, everyday chat uses the default chat model when it is installed and fits.
+  // A specialist agent whose recommended family is installed (Documents → Gemma, Repair → Phi) keeps its own pick.
+  const specialistHinted =
+    agent &&
+    agent.id !== 'general-chat' &&
+    fitting.some((item) => Number.isFinite(hintRank(agent, item)));
+  // Phase 3: Complexity- and intent-aware dynamic model tier selection when no explicit user pin
+  // or specialist agent hint (Document -> Gemma, Repair -> Phi, App Automation -> Ministral) overrides it.
+  // Always verified against fitting local installed models.
+  const keepSpecialistHint =
+    specialistHinted && !['os-control', 'software-install'].includes(agent?.id);
+  const dynamicPick =
+    isFeatureEnabled('modelRouter') &&
+    !keepSpecialistHint &&
+    (intent || complexity)
+      ? selectDynamicModelForTask({
+          models: fitting,
+          intent: intent || 'GENERAL_QA',
+          complexity: complexity || 'NORMAL',
+          hasTools: route === 'windows',
+          hasImages,
+          willMerge,
+          isTeaching,
+          agentId: agent?.id || null,
+        })
+      : null;
+  const defaultPin =
+    dynamicPick?.model ||
+    (route === 'general' && !hasImages && !specialistHinted
+      ? fitting.find((item) => defaultChatRank(item) === 0)?.id || ''
+      : '');
   const routePin =
-    preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] || requestedModel;
+    preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] ||
+    requestedModel ||
+    defaultPin;
   const agentPin = agent ? preferences.agentModels?.[agent.id] || '' : '';
   // Explicit choices win, most specific first: the agent's own pin, then the General / Windows model.
   const pins = [agentPin, routePin].filter(Boolean);
@@ -294,7 +361,14 @@ export function selectModelRoute({
   for (const tag of pins) {
     selected = fitting.find((item) => matches(item, tag));
     if (selected) {
-      source = tag === agentPin ? 'pinned-agent' : 'pinned';
+      source =
+        tag === agentPin
+          ? 'pinned-agent'
+          : tag === defaultPin
+            ? dynamicPick
+              ? `auto-tier:${dynamicPick.tier}`
+              : 'default'
+            : 'pinned';
       break;
     }
   }
@@ -329,11 +403,14 @@ export function selectModelRoute({
       'No installed local model with the required capabilities fits the available memory estimate. Close other memory-heavy apps or install a smaller local model. No computer action was performed.',
       503,
     );
-  if (!selected)
+  if (!selected) {
+    // Ollama answering with no models at all usually means it reads another models folder.
+    const hint = models.length ? '' : emptyModelListHint();
     throw fail(
-      `No installed local model supports ${required.join(' and ')} for the ${route === 'windows' ? 'Windows Agent' : 'General'} route. No computer action was performed.`,
+      `No installed local model supports ${required.join(' and ')} for the ${route === 'windows' ? 'Windows Agent' : 'General'} route. ${hint ? `${hint} ` : ''}No computer action was performed.`,
       503,
     );
+  }
   const requestedContext = Math.min(
     preferences.contextWindow || 8192,
     selected.contextWindow || 8192,
@@ -344,6 +421,8 @@ export function selectModelRoute({
         modelSizeBytes: selected.size,
         modelContextWindow: selected.contextWindow || 8192,
         modelId: selected.id,
+        modelLayers: selected.layers || 0,
+        kvBytesPerToken: selected.kvBytesPerToken || 0,
       })
     : null;
   const contextWindow = inference?.contextWindow || requestedContext;
@@ -356,7 +435,8 @@ export function selectModelRoute({
       (a, b) =>
         codeModelRank(a) - codeModelRank(b) ||
         Number(/^qwen/i.test(b.family) || /^qwen/i.test(b.id)) -
-          Number(/^qwen/i.test(a.family) || /^qwen/i.test(a.id)) || a.size - b.size,
+          Number(/^qwen/i.test(a.family) || /^qwen/i.test(a.id)) ||
+        a.size - b.size,
     );
   const general =
     generalCandidates.find((item) => item.id === preferences.generalModel) || generalCandidates[0];
@@ -385,6 +465,8 @@ export function selectModelRoute({
       freeBytes: hardware?.memory?.freeBytes ?? freeMemory,
       modelDiskBytes: selected.size,
     },
+    modelLayers: selected.layers || null,
+    kvBytesPerToken: selected.kvBytesPerToken || null,
     capabilities: selected.capabilities,
     thinking: preferences.thinking !== false,
     // Agent routing (additive): which agent asked, how the model was chosen, and the next-best eligible model.

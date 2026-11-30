@@ -5,6 +5,7 @@ import { OUTPUT_MIME, withExtension } from './formats.js';
 import { findSoffice, sofficeConvert } from './libreoffice.js';
 import { blocksToHtml, renderDocument, writeXlsx } from './generation.js';
 import { display, toNumber } from './values.js';
+import { parseRichBlocks } from '../lib/documentFormatter.js';
 
 /**
  * Conversion registry: explicit source → target pairs, each with the engine it
@@ -15,8 +16,11 @@ import { display, toNumber } from './values.js';
 const TEXTY = ['.txt', '.md'];
 const SHEETS = ['.xlsx', '.xlsm', '.xls', '.csv', '.tsv'];
 
+const MAX_VISUAL_TABLE_ROWS = 1000;
+
 /** Block model for a parsed document (used by several converters). */
-export function documentBlocks(doc) {
+export function documentBlocks(doc, { maxTableRows = MAX_VISUAL_TABLE_ROWS } = {}) {
+  const capRows = (rows) => (maxTableRows > 0 && rows.length > maxTableRows ? rows.slice(0, maxTableRows) : rows);
   if (doc.kind === 'pdf') {
     const blocks = [];
     for (const p of doc.pages) {
@@ -33,29 +37,73 @@ export function documentBlocks(doc) {
           italic: true,
         });
       for (const para of paras) blocks.push({ type: 'paragraph', text: para });
-      for (const t of tablesHere)
+      for (const t of tablesHere) {
+        const sliced = capRows(t.rows);
         blocks.push({
           type: 'table',
           columns: t.columns,
-          rows: t.rows.map((r) => r.values.map(display)),
+          rows: sliced.map((r) => r.values.map(display)),
         });
+        if (t.rows.length > sliced.length)
+          blocks.push({
+            type: 'paragraph',
+            italic: true,
+            text: `Showing first ${sliced.length.toLocaleString('en-IN')} of ${t.rows.length.toLocaleString('en-IN')} rows (convert to XLSX or CSV for all rows).`,
+          });
+      }
     }
     return blocks;
   }
+  if (doc.ext === '.md' && doc.text) {
+    return parseRichBlocks(doc.text, { stripChatUi: false }).flatMap((b) => {
+      if (b.type === 'table') {
+        const sliced = capRows(b.rows || []);
+        const out = [{ type: 'table', columns: b.columns, rows: sliced }];
+        if ((b.rows?.length || 0) > sliced.length)
+          out.push({
+            type: 'paragraph',
+            italic: true,
+            text: `Showing first ${sliced.length.toLocaleString('en-IN')} of ${b.rows.length.toLocaleString('en-IN')} rows.`,
+          });
+        return out;
+      }
+      return [b];
+    });
+  }
   if (doc.blocks) {
-    return doc.blocks.map((b) =>
-      b.type === 'list'
-        ? { type: 'bullets', items: b.items }
-        : b.type === 'table'
-          ? { type: 'table', columns: b.columns, rows: b.rows }
-          : { type: b.type, level: b.level, text: b.text },
-    );
+    return doc.blocks.flatMap((b) => {
+      if (b.type === 'list') return [{ type: 'bullets', items: b.items }];
+      if (b.type === 'table') {
+        const sliced = capRows(b.rows || []);
+        const out = [{ type: 'table', columns: b.columns, rows: sliced }];
+        if ((b.rows?.length || 0) > sliced.length)
+          out.push({
+            type: 'paragraph',
+            italic: true,
+            text: `Showing first ${sliced.length.toLocaleString('en-IN')} of ${b.rows.length.toLocaleString('en-IN')} rows.`,
+          });
+        return out;
+      }
+      return [{ type: b.type, level: b.level, text: b.text }];
+    });
   }
   if (doc.tables.length)
-    return doc.tables.flatMap((t) => [
-      ...(doc.tables.length > 1 ? [{ type: 'heading', level: 2, text: t.name }] : []),
-      { type: 'table', columns: t.columns, rows: t.rows.map((r) => r.values.map(display)) },
-    ]);
+    return doc.tables.flatMap((t) => {
+      const sliced = capRows(t.rows);
+      return [
+        ...(doc.tables.length > 1 ? [{ type: 'heading', level: 2, text: t.name }] : []),
+        { type: 'table', columns: t.columns, rows: sliced.map((r) => r.values.map(display)) },
+        ...(t.rows.length > sliced.length
+          ? [
+              {
+                type: 'paragraph',
+                italic: true,
+                text: `Showing first ${sliced.length.toLocaleString('en-IN')} of ${t.rows.length.toLocaleString('en-IN')} rows (convert to XLSX or CSV for all rows).`,
+              },
+            ]
+          : []),
+      ];
+    });
   return String(doc.text || '')
     .split(/\n{2,}/)
     .filter((x) => x.trim())
@@ -86,24 +134,56 @@ function needTables(doc) {
     );
 }
 
+const stripMarkdownSyntax = (line) =>
+  String(line || '')
+    .replace(/^\s*(?:>+\s*|[-*+•]\s+|\d+[.)]\s+)/g, '')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(^|[^\w])\*([^*\n]+)\*(?=[^\w]|$)/g, '$1$2')
+    .replace(/(^|[^\w])_([^_\n]+)_(?=[^\w]|$)/g, '$1$2')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/[*`]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const textExpect = (doc) => {
+  if (doc.kind === 'spreadsheet' && doc.tables?.length) {
+    const first = doc.tables[0];
+    const samples = [
+      ...(first.columns || []).filter((c) => String(c || '').trim().length >= 3).slice(0, 3),
+      ...(first.rows?.[0]?.values || [])
+        .map((v) => String(display(v) || '').trim())
+        .filter((s) => s.length >= 4 && /[a-z]/i.test(s))
+        .slice(0, 2),
+    ].map((s) => s.slice(0, 40));
+    return { contains: [...new Set(samples)] };
+  }
   const words = String(doc.text || '')
     .split(/\n+/)
     .filter((l) => !l.includes('\t')) // table rows: cell spacing differs per format
-    .map((l) =>
-      l
-        .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
+    .map((l) => l.trim())
     .filter(
       (l) =>
-        l.length >= 12 && /[a-z]/i.test(l) && !/^--- Page \d+ ---$/.test(l) && !/^#+\s/.test(l),
-    );
+        !/^--- Page \d+ ---$/.test(l) &&
+        !/^Sheet:\s/i.test(l) &&
+        !/^#+\s/.test(l) &&
+        !/^```/.test(l) &&
+        !/^[-*_]{3,}$/.test(l) &&
+        !/^\|?[\s:-]+\|[\s|:-]*$/.test(l),
+    )
+    .map(stripMarkdownSyntax)
+    .filter((l) => l.length >= 12 && /[a-z]/i.test(l));
   return {
-    contains: [words[0], words[Math.floor(words.length / 2)], words.at(-1)]
-      .filter(Boolean)
-      .map((s) => s.slice(0, 40)),
+    contains: [
+      ...new Set(
+        [words[0], words[Math.floor(words.length / 2)], words.at(-1)]
+          .filter(Boolean)
+          .map((s) => s.slice(0, 40)),
+      ),
+    ],
   };
 };
 
@@ -168,16 +248,22 @@ reg(['.docx', '.doc'], 'pdf', {
   run: async (ctx) => {
     const { doc, original, signal } = ctx;
     const soffice = ctx.soffice === undefined ? findSoffice() : ctx.soffice;
+    let sofficeFallbackReason = '';
     if (original && soffice) {
-      const buffer = await sofficeConvert(original.path, doc.ext, 'pdf', { soffice, signal });
-      return [
-        {
-          ext: 'pdf',
-          buffer,
-          expectations: textExpect(doc),
-          notes: ['Converted with LibreOffice (layout kept as closely as LibreOffice renders it).'],
-        },
-      ];
+      try {
+        const buffer = await sofficeConvert(original.path, doc.ext, 'pdf', { soffice, signal });
+        return [
+          {
+            ext: 'pdf',
+            buffer,
+            expectations: textExpect(doc),
+            notes: ['Converted with LibreOffice (layout kept as closely as LibreOffice renders it).'],
+          },
+        ];
+      } catch (error) {
+        if (error?.code === 'CANCELLED' || signal?.aborted || doc.ext === '.doc') throw error;
+        sofficeFallbackReason = error?.message || 'LibreOffice failed';
+      }
     }
     if (doc.ext === '.doc')
       throw new DocIntelError(
@@ -185,11 +271,13 @@ reg(['.docx', '.doc'], 'pdf', {
         'Legacy .doc files need LibreOffice installed to convert.',
         { status: 503 },
       );
-    const out = await rendered('pdf', doc, {}, ctx.pdfOptions);
+    const out = await rendered('pdf', doc, {}, { ...(ctx.pdfOptions || {}), signal });
     out.notes = [
-      original
-        ? 'LibreOffice is not installed, so the PDF was rebuilt from the document text: headings, lists and tables are kept; fonts, images, columns and exact page breaks are not.'
-        : 'The original file is no longer stored, so the PDF was rebuilt from the extracted text: fonts, images and exact layout are not kept.',
+      sofficeFallbackReason
+        ? `LibreOffice could not convert this file (${sofficeFallbackReason}), so the PDF was built directly from the document content.`
+        : original
+          ? 'LibreOffice is not installed, so the PDF was rebuilt from the document text: headings, lists and tables are kept; fonts, images, columns and exact page breaks are not.'
+          : 'The original file is no longer stored, so the PDF was rebuilt from the extracted text: fonts, images and exact layout are not kept.',
     ];
     return [out];
   },
@@ -322,11 +410,31 @@ reg(['.csv', '.tsv', '.json', '.xls'], 'xlsx', {
   },
 });
 reg(SHEETS, 'pdf', {
-  engine: 'browser-or-libreoffice',
+  engine: 'libreoffice-or-browser',
   notes: [
-    'Spreadsheet → PDF is a printable report of the cell values (formulas show their results).',
+    'Spreadsheet → PDF keeps exact Excel formatting and recalculated formulas via LibreOffice when installed (for sheets up to 2,000 rows); otherwise renders a Landscape printable report.',
   ],
-  run: async ({ doc }, opts) => [await rendered('pdf', doc, {}, opts?.pdfOptions)],
+  run: async (ctx) => {
+    const { doc, original, signal, soffice } = ctx;
+    const totalRows = (doc.tables || []).reduce((n, t) => n + (t.rows?.length || 0), 0);
+    const lo = soffice === undefined ? await findSoffice() : soffice;
+    if (original?.path && lo && totalRows <= 2000) {
+      try {
+        const buffer = await sofficeConvert(original.path, doc.ext, 'pdf', { signal, soffice: lo });
+        return [
+          {
+            ext: 'pdf',
+            buffer,
+            expectations: textExpect(doc),
+            notes: ['Converted with LibreOffice Calc (original Excel formatting and formulas preserved).'],
+          },
+        ];
+      } catch {
+        // Fall back to the Landscape HTML→PDF report if LibreOffice fails.
+      }
+    }
+    return [await rendered('pdf', doc, {}, ctx.pdfOptions)];
+  },
 });
 reg(SHEETS, 'docx', {
   engine: 'built-in',
@@ -344,6 +452,24 @@ for (const target of ['docx', 'pdf', 'html', 'txt', 'md'])
   reg(TEXTY.concat(['.json']), target, {
     engine: target === 'pdf' ? 'browser-or-libreoffice' : 'built-in',
     run: async ({ doc }, opts) => [await rendered(target, doc, {}, opts?.pdfOptions)],
+  });
+
+// ---- RTF, presentations, markup: rebuilt from the extracted content ----
+const REBUILT = ['.rtf', '.pptx', '.ppt', '.html', '.htm', '.xml', '.log', '.yaml', '.yml'];
+for (const target of ['docx', 'pdf', 'html', 'txt', 'md'])
+  reg(REBUILT, target, {
+    engine: target === 'pdf' ? 'browser-or-libreoffice' : 'built-in',
+    notes: ['Rebuilt from the extracted text and tables: fonts, images and exact layout are not kept.'],
+    run: async ({ doc }, opts) => [await rendered(target, doc, {}, opts?.pdfOptions)],
+  });
+reg(['.rtf'], 'xlsx', { engine: 'built-in', run: async ({ doc }) => (needTables(doc), [await rendered('xlsx', doc)]) });
+
+// ---- PowerPoint from any readable file: headings open slides, tables split across slides ----
+for (const source of ['.pdf', '.docx', '.doc', '.rtf', '.txt', '.md', '.json', '.xlsx', '.xlsm', '.xls', '.csv', '.tsv', '.html', '.htm'])
+  reg([source], 'pptx', {
+    engine: 'built-in',
+    notes: ['Slides are built from the content (one topic or table part per slide); the original page layout is not kept.'],
+    run: async ({ doc }) => [await rendered('pptx', doc)],
   });
 
 function tableJson(t) {
@@ -383,13 +509,19 @@ const csvCell = (v) =>
     : String(v);
 
 async function rendered(format, doc, expect = {}, pdfOptions) {
-  const blocks = documentBlocks(doc);
+  const maxTableRows = format === 'xlsx' ? 0 : format === 'pptx' ? 120 : MAX_VISUAL_TABLE_ROWS;
+  const blocks = documentBlocks(doc, { maxTableRows });
   const title = doc.metadata?.title || doc.name.replace(/\.[^.]+$/, '');
   const { buffer, notes } = await renderDocument(format, { title, blocks }, pdfOptions);
   const expectations = { ...textExpect(doc), ...expect };
   if (format === 'md' || format === 'txt' || format === 'html') delete expectations.tables;
   return { ext: format, buffer, notes, expectations };
 }
+
+// JSON Lines converts like JSON (its records are already a table).
+for (const [key, def] of [...REGISTRY])
+  if (key.startsWith('.json>'))
+    for (const ext of ['.jsonl', '.ndjson']) REGISTRY.set(`${ext}>${key.slice('.json>'.length)}`, def);
 
 /** All supported targets for a source extension. */
 export function supportedTargets(ext) {
@@ -426,7 +558,11 @@ export async function convertDocument({
     );
   }
   if (original) await fs.access(original.path).catch(() => (original = null));
-  const outputs = await def.run({ doc, original, signal, soffice, pdfOptions }, { pdfOptions });
+  const mergedPdfOptions = { ...(pdfOptions || {}), ...(signal ? { signal } : {}) };
+  const outputs = await def.run(
+    { doc, original, signal, soffice, pdfOptions: mergedPdfOptions },
+    { pdfOptions: mergedPdfOptions },
+  );
   return outputs.map((o) => ({
     ...o,
     name: withExtension(`${doc.name.replace(/\.[^.]+$/, '')}${o.suffix || ''}`, o.ext),

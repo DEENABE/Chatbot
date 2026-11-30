@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { percentValue, executionModeLabel } from '../utils/metricsDisplay.js';
 import { ChevronDown, Circle, BarChart2 } from 'lucide-react';
 import WindowControls from './WindowControls.jsx';
+import UserAvatar from './UserAvatar.jsx';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
 import { presets } from '../animations/presets.js';
@@ -9,6 +10,8 @@ import { presets } from '../animations/presets.js';
 export default function Topbar({ section = 'Chat' }) {
   const tab = useNavStore((state) => state.tab);
   const setTab = useNavStore((state) => state.setTab);
+  const openSettings = useNavStore((state) => state.openSettings);
+  const user = useAppStore((state) => state.user);
   const models = useAppStore((state) => state.models);
   const selectedModelId = useAppStore((state) => state.selectedModelId);
   const selectModel = useAppStore((state) => state.selectModel);
@@ -16,8 +19,8 @@ export default function Topbar({ section = 'Chat' }) {
   const isModelsLoading = useAppStore((state) => state.isModelsLoading);
 
   const windowMode = useAppStore((state) => state.windowMode);
-  const selectedAgentProfile = useAppStore((state) => state.selectedAgentProfile);
-  const selectAgentProfile = useAppStore((state) => state.selectAgentProfile);
+  const transcriptWidth = useAppStore((state) => state.transcriptWidth);
+  const setTranscriptWidth = useAppStore((state) => state.setTranscriptWidth);
 
   const settings = useAppStore((state) => state.settings);
 
@@ -170,22 +173,21 @@ export default function Topbar({ section = 'Chat' }) {
           )}
         </div>
 
-        {/* Agent Persona dropdown */}
+        {/* Transcript Width dropdown */}
         <div className={`relative items-center ${tab === 'coding' ? 'hidden' : 'flex'}`}>
           <select
-            value={selectedAgentProfile}
-            onChange={(e) => selectAgentProfile(e.target.value)}
+            value={transcriptWidth}
+            onChange={(e) => setTranscriptWidth(e.target.value)}
             className="w-[6.75rem] appearance-none truncate rounded-xl border border-white/10 bg-[#09090a]/80 py-1.5 pl-2.5 pr-7 text-xs text-stone-200 outline-none cursor-pointer sm:w-auto sm:pl-3 sm:pr-8"
             style={{
               borderColor: 'rgba(255,255,255,0.08)',
-              focusBorderColor: accent,
             }}
-            title="Choose active agent"
+            title="Transcript width: Wide, Normal, or Narrow"
+            aria-label="Transcript width"
           >
-            <option value="default">Chanakya Core</option>
-            <option value="coder">Coder Agent</option>
-            <option value="writer">Writer Agent</option>
-            <option value="analyst">Analyst Agent</option>
+            <option value="wide">Wide</option>
+            <option value="normal">Normal</option>
+            <option value="narrow">Narrow</option>
           </select>
           <ChevronDown
             size={11}
@@ -195,7 +197,7 @@ export default function Topbar({ section = 'Chat' }) {
 
         <span
           className="hidden min-w-0 truncate text-[10px] text-stone-500 lg:inline"
-          title="Model routes are selected in Settings"
+          title="Choose the chat model next to the message box"
         >
           Automatic model routing
         </span>
@@ -212,6 +214,18 @@ export default function Topbar({ section = 'Chat' }) {
             }
           />
         </div>
+
+        {user && (
+          <button
+            type="button"
+            onClick={() => openSettings('profile')}
+            title="Profile"
+            aria-label="Open profile"
+            className="hidden shrink-0 rounded-full transition-opacity hover:opacity-80 min-[420px]:block cursor-pointer"
+          >
+            <UserAvatar className="h-6 w-6 rounded-full text-[10px]" />
+          </button>
+        )}
 
         <hr className="mx-1 hidden h-4 border-l border-white/5 sm:block" />
 

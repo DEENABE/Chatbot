@@ -1,0 +1,47 @@
+# Chanakya AI — Document Intelligence, RAG, Chat & Translator (Office Bundle)
+
+Standalone localhost bundle split from Chanakya AI, containing **all four local AI modules**:
+
+- **Document Intelligence (`backend/src/docintel/`, `backend/src/fileagent/`, `backend/pyworker/`)** — exact spreadsheet analysis, PDF/Word/PowerPoint/CSV/Excel parsing & OCR, charts, report & document generation/conversion, dataset comparison/audit/edit, folder/project analysis, and paginated results.
+- **RAG & Knowledge Base (`backend/src/docqa/`, `backend/src/services/vectorService.js`, `backend/src/lib/chunking/`)** — LanceDB vector search + SQLite structured table store, resumable chunked file & folder uploads (click or drag-and-drop), ZIP/RAR archive extraction, folder hierarchy scoping, multi-document QA, and grounded citation verification.
+- **Chatting & Chat Memory (`backend/src/routes/chat.js`, `backend/src/memory/`, `backend/src/intelligence/`, `backend/src/routes/history.js`)** — streaming Ollama chat, automatic model routing, multi-model answer merging, conversation branching/editing/regeneration, earlier-chat recall, long-term/short-term memory, and voice input.
+- **Local Translator & Document Translation (`backend/src/routes/translate.js`, `backend/src/services/documentTranslationService.js`, `frontend/src/translator/TranslatorPanel.jsx`, `indictrans-service/`)** — translate text or **any uploaded document** (PDF, Word, Excel, PowerPoint, CSV, TSV, TXT, MD, RTF, HTML, XML, JSON, YAML) between **English, Hindi, Tamil, Kannada, Telugu, and Malayalam**; returns the translated response immediately AND generates downloadable translated documents (`.docx`, `.pdf`, `.xlsx`, `.pptx`, `.txt`, `.md`, `.html`, `.csv`, `.json`). Works in both the dedicated **Translator** tab and directly in **Chat** when attaching documents.
+
+## Prerequisites
+
+- **Node.js 20+**
+- **Ollama** running locally on `http://127.0.0.1:11434` (with at least one chat model and `nomic-embed-text` for RAG embeddings)
+- *(Optional, recommended for best offline Indian-language translation)* **IndicTrans2** — double-click `indictrans-service\setup-translator.cmd` once on the target PC (or copy your `models\` folder into `indictrans-service\models\` first for offline setup). Even without IndicTrans2 installed, the Translator works immediately using your local Ollama model automatically!
+- *(Optional, recommended for advanced Excel/PDF Document Intelligence)* **Python 3.10+** — run `backend\pyworker\setup-pyworker.cmd`
+
+## Quick Start (Office / Localhost)
+
+```bash
+cd doc-chat-rag
+npm install
+```
+
+### Development (runs all 4 modules — Chat, RAG, Doc Intelligence & Translator)
+
+```bash
+npm run dev
+```
+
+- Frontend UI: `http://localhost:5173`
+- Backend API: `http://127.0.0.1:3001`
+- IndicTrans2 (auto-started automatically by the backend if installed, otherwise seamless Ollama fallback): `http://127.0.0.1:8100`
+
+### Production (single localhost server)
+
+```bash
+npm run build
+npm start
+```
+
+- App & API served together at `http://127.0.0.1:3001`
+
+## Tests
+
+```bash
+npm test
+```

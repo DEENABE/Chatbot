@@ -21,14 +21,16 @@ test('workspace ownership, active selection and restart persistence use real SQL
   const directoryTwo = path.join(fixtureRoot, 'root-two');
   await fs.mkdir(directoryOne);
   await fs.mkdir(directoryTwo);
-  const { registerUser } = await import('./authService.js');
-  const user = (
-    await registerUser(
-      `workspace_${randomUUID().slice(0, 8)}`,
-      'Workspace test',
-      'Fixture-password-123',
-    )
-  ).id;
+  const { registerUser, getUserProfileStats, loginUser } = await import('./authService.js');
+  const registered = await registerUser(
+    `workspace_${randomUUID().slice(0, 8)}`,
+    'Workspace test',
+    'Fixture-password-123',
+    'Engineering',
+  );
+  assert.equal(registered.role, 'User');
+  assert.equal(registered.department, 'Engineering');
+  const user = registered.id;
   const { updateUserProfile, getUserById } = await import('./authService.js');
   await updateUserProfile(user, {
     displayName: 'Updated profile',
@@ -46,7 +48,15 @@ test('workspace ownership, active selection and restart persistence use real SQL
   assert.equal(profile.email, null);
   assert.equal(profile.department, null);
   assert.equal(profile.displayName, 'Updated profile');
-  assert.equal(profile.role, 'Employee');
+  assert.equal(profile.role, 'User');
+  const initialStats = await getUserProfileStats(user);
+  assert.equal(initialStats.user.role, 'User');
+  assert.deepEqual(initialStats.stats, { chats: 0, folders: 0, docs: 0, facts: 0 });
+  // Only an explicit DB Admin account logs in as Admin; everyone else stays User.
+  db.prepare("UPDATE users SET role = 'Admin' WHERE id = ?").run(user);
+  const adminLogin = await loginUser(registered.username, 'Fixture-password-123');
+  assert.equal(adminLogin.role, 'Admin');
+  db.prepare("UPDATE users SET role = 'User' WHERE id = ?").run(user);
   await assert.rejects(updateUserProfile(user, { displayName: ' ' }), /required/);
   await assert.rejects(updateUserProfile(user, { email: 'invalid email' }), /valid email/);
   const stranger = randomUUID();

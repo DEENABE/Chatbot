@@ -31,7 +31,7 @@ transcribeRouter.post(
     const audioPath = path.join(config.uploadDir, `voice-${randomUUID()}.wav`);
     try {
       await fs.writeFile(audioPath, request.file.buffer);
-      const text = await transcribeLocalWav(audioPath);
+      const text = await transcribeLocalWav(audioPath, { culture: request.body?.language });
       response.json({ text });
     } catch (error) {
       next(error);

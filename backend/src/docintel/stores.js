@@ -139,13 +139,70 @@ export class ResultStore {
  * are kept for 1 hour.
  */
 export class JobRegistry {
-  constructor({ keepMs = 60 * 60 * 1000, maxActivePerUser = 3 } = {}) {
+  /**
+   * `store` (optional, services/jobStore.js): records each job's status in SQLite so a restart
+   * shows it as interrupted instead of losing it (OPS-01). Results are never stored.
+   */
+  constructor({ keepMs = 60 * 60 * 1000, maxActivePerUser = 3, store = null } = {}) {
     this.jobs = new Map();
     this.keepMs = keepMs;
     this.maxActivePerUser = maxActivePerUser;
+    this.store = store;
   }
 
-  start(userId, kind, run) {
+  record(job) {
+    if (!this.store) return;
+    try {
+      this.store.save({
+        id: job.id,
+        userId: job.userId,
+        source: 'document',
+        kind: job.kind,
+        label: job.label,
+        status: job.status,
+        progress: job.progress,
+        error: job.error,
+        createdAt: job.createdAt,
+        finishedAt: job.finishedAt || null,
+      });
+    } catch (error) {
+      console.warn('[docintel] could not save job state:', error.message);
+    }
+  }
+
+  /** A job of an earlier process, read back from the store in the same shape as a live one. */
+  stored(userId, id) {
+    if (!this.store) return null;
+    try {
+      const r = this.store.get(id);
+      if (!r || r.source !== 'document' || r.userId !== String(userId)) return null;
+      return {
+        id: r.id,
+        userId,
+        kind: r.kind,
+        label: r.label,
+        status: r.status,
+        progress: r.progress || { percent: 0, message: '' },
+        result: null,
+        error: r.error,
+        createdAt: r.createdAt,
+        finishedAt: r.finishedAt,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Startup only: document jobs a previous process left running become interrupted. */
+  recover() {
+    if (!this.store) return 0;
+    const count = this.store.interruptActive('document').length;
+    this.prune();
+    return count;
+  }
+
+  /** `label` is a short human title for the task monitor (no document content). */
+  start(userId, kind, run, { label = '' } = {}) {
     this.prune();
     const active = [...this.jobs.values()].filter(
       (j) => j.userId === userId && j.status === 'running',
@@ -162,6 +219,7 @@ export class JobRegistry {
       id,
       userId,
       kind,
+      label: String(label || '').slice(0, 120),
       status: 'running',
       progress: { percent: 0, message: 'Starting' },
       createdAt: Date.now(),
@@ -170,9 +228,11 @@ export class JobRegistry {
       error: null,
     };
     this.jobs.set(id, job);
+    this.record(job);
     const progress = (percent, message) => {
-      if (job.status === 'running')
-        job.progress = { percent: Math.max(0, Math.min(100, Math.round(percent))), message };
+      if (job.status !== 'running') return;
+      job.progress = { percent: Math.max(0, Math.min(100, Math.round(percent))), message };
+      this.record(job);
     };
     Promise.resolve()
       .then(() => run({ signal: controller.signal, progress }))
@@ -192,25 +252,30 @@ export class JobRegistry {
         if (!(error instanceof DocIntelError) && !controller.signal.aborted)
           console.error('[docintel] job failed:', error);
       })
-      .finally(() => (job.finishedAt = Date.now()));
+      .finally(() => {
+        job.finishedAt = Date.now();
+        this.record(job);
+      });
     return job;
   }
 
   get(userId, id) {
     const job = this.jobs.get(id);
-    return job && job.userId === userId ? job : null;
+    if (job) return job.userId === userId ? job : null;
+    return this.stored(userId, id);
   }
 
   cancel(userId, id) {
     const job = this.get(userId, id);
     if (!job) return null;
-    if (job.status === 'running') {
+    if (job.status === 'running' && job.controller) {
       job.controller.abort(
         new DocIntelError('CANCELLED', 'Cancelled by the user.', { status: 499 }),
       );
       job.status = 'cancelled';
       job.error = { code: 'CANCELLED', message: 'Cancelled by the user.' };
       job.finishedAt = Date.now();
+      this.record(job);
     }
     return job;
   }
@@ -227,8 +292,45 @@ export class JobRegistry {
     };
   }
 
+  /** Status of this user's jobs for the task monitor, newest first. No results (they can be large). */
+  list(userId) {
+    this.prune();
+    const byId = new Map();
+    if (this.store) {
+      try {
+        for (const r of this.store.list(userId, 'document')) {
+          const job = this.stored(userId, r.id);
+          if (job) byId.set(job.id, job);
+        }
+      } catch (error) {
+        console.warn('[docintel] could not read stored jobs:', error.message);
+      }
+    }
+    for (const j of this.jobs.values()) if (j.userId === userId) byId.set(j.id, j);
+    return [...byId.values()]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((j) => ({
+        id: j.id,
+        kind: j.kind,
+        label: j.label || '',
+        status: j.status,
+        progress: { ...j.progress },
+        error: j.error ? { code: j.error.code, message: j.error.message } : null,
+        createdAt: j.createdAt,
+        finishedAt: j.finishedAt || null,
+      }));
+  }
+
   prune(now = Date.now()) {
     for (const [id, j] of this.jobs)
       if (j.finishedAt && now - j.finishedAt > this.keepMs) this.jobs.delete(id);
+    if (!this.store) return;
+    try {
+      const statuses = ['done', 'failed', 'cancelled', 'interrupted'];
+      for (const r of this.store.expired('document', statuses, now - this.keepMs))
+        this.store.remove(r.id);
+    } catch (error) {
+      console.warn('[docintel] could not prune stored jobs:', error.message);
+    }
   }
 }

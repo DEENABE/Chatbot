@@ -16,10 +16,14 @@ import {
 } from '../../../backend/src/orchestrator/AgentState.js';
 import { modelPolicy } from '../../tools/repair/contract.js';
 import { nextSoftwareDecision } from '../../../backend/src/orchestrator/SoftwareRunner.js';
+import { createChatBlackboardRelay } from './chatBlackboard.js';
 
 /** Chat is a mode using the same control plane, with IPC as its transport. */
 export function createChatExecution(task, options = {}) {
-  return new ExecutionController(task, {
+  // Task blackboard (UFO² W1 for chat): dormant until the first tool call, so plain chat writes nothing.
+  const { blackboardRelay = createChatBlackboardRelay(), onEvent, ...rest } = options;
+  let controller = null;
+  controller = new ExecutionController(task, {
     mode: 'chat',
     maxSteps:
       computerTask(task)?.software || computerTask(task)?.astra
@@ -30,8 +34,17 @@ export function createChatExecution(task, options = {}) {
     maxRetries: 2,
     save: (value) =>
       localStorage.setItem(`agent-checkpoint:${value.state.sessionId}`, serializeState(value)),
-    ...options,
+    ...rest,
+    onEvent: (event) => {
+      onEvent?.(event);
+      try {
+        if (controller) blackboardRelay?.observe(event, controller.state);
+      } catch (error) {
+        console.warn('Task blackboard relay error:', error?.message); // never affects the chat turn
+      }
+    },
   });
+  return controller;
 }
 export async function executeChatCall(c, call, tools, execute, signal) {
   if (isStepBudgetExhausted(c.state)) {

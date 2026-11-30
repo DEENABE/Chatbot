@@ -373,8 +373,8 @@ export function createDocIntelRouter({
   );
 
   // ---- jobs: natural-language tasks, conversion, generation ----
-  const startJob = (req, res, kind, run) => {
-    const job = jobs.start(req.userId, kind, run);
+  const startJob = (req, res, kind, label, run) => {
+    const job = jobs.start(req.userId, kind, run, { label });
     res.status(202).json(jobs.view(job));
   };
 
@@ -387,7 +387,8 @@ export function createDocIntelRouter({
         ? req.body.documentIds.slice(0, 20).map((id, i) => uuid(id, `documentIds[${i}]`))
         : [];
       const d = await getDeps(req);
-      startJob(req, res, 'task', async ({ signal, progress }) => {
+      const label = message.replace(/\s+/g, ' ').trim().slice(0, 80);
+      startJob(req, res, 'task', label, async ({ signal, progress }) => {
         progress(5, 'Reading the documents');
         const docs = ids.length
           ? await d.loadDocuments(req.userId, ids, { signal, status: (m) => progress(20, m) })
@@ -427,7 +428,8 @@ export function createDocIntelRouter({
       const id = uuid(req.body?.documentId, 'documentId');
       const target = str(req.body?.target, 'target', { max: 10 }).toLowerCase();
       const d = await getDeps(req);
-      startJob(req, res, 'convert', async ({ signal, progress }) => {
+      const label = `Convert to ${target.toUpperCase()}`;
+      startJob(req, res, 'convert', label, async ({ signal, progress }) => {
         const docs = await d.loadDocuments(req.userId, [id], { signal });
         if (!docs.length)
           throw new DocIntelError('NOT_FOUND', 'Document not found.', { status: 404 });
@@ -457,7 +459,8 @@ export function createDocIntelRouter({
       if (!spec)
         throw new BadRequest('spec must contain a title and blocks (or sheets for spreadsheets).');
       const d = await getDeps(req);
-      startJob(req, res, 'generate', async ({ progress }) => {
+      const label = `Create ${String(spec.title).slice(0, 60)}.${format}`;
+      startJob(req, res, 'generate', label, async ({ progress }) => {
         progress(30, 'Creating the file');
         const { verifyOutput, verificationSummary } = await import('../docintel/verify.js');
         const { OUTPUT_MIME, withExtension } = await import('../docintel/formats.js');

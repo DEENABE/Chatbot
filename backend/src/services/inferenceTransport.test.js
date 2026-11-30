@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchInference, isGpuBackendFailure } from './inferenceTransport.js';
+import { fetchInference, isGpuBackendFailure, OLLAMA_UNAVAILABLE } from './inferenceTransport.js';
 import { getCachedHardwareProfile, inferencePlanForHardware } from './gpuProfile.js';
 import { modelRuntime } from './modelRuntime.js';
 import { config } from '../config.js';
@@ -149,6 +149,7 @@ test('generic low system RAM, ordinary 5xx, missing models and auth failures are
 test('network failures and caller aborts are propagated without a second request', async () => {
   const original = new Error('network unavailable');
   let calls = 0;
+  // MODEL-01: a request that never reached Ollama is one typed gateway error, keeping the cause.
   await assert.rejects(
     fetchInference(endpoint, request(), {
       hardware: host(),
@@ -157,7 +158,8 @@ test('network failures and caller aborts are propagated without a second request
         throw original;
       },
     }),
-    (error) => error === original,
+    (error) =>
+      error.code === OLLAMA_UNAVAILABLE && error.status === 503 && error.cause === original,
   );
   assert.equal(calls, 1);
   const controller = new AbortController();
@@ -353,5 +355,45 @@ test('embedding requests preserve the embedding model native context while tunin
         },
       },
     );
+  }
+});
+
+test('a routed model with known shape gets a VRAM-planned num_gpu; a GPU failure retries on CPU and stops forcing it', async () => {
+  const { resetGpuOffloadFailures } = await import('./gpuProfile.js');
+  resetGpuOffloadFailures();
+  const runtime = {
+    model: 'fixture',
+    options: { num_ctx: 8192 },
+    memory: { modelDiskBytes: Math.round(4.87 * GiB) },
+    modelLayers: 36,
+    kvBytesPerToken: 147456,
+  };
+  const hardware = host({ ram: 32, free: 20, vram: 12, placement: 'missing' });
+  const calls = [];
+  const send = (fail) =>
+    modelRuntime.run(runtime, () =>
+      fetchInference(endpoint, request({ options: { num_ctx: 8192 } }), {
+        hardware,
+        fetchImpl: async (_url, options) => {
+          calls.push(JSON.parse(options.body).options);
+          return fail && calls.length === 1
+            ? Response.json({ error: 'CUDA error: out of memory' }, { status: 500 })
+            : new Response('{"done":true}');
+        },
+      }),
+    );
+  try {
+    await send(false);
+    assert.equal(calls[0].num_gpu, 37);
+    assert.equal(calls[0].num_ctx, 8192);
+    calls.length = 0;
+    await send(true);
+    assert.equal(calls[0].num_gpu, 37);
+    assert.equal(calls[1].num_gpu, 0);
+    calls.length = 0;
+    await send(false);
+    assert.equal(Object.hasOwn(calls[0], 'num_gpu'), false);
+  } finally {
+    resetGpuOffloadFailures();
   }
 });

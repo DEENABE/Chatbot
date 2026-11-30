@@ -8,7 +8,26 @@ import { ValidationError } from '../lib/validate.js';
 const allowed = new Set(['.pdf', '.docx', '.xlsx', '.csv', '.txt', '.md']);
 // Read by the Document Intelligence parser (src/docintel/parser.js), which validates
 // their signatures itself; .xls/.doc additionally need LibreOffice installed.
-const DOCINTEL_ONLY = new Set(['.xlsm', '.xls', '.tsv', '.json', '.doc']);
+const DOCINTEL_ONLY = new Set([
+  '.xlsm',
+  '.xls',
+  '.tsv',
+  '.json',
+  '.doc',
+  '.pptx',
+  '.log',
+  '.xml',
+  '.html',
+  '.htm',
+  '.yaml',
+  '.yml',
+  '.rtf',
+  '.jsonl',
+  '.ndjson',
+  '.ppt',
+]);
+// Expanded by services/archiveExtractor.js; each supported member is indexed on its own.
+const ARCHIVES = new Set(['.zip', '.rar']);
 const MIME_TYPES = {
   '.pdf': ['application/pdf'],
   '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
@@ -24,6 +43,23 @@ const MIME_TYPES = {
   '.tsv': ['text/tab-separated-values', 'text/plain'],
   '.json': ['application/json', 'text/json', 'text/plain'],
   '.doc': ['application/msword'],
+  '.pptx': [
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'application/zip',
+    'application/x-zip-compressed',
+  ],
+  '.log': ['text/plain', 'text/x-log'],
+  '.xml': ['application/xml', 'text/xml', 'text/plain'],
+  '.html': ['text/html', 'text/plain'],
+  '.htm': ['text/html', 'text/plain'],
+  '.yaml': ['application/yaml', 'application/x-yaml', 'text/yaml', 'text/x-yaml', 'text/plain'],
+  '.yml': ['application/yaml', 'application/x-yaml', 'text/yaml', 'text/x-yaml', 'text/plain'],
+  '.rtf': ['application/rtf', 'text/rtf', 'application/msword', 'text/plain'],
+  '.jsonl': ['application/jsonl', 'application/x-jsonlines', 'application/x-ndjson', 'application/json', 'text/plain'],
+  '.ndjson': ['application/x-ndjson', 'application/jsonl', 'application/json', 'text/plain'],
+  '.ppt': ['application/vnd.ms-powerpoint', 'application/x-ole-storage'],
+  '.zip': ['application/zip', 'application/x-zip-compressed', 'multipart/x-zip'],
+  '.rar': ['application/vnd.rar', 'application/x-rar-compressed', 'application/x-rar'],
 };
 
 export function sanitizeDocumentName(filename) {
@@ -77,6 +113,8 @@ export function isSupportedDocument(filename) {
   return allowed.has(extension) || DOCINTEL_ONLY.has(extension);
 }
 
+export const isArchive = (filename) => ARCHIVES.has(path.extname(filename).toLowerCase());
+
 export const isDocIntelOnlyFormat = (filename) =>
   DOCINTEL_ONLY.has(path.extname(filename).toLowerCase());
 
@@ -129,7 +167,7 @@ async function assertOfficeContainer(filePath, extension) {
     if (archive.readUInt16LE(cursor + 8) & 1)
       throw new ValidationError('Encrypted Office documents are unsupported.');
     expanded += archive.readUInt32LE(cursor + 24);
-    if (expanded > 100 * 1024 * 1024)
+    if (expanded > Number(process.env.DOCINTEL_MAX_EXPANDED_MB || 800) * 1024 * 1024)
       throw new ValidationError('Office document expands beyond the safe processing limit.');
     const length = archive.readUInt16LE(cursor + 28),
       extra = archive.readUInt16LE(cursor + 30),

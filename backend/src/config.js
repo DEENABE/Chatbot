@@ -44,8 +44,25 @@ export const config = {
   codingModel: process.env.CODING_MODEL || 'qwen2.5-coder:14b',
   // Per-step coding inference limit. 14B partly runs on CPU with a 6GB GPU, so allow longer.
   codingModelTimeoutMs: seconds(process.env.CODING_MODEL_TIMEOUT_SECONDS, 600),
+  // Multi-model coding agent: reasoning model (planning, failure analysis, review).
+  // Only used when actually installed (checked live via /api/tags); 'off' disables it.
+  codingReasonerModel: process.env.CODING_REASONER_MODEL || 'qwen3:8b',
+  codingReasonerTimeoutMs: seconds(process.env.CODING_REASONER_TIMEOUT_SECONDS, 300),
+  // Qwen3 hybrid thinking: slower but deeper failure analysis when '1'.
+  codingReasonerThink: process.env.CODING_REASONER_THINK === '1',
+  // Correction loop bound: failure analyses before the task stops (1-6).
+  codingMaxCorrections: Math.min(6, Math.max(1, Number(process.env.CODING_MAX_CORRECTIONS) || 3)),
+  // 'auto' unloads the idle model before switching roles when GPU VRAM is small; 'keep' never unloads.
+  codingModelSwap: process.env.CODING_MODEL_SWAP === 'keep' ? 'keep' : 'auto',
   embeddingModel: process.env.EMBEDDING_MODEL || 'nomic-embed-text',
-  maxFileSize: Number(process.env.MAX_FILE_SIZE_MB || 25) * 1024 * 1024,
+  maxFileSize: Number(process.env.MAX_FILE_SIZE_MB || 100) * 1024 * 1024,
+  // ZIP/RAR uploads: the archive may be larger; every member still obeys maxFileSize.
+  maxArchiveSize: Number(process.env.MAX_ARCHIVE_SIZE_MB || 512) * 1024 * 1024,
+  // Resumable uploads (POST /api/upload/sessions) send files in chunks of this size.
+  uploadChunkSize: Math.max(
+    64 * 1024,
+    Math.floor(Number(process.env.UPLOAD_CHUNK_SIZE_MB || 4) * 1024 * 1024),
+  ),
   ragTopK: Number(process.env.RAG_TOP_K || 5),
   // How long Ollama keeps a model in memory after a request. Shorter = frees
   // RAM/VRAM sooner when idle (at the cost of a reload on the next request).
@@ -79,7 +96,11 @@ export const config = {
   // (llama3 hallucinated content on simple phrases), and that same quality
   // gap is just as relevant to a fluency-polish pass over Indic text.
   translate: {
-    maxChars: Number(process.env.TRANSLATE_MAX_CHARS || 5000),
+    // Long text is split into ~chunkTargetChars pieces before translation, so the cap can be
+    // well above one model window. Documents have their own, larger cap.
+    maxChars: Number(process.env.TRANSLATE_MAX_CHARS || 20_000),
+    docMaxChars: Number(process.env.TRANSLATE_DOC_MAX_CHARS || 250_000),
+    chunkTargetChars: Number(process.env.TRANSLATE_CHUNK_CHARS || 650),
 
     // Where the IndicTrans2 microservice listens. Same loopback-only
     // posture as ollamaUrl (see the OLLAMA_URL check above this object) —

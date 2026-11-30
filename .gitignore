@@ -91,6 +91,12 @@ Desktop.ini
 
 # ─── Local tooling ──────────────────────────────────────────────
 .claude/
+/.venv/
+/.phoenix/
+/.codegraph/
+/.agents/
+/.vscode/
+/scripts/
 
 # ─── Misc scratch ───────────────────────────────────────────────
 test.json
@@ -185,3 +191,6 @@ tests*
 
 # Offline translator pack builds (about 5 GB each, see indictrans-service/README.md)
 translator-pack/
+
+# Context Orchestrator classifier cache (rebuilt automatically from src/context/registry)
+backend/storage/context-orchestrator/

@@ -191,24 +191,34 @@ export class ProcessService extends BaseToolService {
           : app.windowTitle
       ).replace(/'/g, "''");
       const system = !!trustedSystemCapability(app);
+      // Evidence 1: a window of this executable titled with the file name. Evidence 2 (media players often show the
+      // file's embedded title instead): a windowed process of this executable whose command line holds this exact path.
+      const targetPath = (target?.path || '').replace(/'/g, "''");
+      const exeName = path.win32.basename(app.executablePath || '').replace(/'/g, "''");
       const evidence = system
         ? await this.observeSystemApp(app)
         : await this._runPS(
-            `$deadline=[DateTime]::UtcNow.AddSeconds(10);do{$p=Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.IndexOf('${label}',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.Path -eq '${executable}'}|Select-Object -First 1 Id,MainWindowTitle;if($p){$p|ConvertTo-Json -Compress;break};Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)`,
+            `$deadline=[DateTime]::UtcNow.AddSeconds(10);do{$p=Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.IndexOf('${label}',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.Path -eq '${executable}'}|Select-Object -First 1 Id,MainWindowTitle;` +
+              (targetPath
+                ? `if(!$p){$c=Get-CimInstance Win32_Process -Filter "Name='${exeName}'" -ErrorAction SilentlyContinue | Where-Object {$_.ExecutablePath -eq '${executable}' -and $_.CommandLine -and $_.CommandLine.IndexOf('${targetPath}',[StringComparison]::OrdinalIgnoreCase) -ge 0}|Select-Object -First 1 ProcessId;if($c){$q=Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue;if($q -and $q.MainWindowHandle -ne 0 -and $q.MainWindowTitle){$p=[pscustomobject]@{Id=$q.Id;MainWindowTitle=$q.MainWindowTitle;Criterion='launched_with_target'}}}};`
+                : '') +
+              `if($p){$p|ConvertTo-Json -Compress;break};Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)`,
             15000,
           );
       const verified = Number.isInteger(evidence?.Id) && evidence.Id > 0;
+      const criterion =
+        evidence?.Criterion === 'launched_with_target' ? 'launched_with_target' : 'window_title';
       return {
         processId: evidence?.Id || child.pid,
         readiness: {
           status: verified ? 'ready' : 'not_ready',
-          criterion: 'window_title',
+          criterion,
           pid: evidence?.Id,
           observedAt: new Date().toISOString(),
         },
         verification: {
           status: verified ? 'verified' : 'unverified',
-          criterion: 'window_title',
+          criterion,
           confidence: verified ? 'medium' : 'low',
           windowTitle: evidence?.MainWindowTitle || '',
           observedAt: new Date().toISOString(),

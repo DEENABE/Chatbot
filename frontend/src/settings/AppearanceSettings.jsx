@@ -34,10 +34,47 @@ function ToggleRow({ title, description, checked, onChange, accent }) {
 export default function AppearanceSettings() {
   const settings = useAppStore((state) => state.settings);
   const updateSetting = useAppStore((state) => state.updateSetting);
+  const transcriptWidth = useAppStore((state) => state.transcriptWidth);
+  const setTranscriptWidth = useAppStore((state) => state.setTranscriptWidth);
   const accent = settings.accentColor || '#3b82f6';
 
   return (
     <div className="space-y-4">
+      <div className="space-y-1.5 text-xs">
+        <div className="font-semibold text-stone-300">Transcript width</div>
+        <div className="text-[10px] text-stone-500">
+          Choose how wide chat messages and the composer appear on screen
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Transcript width"
+          className="grid grid-cols-3 gap-1.5 pt-1"
+        >
+          {[
+            { id: 'narrow', label: 'Narrow' },
+            { id: 'normal', label: 'Normal' },
+            { id: 'wide', label: 'Wide' },
+          ].map((opt) => {
+            const active = transcriptWidth === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setTranscriptWidth(opt.id)}
+                className={`h-8 rounded-lg border text-[11.5px] font-semibold transition-all cursor-pointer ${
+                  active ? 'app-pill-active text-[var(--app-ink)]' : 'app-pill text-[var(--app-muted)]'
+                }`}
+                style={active ? { borderColor: accent } : undefined}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <ToggleRow
         title="Dark interface"
         description="Switch between the dark and light theme"

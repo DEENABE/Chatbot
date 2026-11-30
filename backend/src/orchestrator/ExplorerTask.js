@@ -92,6 +92,18 @@ export function explorerTask(message) {
     )
   )
     return null;
+  // "open vlc player then play movie1 from downloads": the user opened another application first; the folder is
+  // only where that application's work happens, so this stays that application's desktop goal.
+  const named = text.match(
+    /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:open|launch|start|run)\s+(?:my\s+|the\s+)?(.+?)\s*(?:,|\band(?: then)?\b|\bthen\b)\s+\S/i,
+  );
+  if (
+    named &&
+    !/^(?:(?:file|windows)\s+explorer|explorer|this\s+pc|my\s+computer|computer|folders?|drives?|[c-z]:?(?:\\|\s+drive)?|(?:the\s+)?(?:desktop|documents?|docs|downloads?|pictures?|photos|music|videos?)(?:\s+folder)?)$/i.test(
+      named[1].trim(),
+    )
+  )
+    return null;
   const where = locations(text);
   const drives = DRIVES.test(text) && !where.some((item) => item.kind === 'path');
   if (!where.length && !drives) return null;

@@ -24,6 +24,7 @@ export function createStatsReader({
   system = os,
   filesystem = fs,
   hardware = () => null,
+  gpuSensor = null,
   directory = () => process.cwd(),
   memoryUsage = () => process.memoryUsage(),
 } = {}) {
@@ -51,13 +52,31 @@ export function createStatsReader({
     } catch {
       /* An unavailable sensor remains unavailable; never invent a fallback percentage. */
     }
+    let liveGpu = null;
+    if (typeof gpuSensor === 'function') {
+      try {
+        liveGpu = await gpuSensor();
+      } catch {
+        liveGpu = null;
+      }
+    }
+    const gpu = Number.isFinite(liveGpu?.utilizationPercent) ? liveGpu.utilizationPercent : null;
+    const temperature = Number.isFinite(liveGpu?.temperatureC) ? liveGpu.temperatureC : null;
+    const gpuMemoryUsedMiB = Number.isFinite(liveGpu?.memoryUsedMiB) ? liveGpu.memoryUsedMiB : null;
+    const gpuMemoryTotalMiB = Number.isFinite(liveGpu?.memoryTotalMiB)
+      ? liveGpu.memoryTotalMiB
+      : null;
+    const gpuName = typeof liveGpu?.name === 'string' && liveGpu.name ? liveGpu.name : null;
     const profile = hardware();
     const backendMemoryBytes = memoryUsage().heapUsed;
     return {
       cpu,
       ram,
-      gpu: null,
-      temperature: null,
+      gpu,
+      temperature,
+      gpuMemoryUsedMiB,
+      gpuMemoryTotalMiB,
+      gpuName,
       disk,
       diskRoot: path.parse(path.resolve(localDirectory)).root,
       backendMemoryBytes: Number.isFinite(backendMemoryBytes) ? backendMemoryBytes : null,
@@ -75,11 +94,13 @@ export function createStatsReader({
         cpu: cpu === null ? 'unavailable' : 'measured',
         ram: ram === null ? 'unavailable' : 'measured',
         disk: disk === null ? 'unavailable' : 'measured',
-        gpu: 'unavailable',
-        temperature: 'unavailable',
+        gpu: gpu === null ? 'unavailable' : 'measured',
+        temperature: temperature === null ? 'unavailable' : 'measured',
       },
       gpuUnavailableReason:
-        'GPU utilization is not measured. The detected adapters and Ollama execution mode are listed separately.',
+        gpu === null
+          ? 'GPU utilization is not measured. The detected adapters and Ollama execution mode are listed separately.'
+          : null,
     };
   };
 }

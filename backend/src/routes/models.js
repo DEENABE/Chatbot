@@ -16,8 +16,10 @@ import {
   safeMessage,
 } from '../services/modelRegistry.js';
 import { requireAuth } from '../middleware/auth.js';
+import { roleStatus } from '../intelligence/modelRoles.js';
 import { memoryManager } from '../memory/runtime.js';
 import { getHardwareProfile, inferencePlanForHardware } from '../services/gpuProfile.js';
+import { responseCache } from '../optimization/ResponseCache.js';
 
 export const modelsRouter = Router();
 
@@ -34,13 +36,47 @@ modelsRouter.get('/loaded', async (_request, response) => {
   response.json({ loaded: loaded.map((m) => m.name) });
 });
 
+const wantsRefresh = (request) =>
+  ['1', 'true', 'yes'].includes(String(request?.query?.refresh || '').toLowerCase());
+
+/** Drop saved pins that point to deleted Ollama models so stale tags never linger in Settings/ModelPicker. */
+function pruneDeletedModelPins(userId, preferences, models) {
+  if (!Array.isArray(models) || !models.length || !preferences) return preferences;
+  const installed = new Set(models.map((item) => item.id));
+  const next = { ...preferences, agentModels: { ...(preferences.agentModels || {}) } };
+  let changed = false;
+  for (const key of ['generalModel', 'windowsModel']) {
+    if (next[key] && !installed.has(next[key])) {
+      next[key] = '';
+      changed = true;
+    }
+  }
+  for (const [agentId, tag] of Object.entries(next.agentModels)) {
+    if (tag && !installed.has(tag)) {
+      delete next.agentModels[agentId];
+      changed = true;
+    }
+  }
+  if (changed) {
+    try {
+      modelPreferencesRepository().save(userId, next);
+      responseCache.invalidateUser(userId);
+    } catch {
+      /* Return sanitized preferences even if persistence fails. */
+    }
+  }
+  return next;
+}
+
 modelsRouter.get('/settings', requireAuth, async (request, response) => {
   try {
+    const refresh = wantsRefresh(request);
     const [models, hardware] = await Promise.all([
-      discoverModels(),
+      discoverModels({ refresh }),
       getHardwareProfile({ residency: listLoadedModels }),
     ]);
-    const preferences = modelPreferencesRepository().get(request.userId);
+    const rawPreferences = modelPreferencesRepository().get(request.userId);
+    const preferences = pruneDeletedModelPins(request.userId, rawPreferences, models);
     response.json({
       preferences,
       models,
@@ -92,6 +128,7 @@ modelsRouter.put('/settings', requireAuth, async (request, response) => {
     } else {
       preferences = validateModelPreferences(request.body, models);
     }
+    responseCache.invalidateUser(request.userId);
     response.json({
       preferences: modelPreferencesRepository().save(request.userId, preferences),
     });
@@ -150,6 +187,16 @@ modelsRouter.post('/registry/refresh', requireAuth, async (request, response) =>
   }
 });
 
+// Which installed model serves each intelligence role (chat, alternate candidate, judge, classifier, coding,
+// embedding), with health and residency. Read-only: nothing is pulled, loaded or unloaded.
+modelsRouter.get('/roles', requireAuth, async (_request, response) => {
+  try {
+    response.json(await roleStatus());
+  } catch (error) {
+    response.status(500).json({ error: safeMessage(error) });
+  }
+});
+
 // Free all loaded models from memory — called when the assistant goes idle.
 modelsRouter.post('/unload', requireAuth, async (_request, response) => {
   response.status(410).json({
@@ -159,9 +206,9 @@ modelsRouter.post('/unload', requireAuth, async (_request, response) => {
   });
 });
 
-modelsRouter.get('/', async (_request, response) => {
+modelsRouter.get('/', async (request, response) => {
   try {
-    const installed = await discoverModels();
+    const installed = await discoverModels({ refresh: wantsRefresh(request) });
     try {
       memoryManager.system.setSystemMemory(
         'ollama.models',

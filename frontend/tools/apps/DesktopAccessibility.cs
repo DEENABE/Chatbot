@@ -191,7 +191,9 @@ public static class DesktopAccessibility {
    if(Identity(w,exe,id)&&(expectedPid==0||w.Current.ProcessId==expectedPid))matches.Add(w);
    else if(!String.IsNullOrEmpty(id)) {
     var children=w.FindAll(TreeScope.Children,Condition.TrueCondition);
-    foreach(AutomationElement c in children)if(Identity(c,exe,id)&&(expectedPid==0||w.Current.ProcessId==expectedPid)){matches.Add(w);break;}
+    // A frame host (ApplicationFrameHost) is another process: the launched app is the hosted content, so the expected
+    // process may own either the frame or the content. Matching the content keeps the exact launched instance.
+    foreach(AutomationElement c in children)if(Identity(c,exe,id)&&(expectedPid==0||w.Current.ProcessId==expectedPid||c.Current.ProcessId==expectedPid)){matches.Add(w);break;}
    }
   }catch{}
   }

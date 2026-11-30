@@ -5,6 +5,9 @@ import path from 'node:path';
 import { db } from './db.js';
 import { revokeAllSessionsForUser, hashToken } from './sessionService.js';
 import { config } from '../config.js';
+import { avatarStamp } from './avatarService.js';
+import { deleteUserDocumentStructure } from '../docqa/structuredStore.js';
+import { forgetOriginal } from '../docintel/originals.js';
 
 // Marks every deliberate failure this module throws (bad password, unknown
 // user, duplicate username) as safe to show to the client verbatim — the
@@ -70,7 +73,15 @@ function hashesMatch(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export async function registerUser(username, displayName, password) {
+export const USER_ROLE = 'User';
+export const ADMIN_ROLE = 'Admin';
+
+/** Canonicalizes stored user roles: only Admin accounts keep 'Admin'; all others are 'User'. */
+export function normalizeUserRole(role) {
+  return String(role || '').trim().toLowerCase() === 'admin' ? ADMIN_ROLE : USER_ROLE;
+}
+
+export async function registerUser(username, displayName, password, department = null) {
   if (!isNonEmptyString(username)) {
     throw new AuthError('Username is required.');
   }
@@ -81,6 +92,18 @@ export async function registerUser(username, displayName, password) {
   }
   assertValidPassword(password);
 
+  let cleanDepartment = null;
+  if (department !== null && department !== undefined) {
+    if (typeof department !== 'string') {
+      throw new AuthError('Invalid department.');
+    }
+    const trimmedDept = department.trim();
+    if (trimmedDept.length > 120) {
+      throw new AuthError('Department must be 120 characters or fewer.');
+    }
+    cleanDepartment = trimmedDept || null;
+  }
+
   // Check if user already exists
   const existingUser = db.prepare('SELECT id FROM users WHERE username = ?').get(lowerName);
   if (existingUser) {
@@ -88,13 +111,14 @@ export async function registerUser(username, displayName, password) {
   }
 
   const { hash, salt } = await hashPassword(password);
+  // Self-registration ALWAYS creates a standard 'User' account — never 'Admin' or 'Employee'.
   const user = {
     id: crypto.randomUUID(),
     username: lowerName,
     displayName: displayName?.trim() || lowerName,
     email: null,
-    department: null,
-    role: 'Employee',
+    department: cleanDepartment,
+    role: USER_ROLE,
     permissions: JSON.stringify(['read', 'write']),
     passwordHash: hash,
     salt,
@@ -147,9 +171,10 @@ export async function loginUser(username, password) {
     displayName: user.displayName,
     email: user.email,
     department: user.department,
-    role: user.role,
+    role: normalizeUserRole(user.role),
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
+    avatarUpdatedAt: avatarStamp(user.id),
   };
 }
 
@@ -162,9 +187,81 @@ export async function getUserById(userId) {
     displayName: user.displayName,
     email: user.email,
     department: user.department,
-    role: user.role,
+    role: normalizeUserRole(user.role),
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
+    avatarUpdatedAt: avatarStamp(user.id),
+  };
+}
+
+/**
+ * Live per-user workspace statistics and refreshed profile snapshot straight from SQLite.
+ * Strictly scoped to `userId` so every signed-in user sees accurate real-time counts.
+ */
+export async function getUserProfileStats(userId) {
+  const user = await getUserById(userId);
+  if (!user) return null;
+
+  const safeCount = (sql, ...params) => {
+    try {
+      return Number(db.prepare(sql).get(...params)?.count || 0);
+    } catch {
+      return 0;
+    }
+  };
+
+  const chats = safeCount(
+    'SELECT COUNT(*) AS count FROM chats WHERE userId = ? AND archivedAt IS NULL',
+    userId,
+  );
+  const chatFolders = safeCount('SELECT COUNT(*) AS count FROM folders WHERE userId = ?', userId);
+  const workspaceFolders = safeCount(
+    'SELECT COUNT(*) AS count FROM workspaces WHERE userId = ?',
+    userId,
+  );
+
+  // Count distinct uploaded top-level folders (excluding workspace-indexed files already counted above).
+  let uploadedFolders = 0;
+  try {
+    const rows = db
+      .prepare("SELECT metadata FROM documents WHERE userId = ? AND purpose != 'workspace'")
+      .all(userId);
+    const folderNames = new Set();
+    for (const row of rows) {
+      try {
+        const meta = JSON.parse(row.metadata || '{}');
+        const folder =
+          typeof meta.folder === 'string' && meta.folder.trim()
+            ? meta.folder.trim().toLowerCase()
+            : typeof meta.relativePath === 'string' && meta.relativePath.includes('/')
+              ? meta.relativePath.split('/')[0].trim().toLowerCase()
+              : '';
+        if (folder) folderNames.add(folder);
+      } catch {
+        // ignore malformed metadata JSON
+      }
+    }
+    uploadedFolders = folderNames.size;
+  } catch {
+    uploadedFolders = 0;
+  }
+
+  const docs = safeCount('SELECT COUNT(*) AS count FROM documents WHERE userId = ?', userId);
+  const longTermFacts = safeCount(
+    "SELECT COUNT(*) AS count FROM long_term_memories WHERE user_id = ? AND status = 'active'",
+    userId,
+  );
+  const legacyFacts = safeCount('SELECT COUNT(*) AS count FROM memories WHERE userId = ?', userId);
+
+  return {
+    user,
+    stats: {
+      chats,
+      folders: chatFolders + workspaceFolders + uploadedFolders,
+      docs,
+      facts: longTermFacts + legacyFacts,
+    },
+    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -344,9 +441,17 @@ export async function resetPasswordWithToken(token, newPassword) {
 
 // Irreversible: deletes the account row (ON DELETE CASCADE in schema.sql
 // takes care of sessions/chats/messages/memories/documents/folders/
-// password_resets for this userId) plus the one piece of this user's data
-// that lives outside SQLite — their per-user LanceDB vector store directory
+// password_resets for this userId), the derived doc_* rows and original
+// copies the cascade cannot reach, and their per-user LanceDB vector store directory
 // (see vectorService.js's `db(userId)`, which derives the exact same path).
+/** Re-confirms identity before a destructive action (e.g. restoring a backup). Throws AuthError. */
+export async function confirmPassword(userId, password) {
+  const user = db.prepare('SELECT passwordHash, salt FROM users WHERE id = ?').get(userId);
+  if (!user || !isNonEmptyString(password)) throw new AuthError('Password is incorrect.');
+  const { hash } = await hashPassword(password, user.salt);
+  if (!hashesMatch(hash, user.passwordHash)) throw new AuthError('Password is incorrect.');
+}
+
 // Requires the current password, same proof-of-identity bar as
 // changePassword, since this is far more destructive than a routine edit.
 export async function deleteAccount(userId, password) {
@@ -362,7 +467,15 @@ export async function deleteAccount(userId, password) {
     throw new AuthError('Password is incorrect.');
   }
 
+  // The cascade removes the `documents` rows (and their versions, elements and images), but the
+  // derived doc_* tables and the read-only original copies are not linked by foreign keys.
+  const documentIds = db
+    .prepare('SELECT id FROM documents WHERE userId = ?')
+    .all(userId)
+    .map((row) => row.id);
+  deleteUserDocumentStructure(userId);
   db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  for (const documentId of documentIds) await forgetOriginal(userId, documentId);
 
   // The DB runs in WAL mode (db/connection.js): a committed DELETE lands in
   // the -wal sidecar file first and is only merged into the main .sqlite

@@ -1,5 +1,10 @@
 import { normText } from './operations.js';
 import { normKey } from './values.js';
+import {
+  isSpreadsheetEditMessage,
+  parseNewSpreadsheetRequest,
+  parseSpreadsheetEditRequest,
+} from './editParser.js';
 
 /**
  * DocumentTaskRouter: deterministic parsing of a request (English, Tamil and
@@ -23,6 +28,7 @@ const FORMAT_WORDS = [
   ['txt', /\b(?:txt|plain text|text file|notepad)\b/i],
   ['html', /\bhtml?\b/i],
   ['md', /\bmarkdown\b/i],
+  ['pptx', /\b(?:pptx|ppt|power ?point|presentation|slides?|slide deck|deck)\b/i],
 ];
 
 const AGG = [
@@ -56,11 +62,19 @@ const COMPARE =
   /\b(?:compare|comparison|difference|differences|diff|vithyasam|vidhyasam|vs\.?|versus)\b|வித்தியாச|ஒப்பிடு/i;
 const CONVERT =
   /\b(?:convert|conversion|export|save|turn|change|transform|maathu|maattru|mathu|maathi)\b|மாற்று|மாற்றி/i;
+const EXPLICIT_CONVERT =
+  /\b(?:convert|conversion|turn|change|transform|maathu|maattru|mathu|maathi)\b|மாற்று|மாற்றி/i;
 const GENERATE =
   /\b(?:create|generate|make|prepare|build|produce|draft|write|ready pannu|uruvaakku|uruvakku|ezhuthu)\b|உருவாக்கு|தயார் செய்/i;
 const REPORT = /\b(?:report|document|doc|summary sheet|statement|template)\b|அறிக்கை|ரிப்போர்ட்/i;
+// A wish for a new file without a create verb: "I need a PDF on X", "X pathi oru doc venum".
+const GENERATE_WISH =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|give(?:\s+me)?|send(?:\s+me)?|get\s+me|ready pannu|pannu|pannunga|podu)\b|வேண்டும்|வேணும்/i;
+const DOC_NOUN = /\b(?:document|doc|file|report)\b/i;
+const GENERATE_FILLER =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|give|send|get|ready|pannu|pannunga|podu|create|generate|make|prepare|build|produce|draft|write|uruvaakku|uruvakku|ezhuthu|please|pls|can|could|would|will|you|me|i|a|an|the|oru|for|as|in|into|to|la|le|aaga|file|document|doc|report|format|ms|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|ppt|pptx|powerpoint|presentation|slides?|deck|about|on|regarding|pathi|patthi|tamil|english)\b/gi;
 const EDIT =
-  /\b(?:replace|edit|modify|update|rename (?:the )?column|insert|add (?:a )?(?:total|column|row)|change .* to)\b|திருத்து/i;
+  /\b(?:replace|edit|modify|update|rename (?:the )?(?:column|col)|insert|(?:add|create|make)\s+(?:a\s+|an\s+|new\s+)?(?:total|sum|column|col|columns|cols|row|rows)|(?:delete|remove|drop)\s+(?:the\s+|all\s+)?(?:column|col|columns|cols|row|rows|duplicates?)|change .* to)\b|திருத்து|நீக்கு|சேர்/i;
 const SHOW =
   /\b(?:list|show|display|get|give|fetch|find|kaattu|kaatu|kattu|edu|eduthu|venum|list ?out|print)\b|காட்டு|பட்டியல்/i;
 const SEARCH =
@@ -76,6 +90,9 @@ const INSPECT =
 const TAMIL_OUT =
   /\b(?:in tamil|tamil(?:-| )?(?:la|il|le|language)|thamizh(?:-| )?la)\b|தமிழில்|தமிழ்/i;
 const MONTHLY = /\b(?:monthly|month[- ]?wise|per month|each month|maadha|maadhaandhira)\b|மாத/i;
+const DELETE_ROWS =
+  /\b(?:d?elete|deleting|remove|removing|erase|eliminate|neekku|neeku|neekki|thookku|thooku|thukku)\b|(?:^|[,.;]\s*|\b(?:and|then|please|pls|now)\s+)drop\b|நீக்கு|நீக்கி/i;
+const DELETE_WEAK = /\b(?:without|excluding|exclude|except)\b/i;
 
 const ID_TOKEN = String.raw`[A-Za-z][A-Za-z]{0,9}[-_/]?\d{1,12}`;
 const RANGE_SEP = String.raw`\s*(?:to|till|until|through|thru|upto|up to|-|–|—|~|\.\.|varai|vara|muthal|mudhal|la irundhu|il irundhu|irundhu)\s*`;
@@ -126,7 +143,7 @@ function sourceFormatWord(text) {
   return m ? m[1].toLowerCase() : null;
 }
 
-const FORMAT_NAME = String.raw`(?:excel|xlsx|spreadsheet|workbook|ms[ -]?word|word|docx|pdf|csv|json|txt|text file|html|markdown)`;
+const FORMAT_NAME = String.raw`(?:excel|xlsx|spreadsheet|workbook|ms[ -]?word|word|docx|pdf|csv|json|txt|text file|html|markdown|pptx|ppt|power ?point|presentation|slides|slide deck)`;
 
 /**
  * Output format the user asks for on a retrieval/report task (not the format
@@ -268,6 +285,47 @@ function parsePageRange(text) {
     /\bpages?\s*(\d{1,5})(?:\s*(?:to|-|–|through|till|varai|and)\s*(\d{1,5}))?/i,
   );
   return m ? { from: Number(m[1]), to: Number(m[2] || m[1]) } : null;
+}
+
+/**
+ * Parses 1-based spreadsheet row-number ranges:
+ *   "row 100 to 500", "rows 100-500", "between row 100 and 500",
+ *   "list out 100 to 500", "fliter row 100 to 500".
+ * Avoids hijacking column filters ("salary 100 to 500") or year ranges ("2018 to 2020").
+ */
+export function parseRowRange(text, tables = [], sheet = null) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  const explicit =
+    raw.match(
+      new RegExp(
+        `\\b(?:rows?|records?|lines?|entries)\\s*(?:from\\s+|#)?(\\d{1,7})${RANGE_SEP}(?:(?:rows?|records?|lines?|#)\\s*)?(\\d{1,7})\\b`,
+        'i',
+      ),
+    ) ||
+    raw.match(
+      /\bbetween\s+(?:rows?|records?|lines?|entries)\s*#?(\d{1,7})\s+(?:and|to|&|-|–)\s+(?:(?:rows?|records?|lines?|#)\s*)?(\d{1,7})\b/i,
+    );
+  if (explicit) {
+    const a = Number(explicit[1]);
+    const b = Number(explicit[2]);
+    if (a >= 1 && b >= 1) return { from: Math.min(a, b), to: Math.max(a, b) };
+  }
+
+  const bare = raw.match(
+    new RegExp(
+      `^\\s*(?:please\\s+|pls\\s+)?(?:list(?:\\s+out)?|ist(?:\\s+out)?|show(?:\\s+me)?|display|get|give(?:\\s+me)?|extract|fl?iter|filter|only)\\s+(?:only\\s+)?(?:from\\s+)?(\\d{1,7})${RANGE_SEP}(\\d{1,7})\\s*(?:only|rows?|records?|entries)?\\s*[.?!]?\\s*$`,
+      'i',
+    ),
+  );
+  if (!bare) return null;
+  const a = Number(bare[1]);
+  const b = Number(bare[2]);
+  if (!(a >= 1 && b >= 1)) return null;
+  const activeTables = sheet ? [sheet] : tables;
+  const hasDateCol = activeTables.some((t) => (t.types || []).includes('date'));
+  if (hasDateCol && a >= 1900 && a <= 2100 && b >= 1900 && b <= 2100) return null;
+  return { from: Math.min(a, b), to: Math.max(a, b) };
 }
 
 function parseDates(text) {
@@ -447,6 +505,19 @@ function locate(lowerRaw, colWords, mention) {
   return { start: m.index, end: m.index + m[0].length };
 }
 
+/**
+ * The newest of several uploads of one file (every document has the same name), else null.
+ * Re-uploading a file must not turn each request into "which of these identical sheets?".
+ */
+export function newestCopy(documents) {
+  if (!documents?.length) return null;
+  const name = String(documents[0].name || '').trim().toLowerCase();
+  if (!documents.every((d) => String(d.name || '').trim().toLowerCase() === name)) return null;
+  return documents.reduce((best, d) =>
+    String(d.uploadedAt || '') > String(best.uploadedAt || '') ? d : best,
+  );
+}
+
 function pickTargetDocument(text, documents) {
   if (documents.length <= 1) return documents[0] || null;
   const lower = String(text).toLowerCase();
@@ -455,7 +526,9 @@ function pickTargetDocument(text, documents) {
     const stem = base.replace(/\.[^.]+$/, '');
     return lower.includes(base) || (stem.length >= 3 && lower.includes(stem));
   });
-  return named.length === 1 ? named[0] : null;
+  if (named.length === 1) return named[0];
+  // "13mb" names both uploads of 13mb.xlsx; with no name, every document may be a copy of one file.
+  return newestCopy(named.length ? named : documents);
 }
 
 function pickSheet(text, tables) {
@@ -531,7 +604,12 @@ function aggregateFn(text) {
   return null;
 }
 
-const question = (text, options = []) => ({ action: 'clarify', question: text, options });
+const question = (text, options = [], extra = {}) => ({
+  action: 'clarify',
+  question: text,
+  options,
+  ...extra,
+});
 
 // ------------------------------------------------------------------ main
 
@@ -569,6 +647,10 @@ export function routeDocumentTask(message, context = {}) {
     };
   }
 
+  // ---- delete rows by ID/ref/Tanglish → a new workbook without them ----
+  const deletion = deleteRowsTask(text, { documents, target, tabular, output, language });
+  if (deletion) return deletion;
+
   // ---- conversions ----
   const convertTo = wantedFormat(text);
   const looksConvert =
@@ -601,6 +683,9 @@ export function routeDocumentTask(message, context = {}) {
     /\b(?:where|which|whose|with|below|above|under|over|less|more|greater|between|only|filter|sort(?:ed)?|top|bottom|mela|keezha|kammi)\b/i.test(
       text,
     );
+  const hasExplainOrSummary = SUMMARY.test(text) || EXPLAIN.test(text);
+  // "summarize this and save as pdf" saves the summary as PDF (handled by summarize/explain),
+  // while "convert this md file to pdf then explain about this" converts the file AND explains it.
   if (
     looksConvert &&
     !alreadyThatFormat &&
@@ -608,10 +693,18 @@ export function routeDocumentTask(message, context = {}) {
     !aggregateFn(text) &&
     !EDIT.test(text) &&
     !(SHOW.test(text) && parseIdRange(text)) &&
-    !(GENERATE.test(text) && REPORT.test(text))
+    !(GENERATE.test(text) && REPORT.test(text)) &&
+    (!hasExplainOrSummary || EXPLICIT_CONVERT.test(text))
   ) {
     const docs = target ? [target] : documents;
-    return { action: 'convert', documents: docs.map((d) => d.id), output: convertTo, language };
+    const followUp = SUMMARY.test(text) ? 'summarize' : EXPLAIN.test(text) ? 'explain' : null;
+    return {
+      action: 'convert',
+      documents: docs.map((d) => d.id),
+      output: convertTo,
+      language,
+      ...(followUp ? { followUp, sectionWise: SECTIONWISE.test(text) } : {}),
+    };
   }
 
   // ---- new reports / documents from the attached data ----
@@ -637,7 +730,11 @@ export function routeDocumentTask(message, context = {}) {
   }
 
   // ---- tabular work ----
-  const tableDoc = target?.tables?.length ? target : tabular.length === 1 ? tabular[0] : null;
+  const tableDoc = target?.tables?.length
+    ? target
+    : tabular.length === 1
+      ? tabular[0]
+      : newestCopy(tabular);
   const allTables = (tableDoc ? [tableDoc] : tabular).flatMap((d) =>
     d.tables.map((t) => ({ ...t, documentId: d.id, documentName: d.name })),
   );
@@ -648,6 +745,19 @@ export function routeDocumentTask(message, context = {}) {
     return {
       action: 'range',
       ids: idRange,
+      documents: tableDoc ? [tableDoc.id] : tabular.map((d) => d.id),
+      sheet: sheet?.name || null,
+      output,
+      language,
+      ...extraFilters(text, allTables, sheet),
+    };
+  }
+
+  const rowRange = parseRowRange(text, allTables, sheet);
+  if (rowRange && allTables.length && !aggregateFn(text) && !EDIT.test(text)) {
+    return {
+      action: 'row_range',
+      rows: rowRange,
       documents: tableDoc ? [tableDoc.id] : tabular.map((d) => d.id),
       sheet: sheet?.name || null,
       output,
@@ -672,11 +782,15 @@ export function routeDocumentTask(message, context = {}) {
         text,
       ) ||
       EDIT.test(text) ||
+      isSpreadsheetEditMessage(text) ||
       MONTHLY.test(text))
   ) {
     // Choose the table: named sheet, else the one whose columns are mentioned, else the only one.
     let table = sheet;
     if (!table) {
+      // Sheets of different files share a name ("Worksheet", "Sheet1"): say which file each is.
+      const sameSheetNames =
+        new Set(allTables.map((t) => normKey(t.name))).size < allTables.length;
       const scored = allTables
         .map((t) => ({ t, hits: findColumnMentions(text, t.columns).length }))
         .sort((a, b) => b.hits - a.hits);
@@ -694,14 +808,16 @@ export function routeDocumentTask(message, context = {}) {
         return question(
           `Which sheet or table should I use? ${allTables.map((t) => `"${t.name}"${tabular.length > 1 ? ` (${t.documentName})` : ''}`).join(', ')}.`,
           allTables.map((t) => t.name),
+          { choose: 'table' },
         );
       else if (scored.length > 1 && scored[0].hits === scored[1].hits)
         return question(
           `Both ${scored
             .slice(0, 2)
-            .map((s) => `"${s.t.name}"`)
+            .map((s) => `"${s.t.name}"${sameSheetNames ? ` (${s.t.documentName})` : ''}`)
             .join(' and ')} have those columns. Which one should I use?`,
-          scored.map((s) => s.t.name),
+          scored.map((s) => (sameSheetNames ? `${s.t.name} (${s.t.documentName})` : s.t.name)),
+          { choose: 'table' },
         );
       else table = allTables[0];
     }
@@ -712,6 +828,11 @@ export function routeDocumentTask(message, context = {}) {
     const base = { documents: [table.documentId], sheet: table.name, output, language };
 
     // Edits to spreadsheets produce a new file (the original is never modified).
+    // Supports delete/add/create/rename columns, formula columns, delete/add rows, update cells, total rows & compound plans.
+    const sheetEdit = parseSpreadsheetEditRequest(text, columns, types);
+    if (sheetEdit) {
+      return { action: 'edit', edit: sheetEdit, ...base };
+    }
     if (
       EDIT.test(text) &&
       /\b(?:add|insert)\b/i.test(text) &&
@@ -722,24 +843,6 @@ export function routeDocumentTask(message, context = {}) {
         .filter((m) => types[m.index] === 'number')
         .map((m) => m.column);
       return { action: 'edit', edit: { kind: 'total_row', columns: col }, ...base };
-    }
-    const formulaCol = text.match(
-      /\badd\s+(?:a\s+)?(?:new\s+)?column\s+["']?([\p{L}\p{N} _-]{1,40}?)["']?\s*(?:=|as|equal to|with)\s*([\p{L}\p{N} _-]+?)\s*([*x×+\-/÷])\s*([\p{L}\p{N} _-]+?)\s*(?:$|[,.;]|\s+(?:in|to|and)\b)/iu,
-    );
-    if (formulaCol) {
-      const left = findColumnMentions(formulaCol[2], columns)[0]?.column;
-      const right = findColumnMentions(formulaCol[4], columns)[0]?.column;
-      if (!left || !right)
-        return question(
-          `Which columns should the new "${formulaCol[1].trim()}" column use? Available: ${columns.join(', ')}.`,
-          columns,
-        );
-      const op = { x: '*', '×': '*', '÷': '/' }[formulaCol[3]] || formulaCol[3];
-      return {
-        action: 'edit',
-        edit: { kind: 'formula_column', name: formulaCol[1].trim(), left, op, right },
-        ...base,
-      };
     }
 
     if (isDup) {
@@ -850,7 +953,25 @@ export function routeDocumentTask(message, context = {}) {
       : textual.length === 1
         ? textual[0]
         : null;
-  if (SUMMARY.test(text) || EXPLAIN.test(text)) {
+  // Topical "explain how/why/what <subject> ..." questions that do not point at the document
+  // itself belong to Q&A retrieval (or general chat), not whole-document summarization/explanation.
+  const lowerOriginal = original.toLowerCase();
+  const explicitlyNamedDoc = documents.some((d) => {
+    const base = String(d.name || '').toLowerCase();
+    const stem = base.replace(/\.[^.]+$/, '');
+    return (base && lowerOriginal.includes(base)) || (stem.length >= 3 && lowerOriginal.includes(stem));
+  });
+  const isTopicalExplain =
+    EXPLAIN.test(text) &&
+    !SUMMARY.test(text) &&
+    !SECTIONWISE.test(text) &&
+    !explicitlyNamedDoc &&
+    !output &&
+    /^\s*(?:please\s+)?(?:can\s+you\s+)?explain\s+(?:how|why|what|where|when|who)\b/i.test(text) &&
+    !/\b(?:this|that|the|my|our|uploaded|attached)\s+(?:document|doc|file|pdf|report|paper|resume|cv|contract|agreement|policy|manual|handbook|guide|notes|text|sheet|spreadsheet|workbook|slides?|deck|presentation|article|content|contents)\b/i.test(
+      text,
+    );
+  if ((SUMMARY.test(text) || EXPLAIN.test(text)) && !isTopicalExplain) {
     const docs = target ? [target] : documents;
     return {
       action:
@@ -916,23 +1037,73 @@ export function routerContext(parsedDocs, columnTypes) {
       name: d.name,
       kind: d.kind,
       pages: d.pages?.length,
+      uploadedAt: d.uploadedAt || null,
       tables: d.tables.map((t) => ({ name: t.name, columns: t.columns, types: columnTypes(t) })),
     })),
   };
 }
 
+function deleteRowsTask(text, { target, tabular, output, language }) {
+  const sheets = tabular.filter((d) => d.kind === 'spreadsheet');
+  if (!sheets.length) return null;
+  if (/\bcolumns?\b/i.test(text)) return null;
+  const strong = DELETE_ROWS.test(text);
+  const weak =
+    !strong &&
+    DELETE_WEAK.test(text) &&
+    !aggregateFn(text) &&
+    (output === 'xlsx' || /\b(?:excel|xlsx|sheet|workbook|file)\b/i.test(text));
+  if (!strong && !weak) return null;
+  if (DUPLICATE.test(text) || /\b(?:empty|blank)\s+(?:rows?|cells?|columns?)\b/i.test(text))
+    return null;
+  const tableDoc = target?.tables?.length ? target : sheets.length === 1 ? sheets[0] : null;
+  const allTables = (tableDoc ? [tableDoc] : sheets).flatMap((d) =>
+    d.tables.map((t) => ({ ...t, documentId: d.id, documentName: d.name })),
+  );
+  if (!allTables.length) return null;
+  const sheet = pickSheet(text, allTables);
+  const base = {
+    action: 'edit',
+    documents: tableDoc ? [tableDoc.id] : sheets.map((d) => d.id),
+    sheet: sheet?.name || (allTables.length === 1 ? allTables[0].name : null),
+    output: 'xlsx',
+    language,
+  };
+  const ids = parseIdRange(text);
+  if (ids) return { ...base, edit: { kind: 'delete_rows', ids } };
+  const values = parseIdList(text);
+  if (values?.length) return { ...base, edit: { kind: 'delete_rows', values } };
+  return null;
+}
+
 /** Plain-language request is a "global" generate with no attachments (e.g. "create a leave letter in Word"). */
 export function routeGenerateWithoutDocuments(message) {
   const text = String(message || '');
-  if (!GENERATE.test(text)) return null;
-  const output = wantedFormat(text);
-  if (!output || !['docx', 'pdf', 'xlsx'].includes(output)) return null;
+  // Explicit column list for a brand-new Excel/CSV ("generate new excel with columns Name, Dept, Salary")
+  const explicitSheet = parseNewSpreadsheetRequest(text);
+  if (explicitSheet) {
+    return {
+      action: 'generate',
+      output: explicitSheet.format,
+      documents: [],
+      sheetSpec: explicitSheet,
+      language: TAMIL_OUT.test(text) ? 'ta' : 'en',
+    };
+  }
+  // "create a PDF about X" or a wish: "Chandrayaan-3 pathi oru PDF venum", "I need a Word doc on X".
+  if (!GENERATE.test(text) && !GENERATE_WISH.test(text)) return null;
+  const named = wantedFormat(text);
+  // "create a document / report on X" with no format named → PDF.
+  const output = named || (DOC_NOUN.test(text) ? 'pdf' : null);
+  if (!output || !['docx', 'pdf', 'xlsx', 'pptx'].includes(output)) return null;
   if (
-    !/\b(?:file|document|doc|report|letter|sheet|workbook|spreadsheet|pdf|word|excel|template|table)\b/i.test(
+    !/\b(?:file|document|doc|report|letter|sheet|workbook|spreadsheet|pdf|word|excel|template|table|presentation|slides|deck|ppt|pptx|powerpoint)\b/i.test(
       text,
     )
   )
     return null;
+  // Something to write about must remain once the request words are removed ("PDF venum" alone is not a topic).
+  if (!text.replace(GENERATE_FILLER, ' ').replace(/[\s.,!?:;'"()\-]+/g, '')) return null;
   return {
     action: 'generate',
     output,

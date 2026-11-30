@@ -4,6 +4,14 @@ export const RISK = Object.freeze({
   DANGEROUS: 'DANGEROUS',
   CRITICAL: 'CRITICAL',
 });
+export const PERMISSION_LEVEL = Object.freeze({
+  READ: 'READ',
+  SAFE: 'SAFE',
+  WRITE: 'WRITE',
+  MODIFY: 'MODIFY',
+  DANGEROUS: 'DANGEROUS',
+  CRITICAL: 'CRITICAL',
+});
 export const TRANSPORT = Object.freeze({
   MCP: 'MCP',
   TOOL_ENGINE: 'TOOL_ENGINE',
@@ -17,42 +25,146 @@ const freeze = (value) => {
   return value;
 };
 
-/** Application code owns definitions. No registration endpoint is exposed. */
+function inferPermissionLevel(name, risk) {
+  if (risk === RISK.READ) return PERMISSION_LEVEL.READ;
+  if (risk === RISK.CRITICAL) return PERMISSION_LEVEL.CRITICAL;
+  if (risk === RISK.DANGEROUS) return PERMISSION_LEVEL.DANGEROUS;
+  if (name.startsWith('systemSettings.') || name.endsWith('.setAppPermission')) {
+    return PERMISSION_LEVEL.MODIFY;
+  }
+  if (name.startsWith('file.') || name.startsWith('document.')) {
+    return PERMISSION_LEVEL.WRITE;
+  }
+  return PERMISSION_LEVEL.SAFE;
+}
+
+/** Centralized Dynamic Tool Registry with startup validation and duplicate prevention. */
 export class ToolRegistry {
   #definitions = new Map();
-  constructor(definitions) {
+  #disabled = new Set();
+
+  constructor(definitions = []) {
     for (const definition of definitions) {
-      if (
-        !definition ||
-        !/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/.test(definition.name) ||
-        !Object.values(RISK).includes(definition.risk) ||
-        !Object.values(TRANSPORT).includes(definition.transport) ||
-        !definition.parameterSchema ||
-        !Array.isArray(definition.allowedScopes) ||
-        !Number.isInteger(definition.timeout) ||
-        definition.timeout < 1 ||
-        typeof definition.description !== 'string' ||
-        typeof definition.verificationRequired !== 'boolean'
-      )
-        throw new Error('Invalid tool definition');
-      if (this.#definitions.has(definition.name)) throw new Error('Duplicate tool name');
-      this.#definitions.set(
-        definition.name,
-        freeze(
-          structuredClone({
-            ...definition,
-            requiresApproval: definition.risk === RISK.DANGEROUS,
-          }),
-        ),
-      );
+      this.register(definition);
     }
-    Object.freeze(this);
   }
+
+  register(definition) {
+    if (
+      !definition ||
+      !/^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+$/.test(definition.name) ||
+      !Object.values(RISK).includes(definition.risk) ||
+      !Object.values(TRANSPORT).includes(definition.transport) ||
+      !definition.parameterSchema ||
+      !Array.isArray(definition.allowedScopes) ||
+      !Number.isInteger(definition.timeout) ||
+      definition.timeout < 1 ||
+      typeof definition.description !== 'string' ||
+      typeof definition.verificationRequired !== 'boolean'
+    ) {
+      throw new Error('Invalid tool definition');
+    }
+    if (this.#definitions.has(definition.name)) {
+      const err = new Error('Duplicate tool name');
+      err.code = 'DUPLICATE_TOOL';
+      throw err;
+    }
+    const permissionLevel =
+      definition.permissionLevel && Object.values(PERMISSION_LEVEL).includes(definition.permissionLevel)
+        ? definition.permissionLevel
+        : inferPermissionLevel(definition.name, definition.risk);
+    const requiresApproval =
+      definition.requiresApproval !== undefined
+        ? Boolean(definition.requiresApproval)
+        : definition.risk === RISK.DANGEROUS;
+    const isDestructive = [RISK.DANGEROUS, RISK.CRITICAL].includes(definition.risk);
+
+    const normalized = freeze(
+      structuredClone({
+        ...definition,
+        permissionLevel,
+        inputSchema: definition.inputSchema || definition.parameterSchema,
+        outputSchema: definition.outputSchema || {},
+        requiresApproval,
+        confirmationRequired: requiresApproval,
+        executionCategory:
+          definition.executionCategory || definition.name.split('.').slice(0, -1).join('.'),
+        enabled: definition.enabled !== undefined ? Boolean(definition.enabled) : true,
+        retryPolicy: definition.retryPolicy || {
+          maxRetries: isDestructive ? 0 : 1,
+          backoffMs: 100,
+          allowDestructiveRetry: false,
+        },
+      }),
+    );
+    if (!normalized.enabled) {
+      this.#disabled.add(definition.name);
+    }
+    this.#definitions.set(definition.name, normalized);
+    return normalized;
+  }
+
+  unregister(name) {
+    this.#disabled.delete(name);
+    return this.#definitions.delete(name);
+  }
+
+  enable(name) {
+    if (!this.#definitions.has(name)) return false;
+    this.#disabled.delete(name);
+    return true;
+  }
+
+  disable(name) {
+    if (!this.#definitions.has(name)) return false;
+    this.#disabled.add(name);
+    return true;
+  }
+
+  isEnabled(name) {
+    return this.#definitions.has(name) && !this.#disabled.has(name);
+  }
+
   get(name) {
     return this.#definitions.get(name);
   }
-  list() {
-    return [...this.#definitions.values()];
+
+  has(name) {
+    return this.#definitions.has(name);
+  }
+
+  list({ enabledOnly = false } = {}) {
+    const all = [...this.#definitions.values()];
+    return enabledOnly ? all.filter((d) => !this.#disabled.has(d.name)) : all;
+  }
+
+  getMetadata(name) {
+    const def = this.#definitions.get(name);
+    if (!def) return null;
+    return {
+      ...def,
+      enabled: !this.#disabled.has(name),
+    };
+  }
+
+  discover({ category, permissionLevel, risk, query, enabledOnly = true } = {}) {
+    const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    return this.list({ enabledOnly }).filter((d) => {
+      if (category && d.executionCategory !== category) return false;
+      if (permissionLevel && d.permissionLevel !== permissionLevel) return false;
+      if (risk && d.risk !== risk) return false;
+      if (q && !`${d.name} ${d.description}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  validateStartup() {
+    for (const [name, def] of this.#definitions.entries()) {
+      if (!def || def.name !== name || !def.parameterSchema) {
+        throw new Error(`Registry startup validation failed for ${name}`);
+      }
+    }
+    return { valid: true, count: this.#definitions.size };
   }
 }
 

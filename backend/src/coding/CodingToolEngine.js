@@ -3,6 +3,31 @@ import { CODING_TOOLS, validateCall, codingRisk, fail, digest } from './contract
 import { CommandExecutionService } from './CommandExecutionService.js';
 import { normalizeCodingPaths } from './codingPaths.js';
 import { ProjectRuntime } from './ProjectRuntime.js';
+import { scanFolderTree, searchFolder, summarizeScan } from '../docintel/project.js';
+
+/** Bounded, JSON-safe project facts for the coding model (no file contents). */
+async function analyzeWorkspace(root, signal) {
+  const s = summarizeScan(await scanFolderTree(root, { signal }));
+  return {
+    success: true,
+    name: s.name,
+    files: s.files,
+    totalBytes: s.totalBytes,
+    totalLines: s.totalLines,
+    languages: s.languages.slice(0, 15),
+    frameworks: s.stack.frameworks,
+    commands: s.stack.commands,
+    folders: s.folders.slice(0, 40),
+    layers: s.layers,
+    entryPoints: s.entryPoints,
+    tests: s.tests,
+    dependencies: s.dependencies.slice(0, 120),
+    duplicates: s.duplicates.slice(0, 30),
+    largest: s.largest,
+    sensitiveFilesNotRead: s.sensitive.length,
+    truncated: s.truncated,
+  };
+}
 
 /** Scoped ToolEngine-compatible adapter. The fixed manifest is the only dispatch authority. */
 export class CodingToolEngine {
@@ -224,6 +249,11 @@ export class CodingToolEngine {
         'checkpoint.create': () => files.checkpoint(scoped),
         'checkpoint.restore': () => files.restore(scoped),
         'checkpoint.list': () => files.checkpoints(scoped),
+        'project.analyze': () => analyzeWorkspace(files.root, scoped.signal),
+        'project.search': async () => ({
+          success: true,
+          ...(await searchFolder(files.root, request.params.query, { maxHits: 80 })),
+        }),
         'git.status': () =>
           this.commands.run(
             {

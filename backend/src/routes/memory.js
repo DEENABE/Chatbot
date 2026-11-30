@@ -3,12 +3,19 @@ import { getMemories, addMemory, deleteMemory, clearMemories } from '../services
 import { requireAuth } from '../middleware/auth.js';
 import { typedMemoryRouter } from '../memory/routes.js';
 import { requireString, requireEnum, requireUuidParam, scalar } from '../lib/validate.js';
+import { responseCache } from '../optimization/ResponseCache.js';
 
 export const memoryRouter = Router();
 
 const MEMORY_TYPES = ['session', 'pinned', 'project'];
 
 memoryRouter.use(requireAuth);
+memoryRouter.use((request, _response, next) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    responseCache.invalidateUser(request.userId);
+  }
+  next();
+});
 memoryRouter.use(typedMemoryRouter);
 
 // Get memories. `type` is collapsed to a single value (Step 11: a repeated

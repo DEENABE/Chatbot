@@ -27,6 +27,9 @@ export async function startBackend(app, toolBridge) {
     CHANAKYA_DESKTOP_CHILD: '1',
     CHANAKYA_CLIENT_SECRET: apiClientKey,
     ELECTRON_RUN_AS_NODE: '1',
+    // Built-in PDF engine: the backend re-launches this exe in print-only mode.
+    CHANAKYA_ELECTRON_EXE: process.execPath,
+    CHANAKYA_ELECTRON_APP_DIR: isPacked ? '' : app.getAppPath(),
   };
   delete env.TOOL_ENGINE_INTERNAL_URL;
   delete env.TOOL_ENGINE_SESSION_SECRET;
@@ -47,7 +50,8 @@ export async function startBackend(app, toolBridge) {
   env.NODE_PATH = isPacked
     ? path.join(process.resourcesPath, 'backend', 'node_modules')
     : path.resolve(path.dirname(serverPath), '..', '..', 'node_modules');
-  const child = spawn(process.execPath, [serverPath], {
+  // Extra heap so 100 MB spreadsheets can be parsed without running out of memory.
+  const child = spawn(process.execPath, ['--max-old-space-size=4096', serverPath], {
     shell: false,
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,

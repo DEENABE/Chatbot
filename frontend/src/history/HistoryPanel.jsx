@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   Bookmark,
   Check,
   ChevronDown,
+  Download,
   ChevronRight,
   Edit2,
   Folder as FolderIcon,
@@ -15,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
+import { history as historyApi } from '../services/api.js';
 
 // Electron renderers do not implement window.prompt() / window.confirm(), so
 // every rename, create and delete confirmation here is done inline.
@@ -23,6 +27,7 @@ const FILTERS = [
   { id: 'all', label: 'All' },
   { id: 'pinned', label: 'Pinned' },
   { id: 'saved', label: 'Bookmarked' },
+  { id: 'archived', label: 'Archived' },
 ];
 
 function formatWhen(value) {
@@ -44,7 +49,7 @@ function conversationText(chat) {
 }
 
 const iconButton =
-  'rounded-md p-1.5 text-stone-500 transition-colors hover:bg-white/5 hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/40';
+  'rounded-md p-1.5 text-[var(--app-muted)] transition-colors hover:bg-[var(--app-surface-hover)] hover:text-[var(--app-ink)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--app-accent)] cursor-pointer';
 
 /** Inline "Yes / No" confirmation used instead of window.confirm(). */
 function ConfirmInline({ label, onYes, onNo }) {
@@ -107,9 +112,11 @@ function InlineEditor({ initial = '', placeholder, onSubmit, onCancel, label }) 
   );
 }
 
-function ChatItem({ chat, active, folders, accent, onOpen, nested = false }) {
+function ChatItem({ chat, active, folders, accent, onOpen, nested = false, onArchived }) {
+  const archiveChat = useAppStore((state) => state.archiveChat);
   const renameChat = useAppStore((state) => state.renameChat);
   const deleteChat = useAppStore((state) => state.deleteChat);
+  const exportChat = useAppStore((state) => state.exportChat);
   const pinChat = useAppStore((state) => state.pinChat);
   const bookmarkChat = useAppStore((state) => state.bookmarkChat);
   const moveChatToFolder = useAppStore((state) => state.moveChatToFolder);
@@ -183,7 +190,7 @@ function ChatItem({ chat, active, folders, accent, onOpen, nested = false }) {
       )}
 
       {!editing && !confirming && (
-        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="flex shrink-0 items-center gap-0.5 opacity-75 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           <button
             type="button"
             className={iconButton}
@@ -228,6 +235,27 @@ function ChatItem({ chat, active, folders, accent, onOpen, nested = false }) {
             title="Rename"
           >
             <Edit2 size={12} />
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            onClick={() => exportChat(chat.id, 'md')}
+            aria-label="Export conversation as Markdown"
+            title="Export as Markdown"
+          >
+            <Download size={12} />
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            onClick={async () => {
+              await archiveChat(chat.id, !chat.archivedAt);
+              onArchived?.();
+            }}
+            aria-label={chat.archivedAt ? 'Restore from archive' : 'Archive conversation'}
+            title={chat.archivedAt ? 'Unarchive' : 'Archive'}
+          >
+            {chat.archivedAt ? <ArchiveRestore size={12} /> : <Archive size={12} />}
           </button>
           <button
             type="button"
@@ -290,7 +318,7 @@ function FolderHeader({ folder, count, expanded, onToggle, accent }) {
         />
       )}
       {!editing && !confirming && (
-        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div className="flex shrink-0 items-center gap-0.5 opacity-75 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           <button
             type="button"
             className={iconButton}
@@ -323,6 +351,7 @@ export default function HistoryPanel() {
   const selectChat = useAppStore((state) => state.selectChat);
   const createChat = useAppStore((state) => state.createChat);
   const createFolder = useAppStore((state) => state.createFolder);
+  const clearAllChats = useAppStore((state) => state.clearAllChats);
   const settings = useAppStore((state) => state.settings);
   const setTab = useNavStore((state) => state.setTab);
 
@@ -330,22 +359,40 @@ export default function HistoryPanel() {
   const [filter, setFilter] = useState('all');
   const [expanded, setExpanded] = useState({});
   const [creatingFolder, setCreatingFolder] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   const accent = settings.accentColor || '#3b82f6';
   const needle = query.trim().toLowerCase();
   const flat = needle !== '' || filter !== 'all';
 
+  // Archived chats are not in the normal list; the Archived filter loads them on demand.
+  const [archived, setArchived] = useState([]);
+  const [archivedVersion, setArchivedVersion] = useState(0);
+  useEffect(() => {
+    if (filter !== 'archived') return;
+    let live = true;
+    historyApi
+      .archived()
+      .then(({ data }) => {
+        if (live) setArchived((data.conversations || []).filter((chat) => chat.archivedAt));
+      })
+      .catch(() => live && setArchived([]));
+    return () => {
+      live = false;
+    };
+  }, [filter, archivedVersion, conversations]);
+
   const visible = useMemo(() => {
-    return conversations.filter((chat) => {
+    return (filter === 'archived' ? archived : conversations).filter((chat) => {
       if (filter === 'pinned' && !chat.isPinned) return false;
       if (filter === 'saved' && !chat.isBookmarked) return false;
       if (needle && !conversationText(chat).includes(needle)) return false;
       return true;
     });
-  }, [conversations, filter, needle]);
+  }, [conversations, archived, filter, needle]);
 
   const open = (chat) => {
-    selectChat(chat.id);
+    selectChat(chat.id, chat.archivedAt ? chat.messages : null);
     setTab('chat');
   };
 
@@ -363,6 +410,7 @@ export default function HistoryPanel() {
       folders={folders}
       accent={accent}
       onOpen={() => open(chat)}
+      onArchived={() => setArchivedVersion((n) => n + 1)}
     />
   );
 
@@ -374,22 +422,44 @@ export default function HistoryPanel() {
   return (
     <div className="h-full overflow-y-auto p-4 text-stone-300">
       <div className="mx-auto max-w-2xl space-y-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-white">History</h2>
-            <p className="mt-1 text-xs text-stone-500">
+            <h2 className="text-base font-semibold text-[var(--app-ink)]">History</h2>
+            <p className="mt-1 text-xs text-[var(--app-muted)]">
               {conversations.length} conversation{conversations.length === 1 ? '' : 's'} saved on
               this device.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setCreatingFolder(true)}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-stone-300 hover:bg-white/10"
-          >
-            <FolderPlus size={13} />
-            New folder
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {conversations.length > 0 &&
+              (confirmClearAll ? (
+                <ConfirmInline
+                  label="Delete all chats?"
+                  onYes={() => {
+                    clearAllChats();
+                    setConfirmClearAll(false);
+                  }}
+                  onNo={() => setConfirmClearAll(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="app-pill flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-red-500 hover:bg-red-500/10 cursor-pointer"
+                >
+                  <Trash2 size={13} />
+                  Delete all
+                </button>
+              ))}
+            <button
+              type="button"
+              onClick={() => setCreatingFolder(true)}
+              className="app-pill flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer"
+            >
+              <FolderPlus size={13} />
+              New folder
+            </button>
+          </div>
         </div>
 
         {creatingFolder && (

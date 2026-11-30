@@ -44,6 +44,8 @@ export function calculatorTask(message) {
       new RegExp(`(?<![\\d.(+\\-*/×÷])(${NUMBER})\\s*([+\\-*/×÷])\\s*(${NUMBER})(?![\\d.)])`, 'i'),
       null,
     ],
+    // People type "x" or "times" for multiplication: "calculate 25 x 25", "25x25", "25 times 25".
+    [new RegExp(`(?<![\\d.])(${NUMBER})\\s*(?:x|times)\\s*(${NUMBER})(?![\\d.])`, 'i'), '*'],
   ];
   for (const [pattern, operator] of patterns) {
     const match = text.match(pattern);

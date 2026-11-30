@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { DocIntelError } from './errors.js';
 import { LIMITS } from './formats.js';
@@ -155,6 +155,18 @@ export async function sofficeConvert(
         error ? reject(error) : resolve();
       };
       const kill = () => {
+        try {
+          if (process.platform === 'win32' && Number.isSafeInteger(child.pid)) {
+            execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+              windowsHide: true,
+              stdio: 'ignore',
+              timeout: 3000,
+            });
+            return;
+          }
+        } catch {
+          /* fall through */
+        }
         try {
           child.kill('SIGKILL');
         } catch {

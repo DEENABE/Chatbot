@@ -2,10 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mic, Square, Pause, Play, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
-import { transcribe, warmUpTranscriber } from '../services/transcriber.js';
+import { transcribe, warmUpTranscriber, VOICE_LANGUAGES } from '../services/transcriber.js';
 
 export default function VoiceRecorder({ onTranscription, audioSource = 'mic' }) {
   const settings = useAppStore((state) => state.settings);
+  const updateSetting = useAppStore((state) => state.updateSetting);
+  const language = settings.voiceLanguage in VOICE_LANGUAGES ? settings.voiceLanguage : 'en';
   // Mirrored into the store: the avatar (a sibling, not a parent/child of this
   // component) reacts to real mic state instead of guessing.
   const setMicListening = useAppStore((state) => state.setMicListening);
@@ -30,11 +32,15 @@ export default function VoiceRecorder({ onTranscription, audioSource = 'mic' }) 
   useEffect(() => {
     // Start fetching the speech model as soon as the panel opens, so the wait
     // lands while the user is still deciding to record rather than after.
-    warmUpTranscriber();
-    return () => {
+    warmUpTranscriber(language);
+  }, [language]);
+
+  useEffect(
+    () => () => {
       stopRecordingImmediate();
-    };
-  }, []);
+    },
+    [],
+  );
 
   const formatTimer = (secs) => {
     const m = Math.floor(secs / 60);
@@ -105,7 +111,16 @@ export default function VoiceRecorder({ onTranscription, audioSource = 'mic' }) 
         rawStream.getVideoTracks().forEach((track) => track.stop());
         stream = new MediaStream(audioTracks);
       } else {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Mono with the browser's own clean-up: echo/noise suppression and gain
+        // control make quiet or fan-noisy rooms far easier to recognise.
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
       }
 
       // Initialize Web Audio API Analyser for Waveform drawing
@@ -150,7 +165,7 @@ export default function VoiceRecorder({ onTranscription, audioSource = 'mic' }) 
             type: recorder.mimeType || 'audio/webm',
           });
 
-          const { text } = await transcribe(recorded);
+          const { text } = await transcribe(recorded, { language });
           if (text) {
             onTranscription(text);
           } else {
@@ -280,6 +295,20 @@ export default function VoiceRecorder({ onTranscription, audioSource = 'mic' }) 
         </div>
 
         <div className="flex items-center gap-2">
+          <select
+            value={language}
+            onChange={(event) => updateSetting('voiceLanguage', event.target.value)}
+            disabled={isRecording || isTranscribing}
+            aria-label="Spoken language"
+            title="Spoken language"
+            className="max-w-[6.5rem] cursor-pointer rounded-lg border border-white/10 bg-black/30 px-1.5 py-1 text-[10px] text-stone-300 outline-none disabled:opacity-50"
+          >
+            {Object.entries(VOICE_LANGUAGES).map(([code, entry]) => (
+              <option key={code} value={code}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
           {isRecording ? (
             <button
               onClick={stopRecording}

@@ -29,3 +29,30 @@ export function errorBody(error) {
     };
   return { error: 'The document operation failed unexpectedly.', code: 'INTERNAL' };
 }
+
+/**
+ * Structured failure for a lifecycle stage (plan, parse, analyze, render, verify, save):
+ * { success: false, stage, errorCode, message, recoverable }. `message` is user-safe.
+ */
+const RECOVERABLE = new Set([
+  'CONVERTER_MISSING',
+  'MODEL_UNAVAILABLE',
+  'TIMEOUT',
+  'VERIFY_FAILED',
+  'COLUMN_REQUIRED',
+  'AMBIGUOUS_COLUMN',
+  'COLUMN_NOT_FOUND',
+  'NEED_TWO',
+  'INVALID_CHART',
+]);
+export function structuredError(stage, error) {
+  const known = isDocIntelError(error);
+  const errorCode = known ? error.code : error?.code && /^[A-Z_]+$/.test(error.code) ? error.code : 'INTERNAL';
+  return {
+    success: false,
+    stage,
+    errorCode,
+    message: known ? error.message : 'The operation failed unexpectedly.',
+    recoverable: RECOVERABLE.has(errorCode),
+  };
+}

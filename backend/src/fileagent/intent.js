@@ -19,6 +19,12 @@ const SUMMARY =
   /\b(?:summar(?:y|ies|ise|ize|ised|ized)|key points|main points|overview|tl;?dr|gist|highlights|brief me)\b|சுருக்க|முக்கிய (?:அம்சங்கள்|குறிப்புகள்)/i;
 const CONVERT =
   /\b(?:convert|export|save|turn|change|download)\b[\s\S]{0,60}\b(?:to|as|into|in)\b[\s\S]{0,20}\b(?:excel|xlsx|csv|markdown|md|text|txt|json|spreadsheet|pdf|word|docx)\b|(?:pdf|word|excel|csv|text|markdown)\s*(?:ஆக|ஆ|-ஆ)?\s*மாற்று|மாற்றி/i;
+// Conversational format requests that name no convert/export verb: "give to word format", "otherwise give to pdf
+// format", "give in word document", "output as pdf", "send as docx", "give me this in excel".
+const GIVE_FORMAT =
+  /\b(?:give|send|output|share|provide)\b(?:\s+(?:me|us|it|this|that|them|the\s+\w+))*\s+(?:to|in|as|into)\s+(?:an?\s+)?(?:ms[ -]?)?(?:pdf|word|docx|excel|xlsx|csv|markdown|md)\b|\b(?:give|send|output|share|provide)\b[\s\S]{0,40}\b(?:pdf|word|docx|excel|xlsx|csv|markdown)\s+(?:format|file|document|doc|version)\b/i;
+/** The message asks to receive content in a file format, phrased conversationally (see GIVE_FORMAT). */
+export const asksForFormat = (message) => GIVE_FORMAT.test(String(message || ''));
 const REPORT =
   /\b(?:create|make|generate|prepare|build|write|produce|give me|export)\b[\s\S]{0,60}\b(?:report|document|pdf|word|docx|excel|xlsx|spreadsheet|workbook)\b|அறிக்கை|ரிப்போர்ட்/i;
 const EXTRACT = /\b(?:extract|pull out|get all|list all|find all|collect)\b|பிரித்தெடு|எடுத்து/i;
@@ -117,5 +123,7 @@ export function detectFileTask(
   if (CONVERT.test(text) && format) return { kind: 'convert', format };
   if (REPORT.test(text))
     return { kind: 'report', format: format || (/\breport\b|அறிக்கை|ரிப்போர்ட்/i.test(text) ? 'pdf' : 'docx') };
+  // "give to word format", "output as pdf": no convert/create verb, but a file in that format is wanted.
+  if (GIVE_FORMAT.test(text) && format) return { kind: 'convert', format };
   return null;
 }

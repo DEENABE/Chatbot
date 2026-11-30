@@ -5,6 +5,8 @@ import Database from 'better-sqlite3';
 import { config } from '../config.js';
 import { migrateMemory } from '../memory/migrations.js';
 import { migrateDocuments } from './documentMigrations.js';
+import { migrateContext } from '../context/state/migrations.js';
+import { migratePromptGenerator } from './promptGeneratorMigrations.js';
 
 const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.sql');
 
@@ -21,6 +23,9 @@ export function getDb() {
   dbInstance.exec(fs.readFileSync(schemaPath, 'utf8'));
   migrateDocuments(dbInstance);
   migrateMemory(dbInstance);
+  // Context Orchestrator state (additive; rollback: backend/scripts/context-migrate.mjs --down).
+  migrateContext(dbInstance);
+  migratePromptGenerator(dbInstance);
 
   return dbInstance;
 }

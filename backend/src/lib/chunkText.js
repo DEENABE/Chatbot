@@ -5,6 +5,16 @@
 // ~1.8M characters of extractable text at the default chunk size — far
 // beyond any legitimate single document this app expects to index.
 export const MAX_CHUNKS = 2000;
+// Keyword search (SQLite FTS5) keeps every chunk; only MAX_CHUNKS of them are embedded.
+// ~36M characters of text — the hard ceiling for one document.
+export const MAX_STORED_CHUNKS = 40_000;
+
+/** `max` indexes spread evenly over 0…count-1 (first and last included). */
+export function sampleEvenly(count, max) {
+  if (count <= max) return Array.from({ length: count }, (_, i) => i);
+  if (max <= 1) return [0];
+  return Array.from({ length: max }, (_, i) => Math.round((i * (count - 1)) / (max - 1)));
+}
 
 export function chunkText(text, { size = 900, overlap = 140 } = {}) {
   if (

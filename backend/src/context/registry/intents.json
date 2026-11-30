@@ -1,0 +1,650 @@
+{
+  "version": 1,
+  "fallbackIntent": "GENERAL_QA",
+  "slotTypes": {
+    "topic": "Free-text subject of the task (noun phrase).",
+    "text": "Free text.",
+    "entity_list": "Named things (companies, people, products, places) the task is about.",
+    "date_range": "{start:{year,month?,day?}, end:{year,month?,day?}} or open-ended start/end.",
+    "chart_type": "bar | line | pie | area | scatter | histogram | table",
+    "format": "pdf | docx | xlsx | pptx | csv | json | markdown | html | txt | image",
+    "language": "A natural language (tamil, english, hindi, ...).",
+    "programming_language": "A programming language (python, javascript, ...).",
+    "doc_refs": "Document references resolved to document ids owned by the same user.",
+    "expression": "An arithmetic expression.",
+    "list": "A list of short strings."
+  },
+  "intents": [
+    {
+      "id": "GENERAL_QA",
+      "description": "A question or request answered from general knowledge: explanations, definitions, facts, advice.",
+      "kind": "task",
+      "outputKind": "text",
+      "slots": {
+        "topic": {
+          "type": "topic"
+        },
+        "refinements": {
+          "type": "list"
+        },
+        "language": {
+          "type": "language"
+        }
+      },
+      "pipeline": ["context.select", "chat.answer", "answer.validate"],
+      "seeds": [
+        "what is {topic}",
+        "explain {topic}",
+        "explain {topic} in simple terms",
+        "tell me about {topic}",
+        "how does {topic} work",
+        "why is {topic} important",
+        "give me an overview of {topic}",
+        "what are the benefits of {topic}",
+        "describe {topic} with an example",
+        "who invented {topic}",
+        "can you teach me {topic}",
+        "difference between {topic} and {topic2}",
+        "{topic} na enna",
+        "{topic} pathi sollunga",
+        "{topic} explain pannu",
+        "{topic} பற்றி விளக்கவும்",
+        "what do you think about {topic}",
+        "history of {topic}",
+        "is {topic} hard to learn",
+        "hi",
+        "hello",
+        "hey there",
+        "good morning",
+        "how are you",
+        "thanks",
+        "thank you so much",
+        "ok thanks",
+        "bye",
+        "vanakkam",
+        "nandri",
+        "what can you do",
+        "who are you",
+        "tell me a joke",
+        "write a poem about {topic}",
+        "give me some tips for {topic}",
+        "how to improve {topic}",
+        "what should i know about {topic}",
+        "pros of {topic}",
+        "summary of {topic}",
+        "write a story about {topic}",
+        "write a short essay on {topic}",
+        "write a letter to {person} about {topic}",
+        "compose a poem on {topic}",
+        "draft a message to {person}",
+        "write a speech about {topic}",
+        "give me advice on {topic}",
+        "suggest some ideas for {topic}",
+        "recommend books on {topic}",
+        "who was {person}",
+        "what was {topic}"
+      ]
+    },
+    {
+      "id": "FOLLOW_UP",
+      "description": "A message that only makes sense with the previous turn or the active task: elliptical answers, references, modifications.",
+      "kind": "conversational",
+      "outputKind": "none",
+      "slots": {},
+      "pipeline": ["context.resolve"],
+      "seeds": [
+        "what about {company}",
+        "same for {company}",
+        "make it {chart}",
+        "change it to a {chart} chart",
+        "make it shorter",
+        "make it more detailed",
+        "can you elaborate",
+        "continue",
+        "go on",
+        "why",
+        "explain the second point",
+        "do the same for {topic}",
+        "now add {company} too",
+        "use {format} instead",
+        "again but simpler",
+        "only the top 5",
+        "in {lang}",
+        "same thing in {lang}",
+        "adhe maadhiri {company} ku",
+        "innum konjam detail ah sollu",
+        "athai {chart} chart ah maathu",
+        "இதை சுருக்கமாக சொல்லு",
+        "why is that",
+        "what does that mean",
+        "give me another example",
+        "the second one",
+        "show more",
+        "tell me more about it",
+        "more details on that",
+        "what else",
+        "is that correct",
+        "can you check it again"
+      ]
+    },
+    {
+      "id": "DATE_RANGE",
+      "description": "The message mainly states a period: years, dates or a range (start and end).",
+      "kind": "conversational",
+      "outputKind": "none",
+      "slots": {
+        "date_range": {
+          "type": "date_range"
+        }
+      },
+      "pipeline": ["context.resolve"],
+      "seeds": [
+        "{year} to {year2}",
+        "{year}-{year2}",
+        "from {year} to {year2}",
+        "between {year} and {year2}",
+        "{year} till {year2}",
+        "{year} through {year2}",
+        "since {year}",
+        "from {year} onwards",
+        "last {num} years",
+        "for the years {year} to {year2}",
+        "use {year} to {year2}",
+        "only {year}",
+        "{month} {year} to {month2} {year2}",
+        "{year} la irundhu {year2} varai",
+        "{year} mudhal {year2} varai",
+        "{year} முதல் {year2} வரை",
+        "FY{year} to FY{year2}",
+        "Q1 {year} to Q4 {year2}"
+      ],
+      "evidence": ["date"]
+    },
+    {
+      "id": "MATH",
+      "description": "An explicit calculation: arithmetic, percentages, unit conversions.",
+      "kind": "task",
+      "outputKind": "number",
+      "slots": {
+        "expression": {
+          "type": "expression"
+        }
+      },
+      "pipeline": ["math.evaluate", "answer.validate"],
+      "seeds": [
+        "calculate {num} minus {num2}",
+        "what is {num} plus {num2}",
+        "{num} * {num2}",
+        "{num} divided by {num2}",
+        "compute {num} times {num2}",
+        "solve ({num} + {num2}) * 3",
+        "how much is {num} percent of {num2}",
+        "subtract {num} from {num2}",
+        "add {num} and {num2}",
+        "what is the square root of {num}",
+        "{num} + {num2} = ?",
+        "calculate the difference between {num} and {num2}",
+        "multiply {num} by {num2}",
+        "convert {num} km to miles",
+        "{num} kootal {num2} evvalavu",
+        "{num} minus {num2} enna",
+        "{num} கழித்தல் {num2}"
+      ],
+      "evidence": ["calculation"]
+    },
+    {
+      "id": "CHART_GENERATION",
+      "description": "Draw a chart, graph or plot of data.",
+      "kind": "task",
+      "outputKind": "chart",
+      "slots": {
+        "topic": {
+          "type": "topic"
+        },
+        "subjects": {
+          "type": "entity_list"
+        },
+        "chart_type": {
+          "type": "chart_type",
+          "default": "bar"
+        },
+        "date_range": {
+          "type": "date_range"
+        },
+        "metric": {
+          "type": "text"
+        },
+        "comparison_targets": {
+          "type": "entity_list",
+          "role": "comparison"
+        },
+        "language": {
+          "type": "language"
+        },
+        "refinements": {
+          "type": "list"
+        }
+      },
+      "required": ["topic"],
+      "pendingAction": "generate_chart",
+      "pipeline": [
+        "context.select",
+        "data.retrieve",
+        "data.validate",
+        "chart.render",
+        "chart.validate",
+        "chat.explain"
+      ],
+      "seeds": [
+        "create a {chart} chart for {topic}",
+        "draw a {chart} chart of {topic}",
+        "make a {chart} graph showing {topic}",
+        "plot {topic} over the years",
+        "show {topic} as a {chart} chart",
+        "visualize {topic}",
+        "chart the {topic} from {year} to {year2}",
+        "give me a graph of {topic}",
+        "{chart} chart for {companies}",
+        "benchmark {companies} in a {chart} chart",
+        "create a histogram of {topic}",
+        "{topic} ku oru {chart} chart podu",
+        "{topic} graph venum",
+        "{topic} க்கு ஒரு {chart} chart உருவாக்கு",
+        "plot the market share of {companies}",
+        "line graph of {topic} trend"
+      ],
+      "evidence": ["chart"]
+    },
+    {
+      "id": "DATA_ANALYSIS",
+      "description": "Analyse data: totals, trends, statistics, insights, rankings, benchmarks.",
+      "kind": "task",
+      "outputKind": "table",
+      "slots": {
+        "topic": {
+          "type": "topic"
+        },
+        "subjects": {
+          "type": "entity_list"
+        },
+        "metric": {
+          "type": "text"
+        },
+        "date_range": {
+          "type": "date_range"
+        },
+        "documents": {
+          "type": "doc_refs"
+        },
+        "comparison_targets": {
+          "type": "entity_list",
+          "role": "comparison"
+        },
+        "refinements": {
+          "type": "list"
+        }
+      },
+      "required": ["topic"],
+      "pendingAction": "analyze_data",
+      "pipeline": [
+        "context.select",
+        "data.retrieve",
+        "data.validate",
+        "chat.answer",
+        "answer.validate"
+      ],
+      "seeds": [
+        "analyze the sales data",
+        "benchmark {companies}",
+        "give me insights on {topic}",
+        "what is the trend in {topic}",
+        "rank {companies} by revenue",
+        "calculate the average {topic} per year",
+        "find the top 10 {topic}",
+        "summarize the statistics of {topic}",
+        "growth rate of {topic} from {year} to {year2}",
+        "analyse this dataset",
+        "which {topic} grew the fastest",
+        "{topic} data analysis pannu",
+        "total revenue by region",
+        "break down {topic} by category"
+      ],
+      "evidence": ["analysis_cue", "chart", "names"]
+    },
+    {
+      "id": "DOCUMENT_QUERY",
+      "description": "A question about an uploaded or saved document.",
+      "kind": "task",
+      "outputKind": "text",
+      "slots": {
+        "documents": {
+          "type": "doc_refs"
+        },
+        "topic": {
+          "type": "topic"
+        }
+      },
+      "pipeline": ["documents.resolve", "rag.retrieve", "chat.answer", "answer.validate"],
+      "seeds": [
+        "what does the {doc} say about {topic}",
+        "summarize the uploaded {doc}",
+        "according to the document what is {topic}",
+        "find {topic} in the {doc}",
+        "what is on page 3 of the {doc}",
+        "in the attached {doc} who is responsible for {topic}",
+        "list the key points of the {doc}",
+        "does the {doc} mention {topic}",
+        "explain section 2 of the {doc}",
+        "the {doc} I uploaded earlier, what is the deadline",
+        "from my uploaded {doc}, what are the requirements",
+        "{doc} la {topic} pathi enna irukku",
+        "ஆவணத்தில் {topic} பற்றி என்ன உள்ளது"
+      ],
+      "evidence": ["document"]
+    },
+    {
+      "id": "DOCUMENT_CONVERSION",
+      "description": "Convert a document or the current output from one file format to another.",
+      "kind": "task",
+      "outputKind": "file",
+      "slots": {
+        "documents": {
+          "type": "doc_refs"
+        },
+        "target_format": {
+          "type": "format"
+        },
+        "formatting_reference": {
+          "type": "text"
+        }
+      },
+      "required": ["target_format"],
+      "pendingAction": "convert_document",
+      "pipeline": ["documents.resolve", "document.convert", "file.validate"],
+      "seeds": [
+        "convert this {doc} to {format}",
+        "convert the {doc} into {format}",
+        "turn this file into a {format}",
+        "export the {doc} as {format}",
+        "change this {doc} to {format} format",
+        "save the uploaded {doc} as {format}",
+        "convert it to {format} using the same formatting",
+        "{doc} to {format}",
+        "make a {format} version of this {doc}",
+        "{format} ah convert pannu",
+        "intha {doc} ah {format} ku maathu",
+        "இந்த கோப்பை {format} ஆக மாற்று"
+      ],
+      "evidence": ["target_format"]
+    },
+    {
+      "id": "DOCUMENT_GENERATION",
+      "description": "Create a new document, report, presentation or spreadsheet file.",
+      "kind": "task",
+      "outputKind": "file",
+      "slots": {
+        "topic": {
+          "type": "topic"
+        },
+        "output_format": {
+          "type": "format"
+        },
+        "formatting_reference": {
+          "type": "text"
+        },
+        "language": {
+          "type": "language"
+        },
+        "refinements": {
+          "type": "list"
+        }
+      },
+      "required": ["topic"],
+      "pendingAction": "generate_document",
+      "pipeline": ["context.select", "document.generate", "file.validate"],
+      "seeds": [
+        "create a {format} report on {topic}",
+        "generate a {format} about {topic}",
+        "write a report on {topic} as {format}",
+        "make a presentation on {topic}",
+        "prepare a word document about {topic}",
+        "generate pdf",
+        "save this as a {format}",
+        "create an excel sheet of {topic}",
+        "draft a proposal for {topic} in {format}",
+        "export this answer as {format}",
+        "{topic} pathi oru {format} report ready pannu",
+        "{topic} பற்றி ஒரு அறிக்கை உருவாக்கு"
+      ],
+      "evidence": ["target_format"]
+    },
+    {
+      "id": "MEMORY_RETRIEVAL",
+      "description": "Ask what the assistant knows or remembers about the user, or ask it to remember or forget a fact.",
+      "kind": "task",
+      "outputKind": "text",
+      "slots": {
+        "topic": {
+          "type": "topic"
+        }
+      },
+      "pipeline": ["memory.retrieve", "chat.answer"],
+      "seeds": [
+        "what is my name",
+        "do you remember my name",
+        "what do you know about me",
+        "remember that i prefer {lang}",
+        "what is my job",
+        "who am i",
+        "remind me what my favourite {topic} is",
+        "forget my address",
+        "what did i tell you about my project",
+        "en per enna",
+        "ennoda name theriyuma",
+        "என் பெயர் என்ன"
+      ],
+      "evidence": ["memory_cue"]
+    },
+    {
+      "id": "CROSS_CHAT_RETRIEVAL",
+      "description": "Recall work or information from an earlier, different conversation.",
+      "kind": "task",
+      "outputKind": "text",
+      "slots": {
+        "topic": {
+          "type": "topic"
+        },
+        "date_range": {
+          "type": "date_range"
+        }
+      },
+      "pipeline": ["memory.crossChat", "chat.answer"],
+      "seeds": [
+        "what did we discuss yesterday about {topic}",
+        "show me the chart we made last week",
+        "in the previous chat you made a {chart} chart, use it",
+        "remember the {topic} report from our earlier conversation",
+        "what was the answer you gave me before about {topic}",
+        "continue the {topic} task from the other chat",
+        "use the data from my earlier chat",
+        "last time we talked about {topic}, what was the conclusion",
+        "the table you created in another conversation",
+        "munnadi chat la {topic} pathi enna sonna",
+        "நேற்று {topic} பற்றி என்ன பேசினோம்"
+      ],
+      "evidence": ["cross_chat_cue"]
+    },
+    {
+      "id": "COMPARISON",
+      "description": "Compare two or more things side by side.",
+      "kind": "task",
+      "outputKind": "table",
+      "slots": {
+        "subjects": {
+          "type": "entity_list"
+        },
+        "comparison_targets": {
+          "type": "entity_list",
+          "role": "comparison"
+        },
+        "topic": {
+          "type": "topic"
+        },
+        "date_range": {
+          "type": "date_range"
+        },
+        "chart_type": {
+          "type": "chart_type"
+        }
+      },
+      "pendingAction": "compare",
+      "pipeline": [
+        "context.select",
+        "data.retrieve",
+        "data.validate",
+        "chat.answer",
+        "answer.validate"
+      ],
+      "seeds": [
+        "compare {company} and {company2}",
+        "compare {company} with {company2}",
+        "{company} vs {company2}",
+        "{topic} versus {topic2}",
+        "how does {company} compare to {company2}",
+        "which is better {topic} or {topic2}",
+        "pros and cons of {topic} and {topic2}",
+        "difference between {company} and {company2} revenue",
+        "compare with {company}",
+        "add {company} to the comparison",
+        "{company} oda {company2} compare pannu",
+        "{company} மற்றும் {company2} ஒப்பிடு"
+      ],
+      "evidence": ["names"]
+    },
+    {
+      "id": "TRANSLATION",
+      "description": "Translate text into another language.",
+      "kind": "task",
+      "outputKind": "text",
+      "slots": {
+        "target_language": {
+          "type": "language"
+        },
+        "text": {
+          "type": "text"
+        }
+      },
+      "required": ["target_language"],
+      "pipeline": ["translation.run", "answer.validate"],
+      "seeds": [
+        "translate this to {lang}",
+        "translate {topic} into {lang}",
+        "how do you say {topic} in {lang}",
+        "say it in {lang}",
+        "convert this text to {lang}",
+        "give the answer in {lang}",
+        "{lang} la translate pannu",
+        "{lang} ல மொழிபெயர்"
+      ],
+      "evidence": ["language"]
+    },
+    {
+      "id": "CODING",
+      "description": "Write, debug, explain or refactor code.",
+      "kind": "task",
+      "outputKind": "code",
+      "slots": {
+        "programming_language": {
+          "type": "programming_language"
+        },
+        "topic": {
+          "type": "topic"
+        },
+        "refinements": {
+          "type": "list"
+        }
+      },
+      "pipeline": ["context.select", "coding.answer", "answer.validate"],
+      "seeds": [
+        "write a {code_lang} function to {topic}",
+        "debug this {code_lang} code",
+        "fix the error in my script",
+        "refactor this function",
+        "create a {code_lang} program that {topic}",
+        "write a sql query to {topic}",
+        "explain this code",
+        "implement {topic} in {code_lang}",
+        "why does my {code_lang} code throw an exception",
+        "write unit tests for this class",
+        "{code_lang} la {topic} ku code ezhuthu"
+      ],
+      "evidence": ["code"]
+    },
+    {
+      "id": "WINDOWS_AUTOMATION",
+      "description": "Act on this computer: open or close apps, change settings, manage files.",
+      "kind": "action",
+      "outputKind": "none",
+      "slots": {
+        "app": {
+          "type": "text"
+        }
+      },
+      "pipeline": ["desktop.delegate"],
+      "seeds": [
+        "open {app}",
+        "launch {app}",
+        "close {app}",
+        "turn on dark mode",
+        "increase the volume",
+        "open file explorer",
+        "create a folder on the desktop",
+        "set brightness to 50",
+        "turn off bluetooth",
+        "install {app}",
+        "{app} open pannu",
+        "{app} ஐ திற"
+      ],
+      "evidence": ["desktop"]
+    },
+    {
+      "id": "NEW_TOPIC",
+      "description": "The user explicitly moves to a different subject.",
+      "kind": "conversational",
+      "outputKind": "none",
+      "slots": {},
+      "pipeline": ["context.reset"],
+      "seeds": [
+        "new topic",
+        "different question",
+        "let's talk about {topic} instead",
+        "change of topic",
+        "unrelated question about {topic}",
+        "forget that, {topic}",
+        "never mind, tell me about {topic}",
+        "moving on, {topic}",
+        "on another note, {topic}",
+        "by the way, what is {topic}",
+        "vera topic, {topic}",
+        "வேறு விஷயம், {topic}"
+      ]
+    }
+  ],
+  "evidenceTypes": {
+    "description": "An intent that lists evidence types is only likely when the message shows at least one of them; without any, its statistical (SVM) probability is damped. Types are computed from entities in nlu/classifier.js (evidenceOf).",
+    "types": [
+      "document",
+      "target_format",
+      "language",
+      "chart",
+      "calculation",
+      "names",
+      "memory_cue",
+      "cross_chat_cue",
+      "code",
+      "desktop",
+      "date",
+      "analysis_cue"
+    ]
+  }
+}

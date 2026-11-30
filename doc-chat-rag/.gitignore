@@ -1,0 +1,22 @@
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+frontend/dist/
+backend/.env
+backend/storage/*
+!backend/storage/ocr/
+backend/pyworker/.venv/
+backend/pyworker/__pycache__/
+indictrans-service/.venv/
+indictrans-service/.env
+indictrans-service/models/
+indictrans-service/**/__pycache__/
+translator/
+*.pyc
+*.log
+.DS_Store
+Thumbs.db
+# Vendor license signing keys & customer license files (never commit!)
+.secrets/
+*.private.pem
+*.lic

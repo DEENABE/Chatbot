@@ -1,27 +1,24 @@
 import React, { useEffect } from 'react';
-import { Palette, UserRound, Cpu, X } from 'lucide-react';
-import { useAppStore } from '../stores/useAppStore.js';
+import { Palette, UserRound, Cpu, DatabaseBackup, X } from 'lucide-react';
 import { useNavStore } from '../stores/useNavStore.js';
 import ProfileSettings from '../profile/ProfileSettings.jsx';
-import ModelSettings from './ModelSettings.jsx';
 import AppearanceSettings from './AppearanceSettings.jsx';
 import SoftwareSourcesPanel from './SoftwareSourcesPanel.jsx';
+import BackupSettings from './BackupSettings.jsx';
 
 // Full-page Settings. The tab ids are lower-case words on purpose: they are the
-// accessible names of the tabs.
+// accessible names of the tabs (shown capitalised).
 const SECTIONS = [
   { id: 'profile', icon: UserRound },
-  { id: 'models', icon: Cpu },
   { id: 'appearance', icon: Palette },
   { id: 'software', icon: Cpu },
+  { id: 'backups', icon: DatabaseBackup },
 ];
 
 export default function SettingsPanel() {
   const settingsTab = useNavStore((state) => state.settingsTab);
   const setSettingsTab = useNavStore((state) => state.setSettingsTab);
   const setTab = useNavStore((state) => state.setTab);
-  const settings = useAppStore((state) => state.settings);
-  const accent = settings.accentColor || '#3b82f6';
   const current = SECTIONS.some((item) => item.id === settingsTab) ? settingsTab : 'profile';
 
   // Escape leaves Settings, unless the user is typing in a field.
@@ -37,13 +34,13 @@ export default function SettingsPanel() {
   }, [setTab]);
 
   return (
-    <div className="h-full overflow-y-auto p-4 text-stone-300">
+    <div className="h-full overflow-y-auto p-5">
       <div className="mx-auto max-w-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-white">Settings</h2>
-            <p className="mt-1 text-xs text-stone-500">
-              Profile, model routing, software sources and appearance.
+            <h2 className="text-base font-bold">Settings</h2>
+            <p className="mt-0.5 text-xs text-[var(--app-muted)]">
+              Profile, light/dark appearance, software sources and local backups.
             </p>
           </div>
           <button
@@ -51,16 +48,16 @@ export default function SettingsPanel() {
             onClick={() => setTab('chat')}
             aria-label="Close settings"
             title="Back to chat"
-            className="rounded-lg p-2 text-stone-500 transition-colors hover:bg-white/5 hover:text-white"
+            className="app-pill flex h-8 w-8 items-center justify-center rounded-full cursor-pointer"
           >
-            <X size={16} />
+            <X size={15} />
           </button>
         </div>
 
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="flex flex-wrap gap-1 border-b border-white/10 pb-2"
+          className="flex flex-wrap gap-1.5 border-b border-[var(--app-border)] pb-3"
         >
           {SECTIONS.map((item) => {
             const Icon = item.icon;
@@ -74,10 +71,11 @@ export default function SettingsPanel() {
                 aria-selected={active}
                 aria-controls="settings-panel"
                 onClick={() => setSettingsTab(item.id)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs capitalize transition-colors ${active ? 'bg-white/10 text-white' : 'text-stone-500 hover:text-white'}`}
-                style={active ? { boxShadow: `inset 0 -2px 0 ${accent}` } : undefined}
+                className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition-all cursor-pointer ${
+                  active ? 'app-pill-active text-[var(--app-accent)]' : 'app-pill'
+                }`}
               >
-                <Icon size={13} style={{ color: active ? accent : undefined }} />
+                <Icon size={13} />
                 {item.id}
               </button>
             );
@@ -88,12 +86,12 @@ export default function SettingsPanel() {
           id="settings-panel"
           role="tabpanel"
           aria-labelledby={`settings-tab-${current}`}
-          className="pb-6"
+          className="glass-card rounded-2xl p-5"
         >
           {current === 'profile' && <ProfileSettings />}
-          {current === 'models' && <ModelSettings />}
           {current === 'appearance' && <AppearanceSettings />}
           {current === 'software' && <SoftwareSourcesPanel />}
+          {current === 'backups' && <BackupSettings />}
         </div>
       </div>
     </div>

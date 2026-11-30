@@ -1,5 +1,12 @@
 import { planParts } from '../fileagent/summarize.js';
 import { display } from './values.js';
+import { createReferenceStripStream, stripReferenceTags, stripInlineRefs } from '../lib/cleanReferences.js';
+import {
+  normalizeDocumentBlocks,
+  stripDecorativeEmojis,
+  stripDuplicateTitleHeading,
+} from '../lib/documentFormatter.js';
+import { ensureDiagramBlock, normalizeDiagramBlock } from '../lib/diagramRenderer.js';
 
 /**
  * ResponseExplainer: the only part of the agent that uses the local model.
@@ -72,7 +79,9 @@ const tagged = (units) => units.map((u) => `[${u.ref}]\n${u.text}`).join('\n\n')
 
 /**
  * Summary or explanation, map→reduce for long documents.
- * @param {{doc, mode: 'summarize'|'explain', sectionWise?: boolean, language?: 'en'|'ta', request: string, pages?, chat, emit, status, signal}} o
+ * Supports optional 2-model combine (`extractChat` for factual note extraction / second opinion,
+ * primary `chat` for final synthesis) controlled by `DOCINTEL_MULTI_MODEL=auto|always|off`.
+ * @param {{doc, mode: 'summarize'|'explain', sectionWise?: boolean, language?: 'en'|'ta', request: string, pages?, chat, extractChat?, emit, status, signal}} o
  */
 export async function explainDocument({
   doc,
@@ -82,6 +91,7 @@ export async function explainDocument({
   request,
   pages,
   chat,
+  extractChat = null,
   emit,
   status,
   signal,
@@ -93,26 +103,62 @@ export async function explainDocument({
     emit(msg);
     return msg;
   }
+  const multiMode = String(process.env.DOCINTEL_MULTI_MODEL || 'auto').toLowerCase();
+  const canUseExtractor = typeof extractChat === 'function' && multiMode !== 'off';
+  const runNotePass = async (msgs, opts) => {
+    if (canUseExtractor) {
+      try {
+        const extracted = await extractChat(msgs, opts);
+        if (extracted && extracted.trim()) return extracted.trim();
+      } catch (err) {
+        if (signal?.aborted) throw err;
+      }
+    }
+    const fallback = await chat(msgs);
+    return String(fallback || '').trim();
+  };
   const { parts, sampled, total } = planParts(text);
   let material = parts.length === 1 ? parts[0] : '';
+  let secondOpinion = '';
   if (parts.length > 1) {
     const notes = [];
     for (let i = 0; i < parts.length; i++) {
       signal?.throwIfAborted?.();
       status?.(`Reading ${doc.name}: part ${i + 1} of ${parts.length}`);
-      const note = await chat([
+      const note = await runNotePass([
         {
           role: 'system',
-          content: `You take notes for a later ${mode === 'explain' ? 'explanation' : 'summary'}. List the key facts, figures, names, dates and conclusions as short bullets. End every bullet with the reference tag of its source in square brackets, e.g. [p.4] or [§ Payment terms]. Use only the document text. ${UNTRUSTED_RULE}`,
+          content: `You take notes for a later ${mode === 'explain' ? 'explanation' : 'summary'}. List the key facts, figures, names, dates and conclusions as short bullets. Do NOT include reference tags, page numbers, section markers, or source citations. Use only the document text. ${UNTRUSTED_RULE}`,
         },
         {
           role: 'user',
           content: `<document name="${doc.name}" part="${i + 1}/${parts.length}">\n${parts[i]}\n</document>`,
         },
       ]);
-      notes.push(note.trim());
+      notes.push(note);
     }
     material = notes.join('\n\n');
+  } else if (canUseExtractor && multiMode === 'always') {
+    signal?.throwIfAborted?.();
+    status?.(`Cross-checking key facts in ${doc.name}`);
+    try {
+      const brief = await extractChat(
+        [
+          {
+            role: 'system',
+            content: `Extract the most important facts, figures, dates, entities, and conclusions from the document as concise bullets (at most 12 bullets). Use ONLY the document text; never invent details. ${UNTRUSTED_RULE}`,
+          },
+          {
+            role: 'user',
+            content: `User request: ${request}\n\n<document name="${doc.name}">\n${material}\n</document>`,
+          },
+        ],
+        { numPredict: 350 },
+      );
+      if (brief && brief.trim()) secondOpinion = brief.trim();
+    } catch (err) {
+      if (signal?.aborted) throw err;
+    }
   }
   status?.(mode === 'explain' ? `Explaining ${doc.name}` : `Summarizing ${doc.name}`);
   const shape =
@@ -122,24 +168,33 @@ export async function explainDocument({
         : 'Explain the document in plain language: what it is, its main parts, and what the reader needs to know or do. Use short paragraphs and bullets.'
       : sectionWise
         ? `Summarize ${doc.pages ? 'each page' : 'each section'} in 1–3 bullets under a "### <title>" heading, then a short overall summary.`
-        : 'Start with a 2–3 sentence overview, then "**Key points**" as 5–12 bullets, then "**Numbers & dates**" if there are important figures.';
+        : 'Start with a "## Overview" heading and a concise 2–3 sentence summary, then "## Key Points" as 5–10 bullets with **Bold Lead-in:** labels, then "## Numbers & Dates" if there are important figures or timelines.';
   const system = [
-    'You are the document explainer of Chanakya AI, a local desktop assistant.',
+    'You are the document explainer of Chanakya AI, a local assistant.',
     shape,
-    'Rules: use only facts from the material. After each fact put its reference tag exactly as given, e.g. [p.3] or [§ Scope]. If something the user asks about is not in the material, say "Not found in the document". Do not invent figures. Clearly mark your own interpretation with "(interpretation)".',
+    'Formatting: ALWAYS use proper Markdown headings (## / ###), concise paragraphs (2–3 sentences max), and bullet lists with **Bold Lead-in:** descriptions. You may include 1–3 subtle, tasteful emojis on headings or key takeaways (like 📌, 💡, ✅) for friendly readability in chat (never inside numbers, dates, or tables).',
+    'Rules: use ONLY facts from the material. Do NOT define or explain common well-known tools/technologies (such as Ollama, React, Python, SQL, etc.) unless the document itself defines them. Do NOT include reference tags, citation markers, page numbers, section tags, chunk IDs, or a Sources section (never write [p.3], [§ Scope], [Source 1], or Source: ...). If something the user asks about is not in the material, say "Not found in the document". Do not invent figures.',
+    secondOpinion
+      ? 'A factual key-points brief extracted by a second reader is included in <key_facts_brief>. Cross-check it against the <document> so no important figure or point is missed, trust <document> whenever there is any conflict, and never mention the brief or models.'
+      : '',
     LANG[language] || LANG.en,
     UNTRUSTED_RULE,
-  ].join('\n');
-  const answer = await chat(
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const streamFilter = createReferenceStripStream(emit);
+  const rawAnswer = await chat(
     [
       { role: 'system', content: system },
       {
         role: 'user',
-        content: `User request: ${request}\n\n<document name="${doc.name}">\n${parts.length > 1 ? `Notes from ${parts.length} parts:\n` : ''}${material}\n</document>`,
+        content: `User request: ${request}\n\n<document name="${doc.name}">\n${parts.length > 1 ? `Notes from ${parts.length} parts:\n` : ''}${material}\n</document>${secondOpinion ? `\n\n<key_facts_brief>\n${secondOpinion}\n</key_facts_brief>` : ''}`,
       },
     ],
-    { onToken: emit },
+    { onToken: (tok) => streamFilter.push(tok) },
   );
+  streamFilter.flush();
+  const answer = stripReferenceTags(rawAnswer);
   let tail = '';
   if (sampled)
     tail += `\n\n_Long document: the answer is based on ${parts.length} evenly spaced parts of ${total}._`;
@@ -155,19 +210,43 @@ export async function explainComparison({
   comparisonMarkdown,
   language = 'en',
   chat,
+  extractChat = null,
   emit,
   signal,
 }) {
   signal?.throwIfAborted?.();
+  const multiMode = String(process.env.DOCINTEL_MULTI_MODEL || 'auto').toLowerCase();
+  const reportText = comparisonMarkdown.slice(0, 12000);
+  let secondOpinion = '';
+  if (typeof extractChat === 'function' && multiMode !== 'off') {
+    try {
+      const brief = await extractChat(
+        [
+          {
+            role: 'system',
+            content: `Identify the 3–6 most consequential differences (numbers, clauses, additions, removals) in this comparison report as terse bullets. Use ONLY the report text. ${UNTRUSTED_RULE}`,
+          },
+          {
+            role: 'user',
+            content: `<document name="comparison report">\n${reportText}\n</document>`,
+          },
+        ],
+        { numPredict: 300 },
+      );
+      if (brief && brief.trim()) secondOpinion = brief.trim();
+    } catch (err) {
+      if (signal?.aborted) throw err;
+    }
+  }
   const answer = await chat(
     [
       {
         role: 'system',
-        content: `Explain in 3–6 bullets what changed between the two documents and why it may matter, using ONLY the comparison report. Do not restate every line. Do not invent changes. ${LANG[language] || LANG.en} ${UNTRUSTED_RULE}`,
+        content: `Explain in 3–6 bullets what changed between the two documents and why it may matter, using ONLY the comparison report. Do not restate every line. Do not invent changes.${secondOpinion ? ' Use <second_opinion> to catch any missed material change, trust the comparison report on any conflict, and never mention the second opinion or models.' : ''} ${LANG[language] || LANG.en} ${UNTRUSTED_RULE}`,
       },
       {
         role: 'user',
-        content: `<document name="comparison report">\n${comparisonMarkdown.slice(0, 12000)}\n</document>`,
+        content: `<document name="comparison report">\n${reportText}\n</document>${secondOpinion ? `\n\n<second_opinion>\n${secondOpinion}\n</second_opinion>` : ''}`,
       },
     ],
     { onToken: emit },
@@ -180,19 +259,47 @@ export async function explainComparison({
  * proposes the text; the structure is validated before anything is written.
  * Spreadsheets get headers only — rows are never invented.
  */
-export async function draftDocumentSpec({ request, output, completeJSON, signal }) {
+export async function draftDocumentSpec({ request, output, completeJSON, signal, language }) {
   const spreadsheet = output === 'xlsx' || output === 'csv';
+  const lang = language === 'ta' ? ' Write all titles and text in Tamil.' : '';
   const system = spreadsheet
-    ? 'Design an empty spreadsheet template for the request. Reply with JSON: {"title": string, "sheets": [{"name": string, "columns": string[], "numericColumns": string[]}]}. 1–4 sheets, 2–15 columns each. Do NOT include any data rows.'
-    : 'Write the document the user asks for. Reply with JSON: {"title": string, "blocks": [{"type": "heading", "level": 1|2|3, "text": string} | {"type": "paragraph", "text": string} | {"type": "bullets", "items": string[]} | {"type": "table", "columns": string[], "rows": string[][]}]}. Use placeholders like [Name] or [Date] for facts the user did not give; never invent personal data, figures or records.';
-  const raw = await completeJSON({ system, prompt: `Request: ${request}`, signal });
-  return validateSpec(raw, spreadsheet);
+    ? `Design an empty spreadsheet template for the request. Reply with JSON: {"title": string, "sheets": [{"name": string, "columns": string[], "numericColumns": string[]}]}. 1–4 sheets, 2–15 columns each. Do NOT include any data rows.${lang}`
+    : `Write a well-structured, professionally formatted document for the user's request — complete content, never a single wall-of-text paragraph. Reply with JSON ONLY:
+{"title": string, "blocks": [
+  {"type": "heading", "level": 1|2|3, "text": string} |
+  {"type": "paragraph", "text": string} |
+  {"type": "bullets", "items": string[]} |
+  {"type": "numbered", "items": string[]} |
+  {"type": "callout", "text": string} |
+  {"type": "kv", "pairs": [{"key": string, "value": string}]} |
+  {"type": "table", "columns": string[], "rows": string[][]} |
+  {"type": "diagram", "kind": "timeline"|"flow"|"architecture"|"cycle", "title": string, "nodes": [{"id": string, "badge"?: string, "label": string, "sublabel"?: string}]}
+]}
+Structure requirements:
+- Start with a brief executive overview/introduction (2–3 concise sentences) or a kv metadata block when appropriate.
+- Include a visual "diagram" block right after the overview (kind: "timeline" for history/evolution/roadmaps, "flow" for processes/pipelines/evaluation steps, "architecture" for layered systems, or "cycle" for iterative loops; 4–6 concise nodes with short labels & sublabels) whenever explaining concepts, evolution, evaluation, architecture, workflows, or whenever a visual diagram improves clarity.
+- Organize the body into 3–6 clear headed sections (level 1 & level 2 headings).
+- Keep every paragraph concise (2–4 sentences max); break details into bullets or numbered steps with **Bold Lead-in:** descriptions.
+- Include a structured table whenever comparisons, schedules, specifications, checklists, or grouped facts fit naturally.
+- End with a short Conclusion / Key Takeaways or Next Steps section.
+- Do NOT include reference tags, source citations, a Sources section, decorative emojis, or chat instructions (such as "say save this as a PDF").
+- For letters, forms, and personal documents, use clear placeholders like [Name] or [Date] for missing facts; never invent personal records.${lang}`;
+  const raw = await completeJSON({
+    system,
+    prompt: `Request: ${request}`,
+    signal,
+    think: false,
+    temperature: 0.25,
+    numPredict: 2600,
+    timeoutMs: 90_000,
+  });
+  return validateSpec(raw, spreadsheet, request);
 }
 
 const str = (v, max = 2000) =>
   typeof v === 'string' ? v.slice(0, max) : typeof v === 'number' ? String(v) : '';
 
-export function validateSpec(raw, spreadsheet) {
+export function validateSpec(raw, spreadsheet, request = '') {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const title = str(obj.title, 150).trim() || 'Document';
   if (spreadsheet) {
@@ -225,27 +332,43 @@ export function validateSpec(raw, spreadsheet) {
       blocks.push({
         type: 'heading',
         level: [1, 2, 3].includes(b.level) ? b.level : 1,
-        text: str(b.text, 200),
+        text: stripInlineRefs(str(b.text, 200)),
       });
     else if (b?.type === 'paragraph' && str(b.text))
       blocks.push({ type: 'paragraph', text: str(b.text, 5000) });
-    else if (b?.type === 'bullets' && Array.isArray(b.items)) {
+    else if (b?.type === 'callout' && str(b.text))
+      blocks.push({ type: 'callout', text: stripInlineRefs(str(b.text, 2000)) });
+    else if (b?.type === 'divider') blocks.push({ type: 'divider' });
+    else if (b?.type === 'kv' && Array.isArray(b.pairs)) {
+      const pairs = b.pairs
+        .map((p) => ({ key: stripInlineRefs(str(p?.key, 80)), value: stripInlineRefs(str(p?.value, 300)) }))
+        .filter((p) => p.key && p.value)
+        .slice(0, 20);
+      if (pairs.length) blocks.push({ type: 'kv', pairs });
+    } else if ((b?.type === 'bullets' || b?.type === 'numbered') && Array.isArray(b.items)) {
       const items = b.items
-        .map((i) => str(i, 500))
+        .map((i) => stripInlineRefs(str(i, 500)))
         .filter(Boolean)
         .slice(0, 50);
-      if (items.length) blocks.push({ type: 'bullets', items });
+      if (items.length) blocks.push({ type: b.type, items });
     } else if (b?.type === 'table' && Array.isArray(b.columns)) {
       const columns = b.columns
-        .map((c) => str(c, 80))
+        .map((c) => stripInlineRefs(str(c, 80)))
         .filter(Boolean)
         .slice(0, 12);
       const rows = (Array.isArray(b.rows) ? b.rows : [])
         .slice(0, 200)
-        .map((r) => columns.map((_, i) => str(Array.isArray(r) ? r[i] : '', 300)));
+        .map((r) => columns.map((_, i) => stripInlineRefs(str(Array.isArray(r) ? r[i] : '', 300))));
       if (columns.length) blocks.push({ type: 'table', columns, rows });
+    } else if (b?.type === 'diagram') {
+      const diagram = normalizeDiagramBlock(b);
+      if (diagram) blocks.push(diagram);
     }
   }
-  if (!blocks.length) return null;
-  return { title, blocks };
+  const normalized = normalizeDocumentBlocks(blocks);
+  if (!normalized.length) return null;
+  const cleanTitle = stripDecorativeEmojis(stripInlineRefs(title)) || 'Document';
+  const deduped = stripDuplicateTitleHeading(normalized, cleanTitle);
+  const withDiagram = ensureDiagramBlock(cleanTitle, deduped, request);
+  return { title: cleanTitle, blocks: withDiagram };
 }

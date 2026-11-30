@@ -793,6 +793,37 @@ export function parseRawCodingReply(text, history = []) {
   return fillObservedVersion(value, history);
 }
 
+/** Smallest useful form of the server task state: feedback first, bulky context last. */
+export function compactTaskState(entry) {
+  const keep = (value, max) => (typeof value === 'string' ? value.slice(0, max) : value);
+  return {
+    authority: entry.authority,
+    ...(entry.noProgress ? { noProgress: keep(entry.noProgress, 600) } : {}),
+    ...(entry.verificationPending
+      ? { verificationPending: keep(entry.verificationPending, 600) }
+      : {}),
+    ...(entry.failureAnalysis
+      ? {
+          failureAnalysis: {
+            rootCause: keep(entry.failureAnalysis.rootCause, 300),
+            action: entry.failureAnalysis.action,
+            instructions: (entry.failureAnalysis.instructions || []).slice(0, 3),
+          },
+        }
+      : {}),
+    ...(entry.reviewFindings ? { reviewFindings: entry.reviewFindings } : {}),
+    requiredValidations: entry.requiredValidations,
+    validation: (entry.validation || []).slice(-4),
+    changedFiles: (entry.changedFiles || []).slice(-15).map((change) => change.path),
+    ...(entry.projectScaffold
+      ? {
+          projectScaffold:
+            'Working React + Vite starter exists: edit src/App.jsx, do not recreate it.',
+        }
+      : {}),
+  };
+}
+
 export class CodingModelAdapter {
   constructor({
     discover,
@@ -938,7 +969,15 @@ export class CodingModelAdapter {
     let available = budget - Buffer.byteLength(instruction + task);
     const evidence = [];
     for (const entry of history.slice(-40).reverse()) {
-      const text = JSON.stringify(entry);
+      let text = JSON.stringify(entry);
+      // The server's task state carries the corrective feedback (no progress, failed checks).
+      // When it does not fit it is compacted, never silently dropped.
+      if (
+        text &&
+        Buffer.byteLength(text) > available &&
+        entry?.authority === 'server-observed-task-state'
+      )
+        text = JSON.stringify(compactTaskState(entry));
       if (!text || Buffer.byteLength(text) > available) continue;
       available -= Buffer.byteLength(text);
       evidence.unshift(text);
@@ -965,6 +1004,8 @@ export class CodingModelAdapter {
             options: { num_ctx: limits.contextWindow },
             hardware: this.hardwareProfile(),
             memory: { modelDiskBytes: selected.size || 0 },
+            modelLayers: selected.layers || 0,
+            kvBytesPerToken: selected.kvBytesPerToken || 0,
           },
           async () => {
             let lastError;

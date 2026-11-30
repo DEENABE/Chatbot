@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { askLimiter } from '../middleware/rateLimiter.js';
+import { isValidUuid } from '../lib/validateUuid.js';
 import { outputStore, planStore } from '../fileagent/runtime.js';
 import { applyPlan, undoPlan, OrganizeError } from '../fileagent/organize.js';
 
@@ -9,6 +11,9 @@ fileAgentRouter.use(requireAuth);
 
 const route = (fn) => async (req, res, next) => {
   try {
+    if (req.params?.id !== undefined && !isValidUuid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid identifier.' });
+    }
     await fn(req, res);
   } catch (error) {
     if (error instanceof OrganizeError) return res.status(error.status).json({ error: error.message });
@@ -47,9 +52,11 @@ fileAgentRouter.get(
 );
 fileAgentRouter.post(
   '/plans/:id/apply',
+  askLimiter,
   route(async (req, res) => res.json(summary(await applyPlan(planStore, req.userId, req.params.id)))),
 );
 fileAgentRouter.post(
   '/plans/:id/undo',
+  askLimiter,
   route(async (req, res) => res.json(summary(await undoPlan(planStore, req.userId, req.params.id)))),
 );

@@ -6,6 +6,7 @@ import { getWorkspaceForUser } from '../services/workspaceService.js';
 import { validateWorkspaceRoot } from '../services/workspacePaths.js';
 import { streamChat } from '../services/ollamaService.js';
 import { completeJSON } from '../ai/llmClient.js';
+import { modelRuntime } from '../services/modelRuntime.js';
 import { OutputStore } from './outputs.js';
 import { PlanStore } from './organize.js';
 import { joinChunks } from './extract.js';
@@ -64,17 +65,24 @@ export function fileAgentDeps({ routing, signal, keepAlive }) {
         return null;
       }
     },
-    completeJSON: (args) => completeJSON({ ...args, model: routing.model }),
+    completeJSON: (args) =>
+      modelRuntime.getStore()
+        ? completeJSON({ ...args, model: routing.model })
+        : modelRuntime.run(routing, () => completeJSON({ ...args, model: routing.model })),
     chat: async (messages, { onToken } = {}) => {
-      const result = await streamChat({
-        model: routing.model,
-        messages,
-        signal,
-        keepAlive: keepAlive || routing.keepAlive,
-        options: { ...(routing.options || {}), temperature: 0.2 },
-        ...(thinking ? { think: false } : {}),
-        onToken: onToken || (() => {}),
-      });
+      const invoke = () =>
+        streamChat({
+          model: routing.model,
+          messages,
+          signal,
+          keepAlive: keepAlive || routing.keepAlive,
+          options: { ...(routing.options || {}), temperature: 0.2 },
+          ...(thinking ? { think: false } : {}),
+          onToken: onToken || (() => {}),
+        });
+      const result = modelRuntime.getStore()
+        ? await invoke()
+        : await modelRuntime.run(routing, invoke);
       return result?.text || '';
     },
   };

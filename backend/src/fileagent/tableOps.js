@@ -263,8 +263,8 @@ export function applyOperation(table, op) {
           if (!nums.length) return '';
           if (fn === 'sum') return round(nums.reduce((s, n) => s + n, 0));
           if (fn === 'avg') return round(nums.reduce((s, n) => s + n, 0) / nums.length);
-          if (fn === 'min') return Math.min(...nums);
-          return Math.max(...nums);
+          if (fn === 'min') return nums.reduce((m, n) => (n < m ? n : m), Infinity);
+          return nums.reduce((m, n) => (n > m ? n : m), -Infinity);
         }),
       ]);
       return {
@@ -346,8 +346,8 @@ export function profileTable(table) {
     };
     if (numeric && nums.length) {
       info.sum = round(nums.reduce((s, n) => s + n, 0));
-      info.min = Math.min(...nums);
-      info.max = Math.max(...nums);
+      info.min = nums.reduce((m, n) => (n < m ? n : m), Infinity);
+      info.max = nums.reduce((m, n) => (n > m ? n : m), -Infinity);
       info.avg = round(info.sum / nums.length);
     }
     return info;

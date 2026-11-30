@@ -1,6 +1,48 @@
 import { config } from '../config.js';
-import { getCachedHardwareProfile, inferencePlanForHardware } from './gpuProfile.js';
+import {
+  describeOffload,
+  getCachedHardwareProfile,
+  inferencePlanForHardware,
+  noteGpuOffloadFailure,
+} from './gpuProfile.js';
+import { getCachedModelMeta } from './modelRouter.js';
 import { modelRuntime } from './modelRuntime.js';
+
+/**
+ * MODEL-01 model gateway. Feature modules name a path, never the Ollama address:
+ * `fetchInference(ollamaEndpoint('/api/chat'), …)`. When the local runtime can't be reached,
+ * every caller gets the same typed error (code OLLAMA_UNAVAILABLE, status 503, a message the
+ * chat route already turns into a recoverable notice), instead of a raw "fetch failed".
+ */
+export const OLLAMA_UNAVAILABLE = 'OLLAMA_UNAVAILABLE';
+
+export function ollamaEndpoint(pathname) {
+  return new URL(pathname, config.ollamaUrl).href;
+}
+
+export function ollamaUnavailable(cause) {
+  return Object.assign(
+    new Error(
+      `Cannot reach Ollama at ${config.ollamaUrl}. Is it running? Start Ollama, then try again.`,
+    ),
+    { code: OLLAMA_UNAVAILABLE, status: 503, cause },
+  );
+}
+
+/** A request that never reached Ollama becomes OLLAMA_UNAVAILABLE; aborts and timeouts stay as they are. */
+async function send(fetchImpl, href, init) {
+  try {
+    return await fetchImpl(href, init);
+  } catch (error) {
+    if (
+      init?.signal?.aborted ||
+      error?.code ||
+      ['AbortError', 'TimeoutError'].includes(error?.name)
+    )
+      throw error;
+    throw ollamaUnavailable(error);
+  }
+}
 
 const positive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const fail = (message, code, status = 400) => Object.assign(new Error(message), { code, status });
@@ -75,17 +117,40 @@ function currentHardware(explicit, runtime) {
   );
 }
 
+// Last logged placement per model, so the log shows each change once instead of every request.
+const loggedOffload = new Map();
+function logOffload(model, plan) {
+  const line = describeOffload(model, plan);
+  if (loggedOffload.get(model) === line) return;
+  if (loggedOffload.size > 64) loggedOffload.clear();
+  loggedOffload.set(model, line);
+  console.info(line);
+}
+
 function plannedBody(body, hardware, runtime, requiredContext, cpu = false) {
   const requested = body.options || {};
   const sameModel = !runtime?.model || body.model === runtime.model;
+  const cachedMeta = !sameModel || !runtime?.modelLayers ? getCachedModelMeta(body.model) : null;
+  const modelSizeBytes =
+    (sameModel && runtime?.memory?.modelDiskBytes) || cachedMeta?.size || 0;
+  const modelLayers = (sameModel && runtime?.modelLayers) || cachedMeta?.layers || 0;
+  const kvBytesPerToken =
+    (sameModel && runtime?.kvBytesPerToken) || cachedMeta?.kvBytesPerToken || 0;
+  const modelContextWindow =
+    (sameModel && runtime?.modelContextWindow) || cachedMeta?.contextWindow || 32768;
+  const contextWindow = positive(requested.num_ctx)
+    ? requested.num_ctx
+    : runtime?.options?.num_ctx || 8192;
   const plan = inferencePlanForHardware(hardware, {
-    contextWindow: positive(requested.num_ctx)
-      ? requested.num_ctx
-      : runtime?.options?.num_ctx || 8192,
-    modelSizeBytes: sameModel ? runtime?.memory?.modelDiskBytes || 0 : 0,
-    modelContextWindow: sameModel ? runtime?.modelContextWindow || 32768 : 32768,
+    contextWindow,
+    modelSizeBytes,
+    modelContextWindow,
     requiredContext,
     modelId: body.model,
+    modelLayers,
+    kvBytesPerToken,
+    // The caller already sized its prompt for this context: fit layers around it rather than shrinking it here.
+    gpuContextFloor: contextWindow,
   });
   if (cpu && sameModel && positive(runtime?.memory?.modelDiskBytes) && !plan.modelFitsEstimate)
     throw fail(
@@ -103,10 +168,15 @@ function plannedBody(body, hardware, runtime, requiredContext, cpu = false) {
   for (const key of ['num_batch', 'num_thread'])
     if (positive(requested[key]))
       tuned[key] = Math.max(1, Math.min(Math.floor(requested[key]), plan.options[key]));
-  // Adapter detection is not proof of a working inference driver. Ollama makes the initial offload decision.
+  // Callers never pick GPU placement. With verified VRAM and a known model shape the plan sets the layer count;
+  // otherwise Ollama decides. A failed GPU attempt is retried once on the CPU (num_gpu 0).
   delete tuned.num_gpu;
   delete tuned.main_gpu;
   if (cpu) tuned.num_gpu = 0;
+  else {
+    if (Number.isInteger(plan.options.num_gpu)) tuned.num_gpu = plan.options.num_gpu;
+    logOffload(body.model, plan);
+  }
   return { ...body, options: tuned };
 }
 
@@ -177,7 +247,7 @@ export async function fetchInference(
       body.keep_alive === 0 &&
       !body.prompt)
   )
-    return fetchImpl(target.href, { ...options, redirect: 'error' });
+    return send(fetchImpl, target.href, { ...options, redirect: 'error' });
   const runtime = modelRuntime.getStore();
   const profile = currentHardware(hardware, runtime);
   // Embedding models have their own trained context; without an explicit caller limit, preserve the native default.
@@ -189,7 +259,7 @@ export async function fetchInference(
     return planned;
   };
   const initial = withNativeEmbeddingContext(plannedBody(body, profile, runtime, requiredContext));
-  const response = await fetchImpl(target.href, {
+  const response = await send(fetchImpl, target.href, {
     ...options,
     redirect: 'error',
     body: JSON.stringify(initial),
@@ -198,6 +268,8 @@ export async function fetchInference(
   const detail = await failureDetail(response, options.signal);
   if (!isGpuBackendFailure(response.status, detail)) return response;
   options.signal?.throwIfAborted();
+  // Our layer count did not fit after all: later requests for this model go back to Ollama's own placement.
+  if (Number.isInteger(initial.options?.num_gpu)) noteGpuOffloadFailure(body.model);
   const cpu = {
     ...profile,
     gpus: [],
@@ -215,5 +287,9 @@ export async function fetchInference(
   console.warn(
     '[inference] GPU backend failed before output; retrying once with CPU-safe options.',
   );
-  return fetchImpl(target.href, { ...options, redirect: 'error', body: JSON.stringify(fallback) });
+  return send(fetchImpl, target.href, {
+    ...options,
+    redirect: 'error',
+    body: JSON.stringify(fallback),
+  });
 }

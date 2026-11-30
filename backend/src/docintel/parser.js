@@ -10,6 +10,8 @@ import { DocIntelError } from './errors.js';
 import { LIMITS, validateFile } from './formats.js';
 import { display, isBlank } from './values.js';
 import { sofficeConvert } from './libreoffice.js';
+import { decodeEntities, markupToText, parsePptx } from './presentation.js';
+import { rtfToText } from './rtf.js';
 
 /**
  * DocumentParser: one structured model for every supported format.
@@ -80,10 +82,10 @@ export function buildTable(name, matrix, source, extra = {}) {
   const headerIndex = rows.length > 1 ? detectHeader(rows) : -1;
   const header = headerIndex >= 0 ? rows[headerIndex] : { ref: null, values: [] };
   const body = headerIndex >= 0 ? rows.slice(headerIndex + 1) : rows;
-  const width = Math.min(
-    LIMITS.maxColumns,
-    Math.max(header.values.length, ...body.map((r) => r.values.length)),
-  );
+  // A loop, not Math.max(...rows): spreading 100k+ rows overflows the call stack.
+  let widest = header.values.length;
+  for (const r of body) if (r.values.length > widest) widest = r.values.length;
+  const width = Math.min(LIMITS.maxColumns, widest);
   const keep = [];
   for (let i = 0; i < width; i++)
     if (!isBlank(header.values[i]) || body.some((r) => !isBlank(r.values[i]))) keep.push(i);
@@ -143,11 +145,96 @@ export function columnLetter(index) {
 
 // ------------------------------------------------------------ spreadsheet
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const FULL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/**
+ * Preserves Excel display formatting for phone masks, leading-zero codes,
+ * percentages, and custom date formats without breaking numeric math.
+ */
+function applyNumFmt(val, numFmt) {
+  if (val === null || val === undefined || !numFmt || typeof numFmt !== 'string') return val;
+  const rawFmt = numFmt.split(';')[0].replace(/\[[^\]]*\]/g, '').trim();
+  if (!rawFmt || /^general$/i.test(rawFmt) || rawFmt === '@') return val;
+
+  if (val instanceof Date && Number.isFinite(val.getTime())) {
+    if (!/[ymd]/i.test(rawFmt)) return val;
+    const Y = val.getUTCFullYear();
+    const M = val.getUTCMonth() + 1;
+    const D = val.getUTCDate();
+    const H24 = val.getUTCHours();
+    const Min = val.getUTCMinutes();
+    const Sec = val.getUTCSeconds();
+    const hasAmPm = /am\/pm|a\/p/i.test(rawFmt);
+    const H = hasAmPm ? (H24 % 12 || 12) : H24;
+    const pad = (n) => String(n).padStart(2, '0');
+    let out = rawFmt.replace(/\\(.)/g, '$1').replace(/"([^"]*)"/g, '$1');
+    // Distinguish month (m/mm) from minutes (after h or before s)
+    out = out.replace(/(h{1,2}[^a-z]*)(m{1,2})/gi, (_, hPart, mPart) => `${hPart}${mPart.length === 2 ? pad(Min) : Min}`);
+    out = out.replace(/(m{1,2})([^a-z]*s{1,2})/gi, (_, mPart, sPart) => `${mPart.length === 2 ? pad(Min) : Min}${sPart}`);
+    out = out
+      .replace(/yyyy/gi, String(Y))
+      .replace(/yy/gi, String(Y).slice(-2))
+      .replace(/mmmm/gi, FULL_MONTHS[M - 1])
+      .replace(/mmm/gi, SHORT_MONTHS[M - 1])
+      .replace(/mm/gi, pad(M))
+      .replace(/\bm\b/gi, String(M))
+      .replace(/dd/gi, pad(D))
+      .replace(/\bd\b/gi, String(D))
+      .replace(/hh/gi, pad(H))
+      .replace(/\bh\b/gi, String(H))
+      .replace(/ss/gi, pad(Sec))
+      .replace(/am\/pm/gi, H24 >= 12 ? 'PM' : 'AM')
+      .replace(/a\/p/gi, H24 >= 12 ? 'P' : 'A');
+    return out.trim();
+  }
+
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // Percentages (e.g. 0%, 0.00%) — toNumber() still parses "12.5%" back to 0.125.
+    if (rawFmt.includes('%') && !rawFmt.includes('"%"')) {
+      const decMatch = rawFmt.match(/\.([0#]+)/);
+      const dec = decMatch ? decMatch[1].length : 0;
+      const pct = val * 100;
+      return `${dec > 0 ? pct.toFixed(dec) : Math.round(pct)}%`;
+    }
+    // Phone masks & leading-zero IDs (e.g. "(000) 000-0000", "000-000-0000", "00000")
+    if (Number.isInteger(val) && val >= 0) {
+      const cleanMask = rawFmt.replace(/\\(.)/g, '$1').replace(/"([^"]*)"/g, '$1');
+      if (/^[0#+\-()\s.]+$/.test(cleanMask) && !cleanMask.includes(',') && /0{2,}/.test(cleanMask)) {
+        const hasPunct = /[+\-()\s.]/.test(cleanMask);
+        const zeroSlots = (cleanMask.match(/0/g) || []).length;
+        const digits = String(val);
+        if (hasPunct || digits.length < zeroSlots) {
+          const padded = digits.padStart(zeroSlots, '0');
+          let di = padded.length - 1;
+          let res = '';
+          for (let i = cleanMask.length - 1; i >= 0; i--) {
+            const ch = cleanMask[i];
+            if (ch === '0' || ch === '#') {
+              if (di >= 0) res = padded[di--] + res;
+            } else {
+              res = ch + res;
+            }
+          }
+          if (di >= 0) res = padded.slice(0, di + 1) + res;
+          return res.trim();
+        }
+      }
+    }
+  }
+
+  return val;
+}
+
 function cellValue(cell) {
   const v = cell.value;
+  const fmt = cell.numFmt || cell.style?.numFmt || null;
   if (v === null || v === undefined) return { value: null };
-  if (v instanceof Date) return { value: v };
-  if (typeof v !== 'object') return { value: v };
+  if (v instanceof Date) return { value: applyNumFmt(v, fmt) };
+  if (typeof v !== 'object') return { value: applyNumFmt(v, fmt) };
   if ('formula' in v || 'sharedFormula' in v) {
     const formula = v.formula || (v.sharedFormula ? cell.formula || v.sharedFormula : null);
     // ExcelJS's .value getter drops falsy results (0, false, ""), so read the model directly.
@@ -155,7 +242,7 @@ function cellValue(cell) {
     if (result && typeof result === 'object' && 'error' in result)
       return { value: null, formula, error: result.error };
     if (result === undefined) return { value: null, formula, uncalculated: true };
-    return { value: result instanceof Date ? result : result, formula };
+    return { value: applyNumFmt(result instanceof Date ? result : result, fmt), formula };
   }
   if ('error' in v) return { value: null, error: v.error };
   if (Array.isArray(v.richText)) return { value: v.richText.map((t) => t.text).join('') };
@@ -170,7 +257,132 @@ function cellValue(cell) {
   return { value: String(v) };
 }
 
+// Workbooks above this size are read with ExcelJS's streaming reader: the in-memory
+// model needs minutes (and gigabytes) for a 13 MB / 200k-row file, streaming ~15 s.
+const STREAMING_WORKBOOK_BYTES = 4 * 1024 * 1024;
+
+/** Sheet order, names and visibility from xl/workbook.xml (+ rels), keyed by sheetN.xml number. */
+async function workbookSheets(filePath) {
+  const zip = await JSZip.loadAsync(await fs.readFile(filePath));
+  const book = (await zip.file('xl/workbook.xml')?.async('string')) || '';
+  const rels = (await zip.file('xl/_rels/workbook.xml.rels')?.async('string')) || '';
+  const targets = new Map(
+    [...rels.matchAll(/<Relationship\b[^>]*>/g)].map((m) => [
+      m[0].match(/\bId="([^"]+)"/)?.[1],
+      m[0].match(/\bTarget="([^"]+)"/)?.[1] || '',
+    ]),
+  );
+  return [...book.matchAll(/<sheet\b[^>]*>/g)].map((m, order) => {
+    const attr = (name) => m[0].match(new RegExp(`\\b${name}="([^"]*)"`))?.[1];
+    const target = targets.get(attr('r:id')) || '';
+    return {
+      order,
+      file: Number(target.match(/sheet(\d+)\.xml$/i)?.[1]),
+      name: decodeEntities(attr('name') || `Sheet${order + 1}`),
+      state: attr('state') || 'visible',
+    };
+  });
+}
+
+/** Values-only workbook read for large files: real sheet row numbers, formula results, no styles/merges. */
+async function parseWorkbookStreaming(filePath, warnings) {
+  let meta;
+  try {
+    meta = await workbookSheets(filePath);
+  } catch {
+    meta = [];
+  }
+  const sheets = new Map();
+  let uncalculated = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const reader = new ExcelJS.stream.xlsx.WorkbookReader();
+      reader.on('worksheet', (ws) => {
+        const matrix = [];
+        sheets.set(ws.id, matrix);
+        ws.on('row', (row) => {
+          if (row.number > LIMITS.maxRows + 50) {
+            reject(
+              new DocIntelError(
+                'TOO_LARGE',
+                `A sheet has more than ${LIMITS.maxRows.toLocaleString('en-IN')} rows — too many to process safely.`,
+                { status: 413 },
+              ),
+            );
+            return;
+          }
+          const values = [];
+          let formulas = null;
+          let errors = null;
+          const cells = row.values || [];
+          const width = Math.min(cells.length - 1, LIMITS.maxColumns);
+          for (let c = 1; c <= width; c++) {
+            const cellObj = typeof row.getCell === 'function' ? row.getCell(c) : { value: cells[c] };
+            const info = cellValue(cellObj);
+            values.push(info.value);
+            if (info.formula) (formulas ||= {})[c - 1] = info.formula;
+            if (info.uncalculated) uncalculated++;
+            if (info.error) (errors ||= {})[c - 1] = info.error;
+          }
+          matrix.push({
+            ref: row.number,
+            values,
+            ...(formulas ? { formulas } : {}),
+            ...(errors ? { errors } : {}),
+          });
+        });
+      });
+      reader.on('end', resolve);
+      reader.on('error', reject);
+      reader.read(filePath, {
+        entries: 'emit',
+        sharedStrings: 'cache',
+        styles: 'cache',
+        hyperlinks: 'ignore',
+        worksheets: 'emit',
+      });
+    });
+  } catch (error) {
+    if (error instanceof DocIntelError) throw error;
+    throw new DocIntelError(
+      'CORRUPT_FILE',
+      'The workbook could not be opened. It may be damaged, encrypted, or not a real Excel file.',
+      { details: { reason: String(error?.message).slice(0, 200) } },
+    );
+  }
+  const ordered = [...sheets.keys()]
+    .map((id) => ({ id, info: meta.find((m) => m.file === Number(id)) }))
+    .sort((a, b) => (a.info?.order ?? a.id) - (b.info?.order ?? b.id));
+  const tables = [];
+  const summary = [];
+  for (const { id, info } of ordered) {
+    const name = info?.name || `Sheet${id}`;
+    const table = buildTable(name, sheets.get(id), { kind: 'sheet', sheet: name });
+    summary.push({
+      name,
+      state: info?.state || 'visible',
+      rows: table ? table.rows.length : 0,
+      columns: table ? table.columns.length : 0,
+      empty: !table,
+    });
+    if (!table) continue;
+    if (info?.state && info.state !== 'visible')
+      table.warnings.push(`Sheet "${name}" is hidden in Excel.`);
+    tables.push(table);
+  }
+  warnings.push(
+    'Large workbook: read in fast mode (values and formula results only; merged-cell layout is not checked).',
+  );
+  if (uncalculated)
+    warnings.push(
+      `${uncalculated} formula cell(s) have no saved result (the workbook was never recalculated). Those cells are reported as blank; recalculate in Excel/LibreOffice for exact values.`,
+    );
+  return { tables, metadata: { sheets: summary } };
+}
+
 async function parseWorkbook(filePath, ext, warnings) {
+  if ((await fs.stat(filePath)).size > STREAMING_WORKBOOK_BYTES)
+    return parseWorkbookStreaming(filePath, warnings);
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.readFile(filePath, {
@@ -804,6 +1016,28 @@ export async function parseDocument(filePath, name, options = {}) {
         text: pages.map((p) => `--- Page ${p.number} ---\n${p.text}`).join('\n\n'),
       };
     }
+    if (format.rtf) {
+      const r = rtfToText((await fs.readFile(filePath)).toString('latin1'));
+      const blocks = markdownBlocks(r.text);
+      const tables = r.rows
+        .map((rows, t) =>
+          buildTable(
+            `Table ${t + 1}`,
+            rows.map((values, i) => ({ ref: i + 1, values })),
+            { kind: 'rtf', table: t + 1 },
+          ),
+        )
+        .filter(Boolean);
+      warnings.push('Read from RTF: text and simple tables are kept; formatting and images are not.');
+      return {
+        ...base,
+        blocks,
+        sections: sectionsOf(blocks),
+        tables,
+        metadata: { paragraphs: blocks.length, tables: tables.length, characters: r.text.length },
+        text: r.text,
+      };
+    }
     if (format.kind === 'word') {
       const { blocks, tables, metadata } = await parseDocx(filePath, warnings);
       return {
@@ -815,7 +1049,39 @@ export async function parseDocument(filePath, name, options = {}) {
         text: blocksToText(blocks),
       };
     }
-    const text = decodeText(await fs.readFile(filePath), warnings);
+    if (format.presentation) {
+      const { blocks, metadata, text } = await parsePptx(filePath, warnings);
+      return { ...base, blocks, sections: sectionsOf(blocks), tables: [], metadata, text };
+    }
+    let text = decodeText(await fs.readFile(filePath), warnings);
+    if (format.markup) text = markupToText(text, { html: ext !== '.xml' });
+    if (format.kind === 'json' && format.lines) {
+      // JSON Lines: one value per line. Bad lines are counted and reported, never guessed.
+      const records = [];
+      let bad = 0;
+      for (const line of text.split(/\r?\n/)) {
+        if (!line.trim()) continue;
+        try {
+          records.push(JSON.parse(line));
+        } catch {
+          bad++;
+        }
+        if (records.length > LIMITS.maxRows)
+          throw new DocIntelError('TOO_LARGE', 'The JSON Lines file has too many records.', {
+            status: 413,
+          });
+      }
+      if (!records.length)
+        throw new DocIntelError('CORRUPT_FILE', 'No valid JSON line was found in the file.');
+      if (bad) warnings.push(`${bad} line(s) are not valid JSON and were skipped.`);
+      const j = parseJsonDocument(JSON.stringify(records), path.basename(name, ext), warnings);
+      return {
+        ...base,
+        tables: j.tables,
+        metadata: { records: records.length, invalidLines: bad },
+        text: j.text,
+      };
+    }
     if (format.kind === 'json') {
       const j = parseJsonDocument(text, path.basename(name, ext), warnings);
       return {

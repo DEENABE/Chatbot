@@ -68,6 +68,36 @@ export default function CodingPanel() {
     });
   }, []);
   const [contextWindow, setContextWindow] = useState(8192);
+  // Multi-model routing: reasoning model ('auto' | 'off' | installed tag) and correction limit.
+  const [modelRoles, setModelRoles] = useState(null);
+  const [defaultMaxCorrections, setDefaultMaxCorrections] = useState(3);
+  const [reasonerModel, setReasonerModelState] = useState(() => {
+    try {
+      return localStorage.getItem('chanakya-coding-reasoner') || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [maxCorrections, setMaxCorrectionsState] = useState(() => {
+    try {
+      const value = Number(localStorage.getItem('chanakya-coding-max-corrections'));
+      return Number.isInteger(value) && value >= 1 && value <= 6 ? value : null;
+    } catch {
+      return null;
+    }
+  });
+  const setReasonerModel = useCallback((value) => {
+    setReasonerModelState(value);
+    try {
+      localStorage.setItem('chanakya-coding-reasoner', value);
+    } catch {}
+  }, []);
+  const setMaxCorrections = useCallback((value) => {
+    setMaxCorrectionsState(value);
+    try {
+      localStorage.setItem('chanakya-coding-max-corrections', String(value));
+    } catch {}
+  }, []);
   const [connected, setConnected] = useState(null);
   const [modelsLoading, setModelsLoading] = useState(true);
   const [modelError, setModelError] = useState('');
@@ -133,6 +163,19 @@ export default function CodingPanel() {
       setContextWindow(contextChoices.at(-1));
   }, [modelContextLimit, contextWindow]);
 
+  const codingBusy = Boolean(
+    busy ||
+      running ||
+      runningWorkspaces.length > 0 ||
+      toolApproval ||
+      approvals.length > 0 ||
+      runtimeInfo?.jobs?.some((job) => ['running', 'starting'].includes(job.status)),
+  );
+  useEffect(() => {
+    useAppStore.getState().setCodingBusy(codingBusy);
+  }, [codingBusy]);
+  useEffect(() => () => useAppStore.getState().setCodingBusy(false), []);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -153,6 +196,9 @@ export default function CodingPanel() {
       }
       const available = list(response.data.models);
       setModels(available);
+      setModelRoles(response.data.roles || null);
+      if (Number.isInteger(response.data.maxCorrections))
+        setDefaultMaxCorrections(response.data.maxCorrections);
       setConnected(true);
       setModelError('');
       setModel((current) => {
@@ -410,6 +456,8 @@ export default function CodingPanel() {
         model,
         task: goal,
         contextWindow,
+        reasonerModel: reasonerModel || 'auto',
+        ...(maxCorrections ? { maxCorrections } : {}),
         ...(snapshot?.id ? { previousTaskId: snapshot.id } : {}),
       });
       if (!mounted.current || workspaceRef.current !== id || taskRevision.current !== revision)
@@ -754,6 +802,12 @@ export default function CodingPanel() {
         onNewTask: newTask,
         runningWorkspaces,
         usage,
+        modelRoles,
+        reasonerModel,
+        onReasonerModel: setReasonerModel,
+        maxCorrections,
+        defaultMaxCorrections,
+        onMaxCorrections: setMaxCorrections,
         newProjectParent,
         onNewProjectParent: setNewProjectParent,
         onChooseProjectParent: () =>

@@ -185,6 +185,22 @@ export const SETTING_OPTIONS = {
 };
 
 export const capabilitySchemas = {
+  // File Explorer steps chosen by ExplorerTask.nextExplorerDecision (the tool re-validates each schema strictly).
+  'explorer.listDrives': {},
+  'explorer.resolveLocation': { location: string },
+  'explorer.openLocation': { path: string, location: string },
+  'explorer.listDirectory': {
+    path: string,
+    limit: integer(1, 1000),
+    sortBy: (v) => ['name', 'size', 'modified'].includes(v),
+    order: (v) => ['asc', 'desc'].includes(v),
+  },
+  'explorer.calculateFolderSize': {
+    path: string,
+    breakdown: (v) => typeof v === 'boolean',
+    deadlineSeconds: integer(1, 300),
+  },
+  'explorer.approveRoot': { path: string, hours: integer(1, 24) },
   'desktop.open': { query: string },
   'desktop.observe': { query: string },
   'desktop.act': {

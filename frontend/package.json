@@ -18,7 +18,7 @@
   "build": {
     "appId": "com.chanakya.ai",
     "productName": "Chanakya AI",
-    "electronVersion": "37.10.3",
+    "electronVersion": "45.1.0",
     "electronDist": "../node_modules/electron/dist",
     "directories": {
       "output": "release-build"
@@ -99,6 +99,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
+    "react-speech-recognition": "^4.0.1",
     "say": "^0.16.0",
     "tesseract.js": "^7.0.0",
     "three": "^0.180.0",
@@ -108,7 +109,7 @@
     "@vitejs/plugin-react": "^4.4.1",
     "autoprefixer": "^10.4.21",
     "electron": "^45.1.0",
-    "electron-builder": "^26.15.3",
+    "electron-builder": "^26.18.0",
     "postcss": "^8.5.3",
     "tailwindcss": "^3.4.17",
     "vite": "^6.3.5"

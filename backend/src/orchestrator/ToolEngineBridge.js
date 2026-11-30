@@ -138,4 +138,24 @@ export async function checkBridgeHealth() {
     return { available: false, url: null };
   }
 }
+export async function callJsonRpc(
+  rpcRequest,
+  { signal, ownerId = 'local-user', modelRoute = 'windows', dispatcher = null } = {},
+) {
+  if (dispatcher) {
+    return dispatcher.dispatch(rpcRequest, {
+      userId: ownerId,
+      scope: `backend:${ownerId}`,
+      modelRoute,
+      signal,
+    });
+  }
+  return operation('/rpc', rpcRequest, ownerId, signal || AbortSignal.timeout(30000));
+}
+export async function callMcpBridge(
+  mcpMessage,
+  { signal, ownerId = 'local-user' } = {},
+) {
+  return operation('/mcp', mcpMessage, ownerId, signal || AbortSignal.timeout(15000));
+}
 export { BRIDGE_URL };

@@ -12,8 +12,11 @@ import { genericDesktopTask } from './GenericDesktopTask.js';
  */
 
 import { computerTask, compoundAppTask } from './ComputerTaskPolicy.js';
+import { nextExplorerDecision } from './ExplorerTask.js';
 import { validateCapability } from './CapabilityContracts.js';
 import { completeJSON, DEFAULT_MODEL } from '../ai/llmClient.js';
+import { isFeatureEnabled } from '../optimization/config.js';
+import { filterOrchestratorActions } from '../optimization/ToolRouter.js';
 
 // ---------------------------------------------------------------------------
 // Milestone 1 allowed tool manifest
@@ -267,6 +270,22 @@ export const ALLOWED_ACTIONS = [
     defaultParams: {},
     requiredParams: [],
   },
+  // File Explorer steps are chosen by ExplorerTask.nextExplorerDecision (the same runner chat uses), never by the LLM
+  // planner. Reading an unapproved root still asks the user first (explorer.approveRoot).
+  ...[
+    'listDrives',
+    'resolveLocation',
+    'openLocation',
+    'listDirectory',
+    'calculateFolderSize',
+    'approveRoot',
+  ].map((action) => ({
+    tool: 'explorer',
+    action,
+    description: 'File Explorer step decided by the typed explorer runner.',
+    defaultParams: {},
+    requiredParams: [],
+  })),
 ];
 
 // Build a fast lookup map: "tool.action" → AllowedAction
@@ -276,18 +295,21 @@ const ACTION_LOOKUP = new Map(ALLOWED_ACTIONS.map((a) => [`${a.tool}.${a.action}
 // LLM plan generation
 // ---------------------------------------------------------------------------
 
-function buildManifestText() {
-  return ALLOWED_ACTIONS.map(
-    (a, i) =>
-      `${i + 1}. tool="${a.tool}" action="${a.action}" — ${a.description}` +
-      (a.requiredParams.length ? ` [required params: ${a.requiredParams.join(', ')}]` : ''),
-  ).join('\n');
+function buildManifestText(actions = ALLOWED_ACTIONS) {
+  return actions
+    .map(
+      (a, i) =>
+        `${i + 1}. tool="${a.tool}" action="${a.action}" — ${a.description}` +
+        (a.requiredParams.length ? ` [required params: ${a.requiredParams.join(', ')}]` : ''),
+    )
+    .join('\n');
 }
 
-const PLANNER_SYSTEM = `You are a planning agent for a Windows AI assistant. Given a user task, produce a SHORT ordered plan (1-5 steps) using ONLY the available tool actions listed below.
+function buildPlannerSystem(actions = ALLOWED_ACTIONS) {
+  return `You are a planning agent for a Windows AI assistant. Given a user task, produce a SHORT ordered plan (1-5 steps) using ONLY the available tool actions listed below.
 
 AVAILABLE ACTIONS:
-${buildManifestText()}
+${buildManifestText(actions)}
 
 RULES:
 - Use only the exact tool/action names listed above. Do not invent new ones.
@@ -311,6 +333,9 @@ Reply with JSON only:
     }
   ]
 }`;
+}
+
+const PLANNER_SYSTEM = buildPlannerSystem(ALLOWED_ACTIONS);
 
 /**
  * Generate a validated plan for the given task.
@@ -354,6 +379,14 @@ export async function createOrchestratorPlan({ task, taskType, model = DEFAULT_M
       ],
     };
   const desktop = computerTask(task);
+  // Drives and folders: the typed explorer runner (shared with chat) chooses the first step, as it does every later one.
+  if (desktop?.explorer) {
+    const first = nextExplorerDecision({ admission: desktop.explorer, evidence: [] });
+    return {
+      summary: task,
+      steps: first.call ? [normalisePlanStep({ ...first.call, description: task }, 0)] : [],
+    };
+  }
   if (desktop?.software) {
     if (
       desktop.software.needsClarification ||
@@ -418,8 +451,14 @@ export async function createOrchestratorPlan({ task, taskType, model = DEFAULT_M
 
   // General LLM-based planning for unknown_agentic tasks.
   try {
+    const plannerActions = isFeatureEnabled('toolRouter')
+      ? filterOrchestratorActions(ALLOWED_ACTIONS, task)
+      : ALLOWED_ACTIONS;
     const result = await completeJSON({
-      system: PLANNER_SYSTEM,
+      system:
+        plannerActions.length < ALLOWED_ACTIONS.length
+          ? buildPlannerSystem(plannerActions)
+          : PLANNER_SYSTEM,
       prompt: `TASK TYPE: ${taskType}\n\nUSER TASK:\n${task}\n\nProduce the plan.`,
       model,
       signal,
@@ -650,3 +689,26 @@ function extractAppTarget(task) {
     .replace(/\s+please[.!]?$/i, '')
     .trim();
 }
+
+/**
+ * Retrieve structured tool definitions (name, description, inputSchema, requiredParameters,
+ * permissionLevel, confirmationRequired) from the Dynamic Tool Registry for LLM tool selection.
+ *
+ * @param {Object} [options={}]
+ * @param {string} [options.query]
+ * @param {string} [options.category]
+ * @param {string} [options.maxPermissionLevel]
+ * @param {import('../toolExecution/registry/ToolDiscovery.js').ToolDiscovery} [options.discovery]
+ * @returns {Promise<Array<Object>>}
+ */
+export async function discoverToolsForLLM({
+  query,
+  category,
+  maxPermissionLevel,
+  discovery,
+} = {}) {
+  const { getDefaultToolExecutionSystem } = await import('../toolExecution/index.js');
+  const disc = discovery || getDefaultToolExecutionSystem().discovery;
+  return disc.discoverForLLM({ query, category, maxPermissionLevel });
+}
+

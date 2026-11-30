@@ -7,7 +7,7 @@
 // Chat so a demo or a fresh start never lands on a settings page.
 import { create } from 'zustand';
 
-export const NAV_TABS = ['chat', 'coding', 'workspace', 'history', 'settings'];
+export const NAV_TABS = ['chat', 'prompts', 'coding', 'translator', 'workspace', 'history', 'settings'];
 export const WORKSPACE_TABS = [
   'files',
   'coding',
@@ -17,7 +17,8 @@ export const WORKSPACE_TABS = [
   'apps',
   'diagnostics',
 ];
-export const SETTINGS_TABS = ['profile', 'models', 'appearance', 'software'];
+// The chat model, effort and context limit live in the composer's model picker, not here.
+export const SETTINGS_TABS = ['profile', 'appearance', 'software', 'backups'];
 
 const STORAGE_KEYS = {
   workspace: 'chanakya-nav-workspace',

@@ -1135,8 +1135,19 @@ function buildPlan(analysis) {
 
   // ── 5. numbers: comparisons, ranges, top-N ────────────────────
   let limit = null;
+  let rowRange = null;
   const numericFilters = [];
   const dateFilters = [];
+  const rowRangeMatch =
+    q.lower.match(
+      /\b(?:rows?|records?|lines?|entries)\s*(?:from\s+|#)?(\d{1,7})\s*(?:to|till|until|through|thru|upto|up to|-|–|—|~|\.\.|and|&)\s*(?:(?:rows?|records?|lines?|#)\s*)?(\d{1,7})\b/,
+    ) ||
+    q.lower.match(
+      /\bbetween\s+(?:rows?|records?|lines?|entries)\s*#?(\d{1,7})\s+(?:and|to|&|-|–)\s+(?:(?:rows?|records?|lines?|#)\s*)?(\d{1,7})\b/,
+    ) ||
+    q.lower.match(
+      /^\s*(?:please\s+|pls\s+)?(?:list(?:\s+out)?|show(?:\s+me)?|display|get|give(?:\s+me)?|extract|fl?iter|filter|only)\s+(?:only\s+)?(?:from\s+)?(\d{1,7})\s*(?:to|till|until|through|thru|upto|up to|-|–|—|~|\.\.)\s*(\d{1,7})\s*(?:only|rows?|records?|entries)?\s*$/,
+    );
   const topMatch =
     q.lower.match(
       /\b(top|bottom|first|last|highest|lowest|best|worst|latest|newest|oldest|recent|earliest)\s+(\d{1,3})\b(?!\s*(?:day|week|month|year))/,
@@ -1186,8 +1197,52 @@ function buildPlan(analysis) {
       usedNumberTokens.add(piece);
   };
 
+  if (rowRangeMatch) {
+    const ra = Number(rowRangeMatch[1]);
+    const rb = Number(rowRangeMatch[2]);
+    const explicitRowWord = /\b(?:rows?|records?|lines?|entries)\b/.test(rowRangeMatch[0]);
+    const looksLikeYearRange =
+      !explicitRowWord && isYear(ra) && isYear(rb) && !!dateColumnDefault;
+    if (ra >= 1 && rb >= 1 && !looksLikeYearRange) {
+      rowRange = [Math.min(ra, rb), Math.max(ra, rb)];
+      markNumber(rowRangeMatch[0]);
+      markWords(q, [
+        'row',
+        'rows',
+        'record',
+        'records',
+        'line',
+        'lines',
+        'entry',
+        'entries',
+        'between',
+        'from',
+        'to',
+        'till',
+        'until',
+        'through',
+        'thru',
+        'upto',
+        'up',
+        'and',
+        'only',
+        'list',
+        'ist',
+        'lst',
+        'out',
+        'show',
+        'display',
+        'get',
+        'give',
+        'extract',
+        'filter',
+        'fliter',
+      ]);
+    }
+  }
+
   // between A and B
-  let m = q.lower.match(new RegExp(`between\\s+${NUM}\\s*(?:and|to|&|-)\\s*${NUM}`));
+  let m = rowRange ? null : q.lower.match(new RegExp(`between\\s+${NUM}\\s*(?:and|to|&|-)\\s*${NUM}`));
   if (m) {
     const a = amount(m[1], m[2]);
     const b = amount(m[3], m[4] || m[2]);
@@ -1673,6 +1728,7 @@ function buildPlan(analysis) {
     plan.sortDir = sortDir || 'asc';
   }
   if (limit) plan.limit = limit;
+  if (rowRange) plan.rowRange = rowRange;
   if (rank) plan.rank = rank;
   if (period) plan.period = period;
   if (projectColumns) plan.columns = projectColumns.map((c) => c.name);
@@ -1682,6 +1738,7 @@ function buildPlan(analysis) {
   const analyticSignal =
     ['count', 'sum', 'avg', 'min', 'max', 'group_count', 'distinct_count'].includes(operation) ||
     !!groupBy ||
+    !!rowRange ||
     filters.some((f) =>
       ['gt', 'gte', 'lt', 'lte', 'between', 'year', 'month', 'is_empty'].includes(f.op),
     ) ||
@@ -1692,7 +1749,12 @@ function buildPlan(analysis) {
   else if (hasOnlyNameFilters) kind = 'lookup';
   else if (filters.length) kind = 'analytic';
   const hasSubstance =
-    filters.length > 0 || operation !== 'list' || !!groupBy || !!sortBy || !!projectColumns;
+    filters.length > 0 ||
+    operation !== 'list' ||
+    !!groupBy ||
+    !!sortBy ||
+    !!projectColumns ||
+    !!rowRange;
   const confident =
     kind === 'analytic' && hasSubstance && unexplained.length === 0 && !aggregateUnclear;
   return { kind, confident, plan, unexplained, grounded, cues, notes };
@@ -1923,6 +1985,11 @@ export function repairPlan(rawPlan, profile, question, { compiled } = {}) {
       : 'asc';
   }
   if (Number(plan.limit) > 0) out.limit = Math.min(Math.floor(Number(plan.limit)), 500);
+  if (Array.isArray(plan.rowRange) && plan.rowRange.length >= 2) {
+    const a = Math.floor(Number(plan.rowRange[0]));
+    const b = Math.floor(Number(plan.rowRange[1]));
+    if (a >= 1 && b >= 1) out.rowRange = [Math.min(a, b), Math.max(a, b)];
+  }
   if (plan.rank === 'top' || plan.rank === 'bottom') out.rank = plan.rank;
   if (Array.isArray(plan.columns) && out.operation === 'list') {
     const kept = [
@@ -1956,6 +2023,27 @@ export function repairPlan(rawPlan, profile, question, { compiled } = {}) {
     const isEmptyOp = op === 'is_empty' || op === 'not_empty';
     if (!isEmptyOp && (value == null || value === '')) continue;
     const list = Array.isArray(value) ? value : [value];
+
+    if (op === 'between') {
+      if (
+        list.length < 2 ||
+        list.slice(0, 2).some((v) => v == null || String(v).trim() === '')
+      ) {
+        changes.push(`dropped incomplete between filter on "${raw.column}"`);
+        continue;
+      }
+      const home = index >= 0 ? profile.columns[index] : null;
+      if (
+        home &&
+        home.type === 'text' &&
+        list
+          .slice(0, 2)
+          .some((v) => toNumber(v) == null && toDate(v) == null && !supportedByQuestion(v))
+      ) {
+        changes.push(`dropped hallucinated text between filter on "${home.name}"`);
+        continue;
+      }
+    }
 
     // Text-like columns: replace the model's spelling with the real cell value.
     const grounded = [];

@@ -4,6 +4,7 @@ import ConfirmationModal from './components/ConfirmationModal.jsx';
 import AppChoiceModal from './components/AppChoiceModal.jsx';
 import SoftwareChoiceModal from './components/SoftwareChoiceModal.jsx';
 import { useIdleCollapse } from './hooks/useIdleCollapse.js';
+import { useIdleLogout } from './hooks/useIdleLogout.js';
 
 // Lazy load restructured components
 const FloatingBubble = React.lazy(() => import('./widget/FloatingBubble.jsx'));
@@ -22,14 +23,18 @@ export default function App() {
   const [executionProgress, setExecutionProgress] = React.useState({});
   const progressUserId = useAppStore((state) => state.user?.id);
   useEffect(() => setExecutionProgress({}), [progressUserId]);
-  const accentColor = useAppStore((state) => state.settings.accentColor) || '#3b82f6';
+  useEffect(() => {
+    useAppStore.getState().setActiveToolExecutions(Object.keys(executionProgress).length);
+  }, [executionProgress]);
+  const theme = useAppStore((state) => state.settings.theme);
+  const themeClass = theme === 'dark' ? 'theme-dark' : 'theme-light';
   const user = useAppStore((state) => state.user);
   const previousUser = React.useRef(null);
 
   useIdleCollapse();
+  useIdleLogout();
 
-  // Sign-in happens in the small window; once signed in the app goes full
-  // screen, and signing out returns to the small window for the login form.
+  // When signing in while expanded, move into full screen if currently compact.
   // A session restored while the app is still a bubble must not pop it open —
   // it only decides what the bubble opens into.
   useEffect(() => {
@@ -39,8 +44,6 @@ export default function App() {
     if (user && !wasSignedIn) {
       if (state.isExpanded) state.setWindowMode('full');
       else useAppStore.setState({ lastExpandedMode: 'full' });
-    } else if (!user && wasSignedIn && state.windowMode === 'full') {
-      state.setWindowMode('compact');
     }
   }, [user]);
 
@@ -107,13 +110,13 @@ export default function App() {
     <Suspense
       fallback={
         <div
-          className={`w-screen h-screen flex flex-col items-center justify-center text-white select-none ${
-            isExpanded ? 'bg-[#09090a]' : 'bg-transparent'
+          className={`w-screen h-screen flex flex-col items-center justify-center select-none ${
+            isExpanded ? `${themeClass} app-canvas` : 'bg-transparent'
           }`}
         >
-          <div className="h-10 w-10 animate-spin rounded-full border-2 border-blue-500/20 border-t-blue-500" />
+          <div className="h-10 w-10 animate-spin rounded-full border-2 border-[#4f6ef7]/25 border-t-[#4f6ef7]" />
           {isExpanded && (
-            <div className="mt-4 text-[10px] uppercase font-bold tracking-widest text-stone-500 animate-pulse font-mono">
+            <div className="mt-4 text-[10px] uppercase font-bold tracking-widest text-[var(--app-muted)] animate-pulse font-mono">
               Chanakya AI Desktop Assistant
             </div>
           )}
@@ -122,18 +125,10 @@ export default function App() {
     >
       <div
         className={`relative w-screen h-screen overflow-clip flex items-center justify-center ${
-          isExpanded ? 'bg-[#060608] noise' : 'bg-transparent'
+          isExpanded ? themeClass : 'bg-transparent'
         }`}
       >
-        {/* Soft neon ambient orbs — only in the chat window. In bubble mode the
-            window is 80px, so these would just paint a dark square behind the
-            floating avatar. */}
-        {isExpanded && (
-          <>
-            <div className="orb-glow -top-32 -left-32" style={{ background: accentColor }} />
-            <div className="orb-glow -bottom-32 -right-32" style={{ background: '#7c3aed' }} />
-          </>
-        )}
+        {/* In bubble mode the window is 80px and transparent: only the floating avatar paints. */}
 
         {isExpanded ? <MainLayout /> : <FloatingBubble />}
 
@@ -155,7 +150,7 @@ export default function App() {
           <div
             role="status"
             aria-live="polite"
-            className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl border border-blue-400/30 bg-stone-950 px-4 py-3 text-sm text-stone-200 shadow-lg"
+            className="app-popover fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-xl px-4 py-3 text-sm"
           >
             {Object.entries(executionProgress).map(([id, message]) => (
               <p key={id}>{message}</p>

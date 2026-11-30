@@ -6,10 +6,12 @@
  */
 
 import { config } from '../config.js';
-import { memoryManager, memoryScope } from '../memory/runtime.js';
-import { MEMORY_GUIDANCE } from '../memory/MemoryRetriever.js';
 import { modelRuntime, routedModelOr } from '../services/modelRuntime.js';
-import { fetchInference } from '../services/inferenceTransport.js';
+import {
+  fetchInference,
+  ollamaEndpoint,
+  OLLAMA_UNAVAILABLE,
+} from '../services/inferenceTransport.js';
 
 // No built-in tag: planner/classifier calls follow the model this request was routed to. AGENT_MODEL may pin one.
 export const DEFAULT_MODEL = process.env.AGENT_MODEL || '';
@@ -32,9 +34,10 @@ export async function completeJSON({
   model = routedModelOr(DEFAULT_MODEL),
   temperature = 0.1,
   signal,
-  think,
+  think = false,
   numCtx = 8192,
-  numPredict,
+  numPredict = 2400,
+  timeoutMs = 90_000,
   keepAlive = config.ollamaKeepAlive,
 }) {
   model = model || routedModelOr(DEFAULT_MODEL);
@@ -42,23 +45,16 @@ export async function completeJSON({
     throw new Error(
       'No local model is selected. Install a model in Ollama and choose it in Settings → Models.',
     );
-  const timeout = AbortSignal.timeout(240_000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const scope = memoryScope.getStore();
   const routing = modelRuntime.getStore();
-  const reasoning =
-    think ?? (routing?.capabilities?.includes('thinking') ? routing.thinking !== false : undefined);
-  if (scope?.userId) {
-    const memory = memoryManager.retriever.retrieve({
-      ...scope,
-      message: prompt,
-    });
-    system += '\n' + MEMORY_GUIDANCE;
-    prompt = memory.text + '\n\nCURRENT REQUEST AND RUNTIME EVIDENCE\n' + prompt;
-  }
-  let response;
-  try {
-    response = await fetchInference(`${config.ollamaUrl}/api/generate`, {
+  // Structured JSON calls default to think=false: enabling thinking with format:"json" on
+  // Qwen3 / Qwen3.5 causes multi-minute hidden reasoning loops or truncated JSON.
+  const supportsThinking = routing?.capabilities?.includes('thinking');
+  const reasoning = think === true ? (supportsThinking ? true : undefined) : false;
+
+  const dispatch = async (sendThink) =>
+    fetchInference(ollamaEndpoint('/api/generate'), {
       method: 'POST',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
@@ -70,18 +66,32 @@ export async function completeJSON({
         format: 'json',
         stream: false,
         keep_alive: modelRuntime.getStore()?.keepAlive ?? keepAlive,
-        // Callers that only need a decision can switch reasoning off: same answers here, far lower latency on CPU.
-        ...(reasoning === undefined ? {} : { think: reasoning }),
+        ...(sendThink === undefined ? {} : { think: sendThink }),
         options: {
+          ...(modelRuntime.getStore()?.options || {}),
           temperature,
+          repeat_penalty: 1.12,
           num_ctx: Math.min(numCtx, modelRuntime.getStore()?.options?.num_ctx ?? numCtx),
           ...(numPredict === undefined ? {} : { num_predict: numPredict }),
         },
       }),
     });
+
+  let response;
+  try {
+    response = await dispatch(reasoning);
+    // Models without thinking support reject `think: false` with 400 — retry once without it.
+    if (!response.ok && response.status === 400 && reasoning !== undefined) {
+      response = await dispatch(undefined);
+    }
   } catch (error) {
     if (signal.aborted) throw signal.reason;
-    if (['MODEL_CONTEXT_TOO_LARGE', 'MODEL_MEMORY_INSUFFICIENT'].includes(error.code)) throw error;
+    if (
+      ['MODEL_CONTEXT_TOO_LARGE', 'MODEL_MEMORY_INSUFFICIENT', OLLAMA_UNAVAILABLE].includes(
+        error.code,
+      )
+    )
+      throw error;
     throw new Error(
       `Cannot reach Ollama at ${config.ollamaUrl}. Is it running? (${error.message})`,
     );
@@ -96,7 +106,11 @@ export async function completeJSON({
   }
 
   const data = await response.json();
-  const raw = (data.response || '').trim();
+  const raw = String(data.response || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
   try {
     return JSON.parse(raw);
   } catch {

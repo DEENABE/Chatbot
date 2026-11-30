@@ -20,6 +20,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { transcribe, warmUpTranscriber } from '../services/transcriber.js';
+import { useAppStore } from '../stores/useAppStore.js';
+import LimiterPanel from './LimiterPanel.jsx';
 
 export const ACCESS_MODES = [
   {
@@ -92,7 +94,8 @@ function useDictation(onText) {
   const start = async () => {
     setError('');
     try {
-      warmUpTranscriber();
+      const language = useAppStore.getState().settings.voiceLanguage || 'en';
+      warmUpTranscriber(language);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
       chunks.current = [];
@@ -102,7 +105,7 @@ function useDictation(onText) {
         setState('transcribing');
         try {
           const blob = new Blob(chunks.current, { type: rec.mimeType || 'audio/webm' });
-          const { text } = await transcribe(blob);
+          const { text } = await transcribe(blob, { language });
           if (text) onText(text);
           else setError('Did not catch that. Try again a little closer to the mic.');
         } catch (failure) {
@@ -128,7 +131,7 @@ function useDictation(onText) {
 }
 
 /** Circular context-usage ring; speed in the tooltip. */
-function LimitRing({ usage }) {
+function LimitRing({ usage, open, onClick, dual }) {
   const pct = usage ? Math.min(1, usage.used / usage.limit) : 0;
   const r = 7;
   const c = 2 * Math.PI * r;
@@ -138,7 +141,14 @@ function LimitRing({ usage }) {
       (usage.speed ? ` · ${usage.speed.toFixed(1)} tokens/s` : '')
     : 'Context usage appears after the first step';
   return (
-    <span className="cc-ring" title={title} aria-label={title} role="img">
+    <button
+      type="button"
+      className={`cc-ring ${open ? 'cc-ring-open' : ''}`}
+      title={`${title} · Click for resources and limits`}
+      aria-label={`${title}. Open resource limiter`}
+      aria-expanded={open}
+      onClick={onClick}
+    >
       <svg width="20" height="20" viewBox="0 0 20 20">
         <circle cx="10" cy="10" r={r} fill="none" stroke="#ffffff22" strokeWidth="2.4" />
         <circle
@@ -152,8 +162,9 @@ function LimitRing({ usage }) {
           strokeDasharray={`${c * pct} ${c}`}
           transform="rotate(-90 10 10)"
         />
+        {dual && <circle cx="10" cy="10" r="2" fill="#9ccf8f" />}
       </svg>
-    </span>
+    </button>
   );
 }
 
@@ -233,6 +244,14 @@ export default function CodingComposer({
   contextChoices = [],
   onContext,
   usage,
+  // multi-model routing + limits (limiter panel)
+  modelRoles,
+  reasonerModel,
+  onReasonerModel,
+  maxCorrections,
+  defaultMaxCorrections,
+  onMaxCorrections,
+  pipeline,
   // projects + files
   workspaces,
   workspaceId,
@@ -301,7 +320,11 @@ export default function CodingComposer({
         {attachments.length > 0 && (
           <div className="cc-attachments">
             {attachments.map((file) => (
-              <span key={file.name} className="cc-chip-file" title={`${file.name} · ${file.size} chars`}>
+              <span
+                key={file.name}
+                className="cc-chip-file"
+                title={`${file.name} · ${file.size} chars`}
+              >
                 <FileText size={12} />
                 <span>{file.name}</span>
                 <button
@@ -631,7 +654,9 @@ export default function CodingComposer({
                       </button>
                     ))}
                   </div>
-                  <p className="cc-empty">Bigger remembers more, but is slower and uses more memory.</p>
+                  <p className="cc-empty">
+                    Bigger remembers more, but is slower and uses more memory.
+                  </p>
                 </>
               )}
               <button
@@ -645,7 +670,37 @@ export default function CodingComposer({
               </button>
             </Popover>
           </div>
-          <LimitRing usage={usage} />
+          <div className="cc-anchor">
+            <LimitRing
+              usage={usage}
+              open={menu === 'limiter'}
+              dual={reasonerModel !== 'off' && Boolean(modelRoles?.reasoner)}
+              onClick={() => toggle('limiter')}
+            />
+            <Popover
+              open={menu === 'limiter'}
+              onClose={close}
+              align="right"
+              label="Resources and limits"
+              wide
+            >
+              <LimiterPanel
+                {...{
+                  usage,
+                  running,
+                  busy,
+                  model,
+                  modelRoles,
+                  reasonerModel,
+                  onReasonerModel,
+                  maxCorrections,
+                  defaultMaxCorrections,
+                  onMaxCorrections,
+                  pipeline,
+                }}
+              />
+            </Popover>
+          </div>
         </div>
       </div>
       {caption && <p className="coding-composer-caption">{caption}</p>}

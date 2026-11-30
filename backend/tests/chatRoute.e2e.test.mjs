@@ -192,7 +192,13 @@ test('translation falls back to the installed local model when the translator se
     body: JSON.stringify({ text: 'hello', sourceLanguage: 'eng_Latn', targetLanguage: 'tam_Taml' }),
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { translation: 'வணக்கம்' });
+  // The Translator page shows which engine answered and the languages used (no credentials or internals).
+  assert.deepEqual(await response.json(), {
+    translation: 'வணக்கம்',
+    sourceLanguage: 'eng_Latn',
+    targetLanguage: 'tam_Taml',
+    engine: 'ollama',
+  });
 });
 
 // Windows privacy switches. "turn off location" used to fall through to the General route (no tools), so the model

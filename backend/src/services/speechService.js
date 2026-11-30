@@ -12,7 +12,11 @@ const scriptPath = path.resolve(
   'transcribe.ps1',
 );
 
-export async function transcribeLocalWav(audioPath) {
+/** A Windows culture name such as en-US or ta-IN; anything else falls back to en-US. */
+export const speechCulture = (value) =>
+  typeof value === 'string' && /^[a-z]{2}-[A-Z]{2}$/.test(value) ? value : 'en-US';
+
+export async function transcribeLocalWav(audioPath, { culture } = {}) {
   if (process.platform !== 'win32') {
     throw new Error('Local speech recognition currently requires Windows.');
   }
@@ -28,6 +32,8 @@ export async function transcribeLocalWav(audioPath) {
         scriptPath,
         '-AudioPath',
         audioPath,
+        '-Culture',
+        speechCulture(culture),
       ],
       { timeout: 60000, windowsHide: true, maxBuffer: 1024 * 1024 },
     );

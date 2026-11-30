@@ -74,6 +74,98 @@ function Approval({ approval, busy, onDecision }) {
   );
 }
 
+const STAGE_ICON = { done: '✓', failed: '!', skipped: '–', running: '', pending: '' };
+
+/** Multi-model pipeline: scan → classify → plan (Qwen3) → implement (coder) → review → test → analyse → verify. */
+function PipelineView({ pipeline, live }) {
+  if (!pipeline?.stages?.length) return null;
+  const analyses = list(pipeline.analyses);
+  const reviews = list(pipeline.reviews);
+  return (
+    <div className="coding-pipeline">
+      <div className="coding-pipeline-models">
+        {pipeline.mode === 'dual' ? (
+          <>
+            <span className="coding-role coding-role-planner">Planner · {pipeline.reasoner}</span>
+            <span className="coding-role">Coder · {pipeline.coder}</span>
+          </>
+        ) : (
+          <span className="coding-role">
+            {pipeline.mode === 'pending' ? 'Routing models…' : `Single model · ${pipeline.coder}`}
+          </span>
+        )}
+        {pipeline.corrections > 0 && (
+          <span className="coding-role coding-role-warn">
+            Corrections {pipeline.corrections}/{pipeline.maxCorrections}
+          </span>
+        )}
+      </div>
+      <ol className="coding-stages">
+        {pipeline.stages.map((stage) => (
+          <li
+            key={stage.id}
+            className={`coding-stage coding-stage-${stage.status}`}
+            title={[stage.label, stage.model, stage.detail].filter(Boolean).join(' · ')}
+          >
+            {stage.status === 'running' && live ? (
+              <Loader2 size={11} className="animate-spin" />
+            ) : (
+              <span className="coding-stage-mark">{STAGE_ICON[stage.status]}</span>
+            )}
+            {stage.label}
+          </li>
+        ))}
+      </ol>
+      {(analyses.length > 0 || reviews.length > 0) && (
+        <details className="coding-plan" open={live || undefined}>
+          <summary>
+            Reasoning notes{' '}
+            <span className="text-stone-600">
+              · {analyses.length} failure {analyses.length === 1 ? 'analysis' : 'analyses'}
+              {reviews.length ? ` · ${reviews.length} review` : ''}
+            </span>
+          </summary>
+          <div className="mt-2 space-y-3 text-xs text-stone-400">
+            {analyses.map((item, i) => (
+              <div key={`a${i}`} className="coding-analysis">
+                <p className="font-mono text-amber-300/90">
+                  {item.command} → exit {item.exitCode ?? '?'}
+                </p>
+                <p className="mt-1 text-stone-300">
+                  <b>{item.category}</b>: {item.rootCause}
+                </p>
+                {list(item.instructions).length > 0 && (
+                  <ul className="mt-1 list-disc pl-4">
+                    {item.instructions.map((line, j) => (
+                      <li key={j}>{line}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-1 text-stone-600">
+                  Next: {String(item.action).replace('_', ' ')} · by {item.by || 'rules'}
+                </p>
+              </div>
+            ))}
+            {reviews.map((review, i) => (
+              <div key={`r${i}`} className="coding-analysis">
+                <p className="text-stone-300">
+                  Review by {review.by}: <b>{String(review.verdict).replace('_', ' ')}</b>
+                </p>
+                {list(review.issues).map((issue, j) => (
+                  <p key={j} className="mt-1">
+                    [{issue.severity}] {issue.path ? `${issue.path}: ` : ''}
+                    {issue.message}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function TaskTurn({ task, current, busy, running, onRetry, onSelectFile }) {
   const diagnostic = taskDiagnostic(task);
   const activity = taskActivity(task);
@@ -97,10 +189,15 @@ function TaskTurn({ task, current, busy, running, onRetry, onSelectFile }) {
             {statusLabel(task)}
           </span>
         </div>
+        <PipelineView pipeline={task.pipeline} live={current && running} />
         {list(task.plan).length > 0 && (
           <details className="coding-plan" open={(current && running) || undefined}>
             <summary>
-              Plan <span className="text-stone-600">· {task.plan.length} steps</span>
+              Plan{' '}
+              <span className="text-stone-600">
+                · {task.plan.length} steps
+                {task.pipeline?.plan ? ` · by ${task.pipeline.reasoner}` : ''}
+              </span>
             </summary>
             <ol>
               {task.plan.map((step, i) => (
@@ -306,6 +403,12 @@ export default function CodingWorkspace(props) {
     onNewTask,
     runningWorkspaces,
     usage,
+    modelRoles,
+    reasonerModel,
+    onReasonerModel,
+    maxCorrections,
+    defaultMaxCorrections,
+    onMaxCorrections,
   } = props;
   const [panel, setPanel] = useState('code');
   const [mobilePane, setMobilePane] = useState('chat');
@@ -528,6 +631,13 @@ export default function CodingWorkspace(props) {
               contextChoices,
               onContext,
               usage,
+              modelRoles,
+              reasonerModel,
+              onReasonerModel,
+              maxCorrections,
+              defaultMaxCorrections,
+              onMaxCorrections,
+              pipeline: running ? snapshot?.pipeline : null,
               newProjectName,
               onNewProjectName,
               newProjectParent,

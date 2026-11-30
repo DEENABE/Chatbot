@@ -159,7 +159,8 @@ test('installed candidate families are chosen per agent, by declared capability'
   assert.equal(pick(ALL, 'app-automation', WINDOWS).model, 'ministral-3:3b');
   assert.equal(pick(ALL, 'os-control', WINDOWS).model, 'qwen3.5:9b');
   assert.equal(pick(ALL, 'software-install', WINDOWS).model, 'qwen3.5:9b');
-  assert.equal(pick(ALL, 'general-chat').model, 'qwen:latest');
+  // Everyday chat defaults to Qwen 3.5 when it is installed.
+  assert.equal(pick(ALL, 'general-chat').model, 'qwen3.5:9b');
   assert.equal(pick(ALL, 'document-intelligence').selection, 'auto-hint');
 });
 test('an embedding-only model is never picked for chat, even when its name matches the hint', () => {
@@ -185,7 +186,7 @@ test('an unverified model (Ollama did not report capabilities) is not chosen by 
     capabilityVerified: false,
     capabilitySource: 'unknown',
   };
-  assert.equal(pick([unknown, ...TODAY], 'document-intelligence').model, 'qwen:latest');
+  assert.equal(pick([unknown, ...TODAY], 'document-intelligence').model, 'qwen3.5:9b');
 });
 test('an agent can never change the route or grant tools', () => {
   const general = pick(ALL, 'os-control');
@@ -307,7 +308,7 @@ test('describeAgents reports the same model the router uses, and whether a recom
   assert.equal(today.length, Object.keys(AGENT_PROFILES).length);
   const documents = today.find((agent) => agent.id === 'document-intelligence');
   assert.equal(documents.recommendedInstalled, false);
-  assert.equal(documents.assignments[0].model, 'qwen:latest');
+  assert.equal(documents.assignments[0].model, 'qwen3.5:9b');
   assert.match(
     documents.assignments[0].reason,
     /no installed model matches the recommended family \(Gemma 4 E2B\)/,

@@ -20,21 +20,48 @@ import {
   searchText,
   sortRows,
 } from './operations.js';
-import { routeDocumentTask, routeGenerateWithoutDocuments, routerContext } from './router.js';
+import {
+  routeDocumentTask,
+  routeGenerateWithoutDocuments,
+  routerContext,
+  parseIdRange,
+  wantedFormat,
+} from './router.js';
 import { convertDocument, documentBlocks } from './conversion.js';
 import { renderDocument, writeXlsx } from './generation.js';
 import { verifyOutput, verificationSummary } from './verify.js';
 import { compareDocuments } from './compare.js';
 import { draftDocumentSpec, explainComparison, explainDocument } from './explainer.js';
+import { ensureDiagramBlock } from '../lib/diagramRenderer.js';
 import {
   collectFormulas,
   editDocx,
+  editDocumentBlocks,
   editSpreadsheet,
+  extractEditableBlocks,
   formulasAreSafe,
   parseReplace,
+  replaceInBlocks,
 } from './edit.js';
+import { isSpreadsheetEditMessage, parseDocumentEditRequest } from './editParser.js';
 import { findSoffice, sofficeConvert } from './libreoffice.js';
+import { focusedBlocks, focusedCopy, focusedMarkdown, wantsFocusedCopy } from './focused.js';
 import { display, normKey } from './values.js';
+import { ACTION_INTENT, routeIntelligence } from './intents.js';
+import {
+  comparisonFile,
+  doAnalyze,
+  doMerge,
+  doProject,
+  doSplit,
+  doValidate,
+} from './intelActions.js';
+import {
+  parseRichBlocks,
+  stripDecorativeEmojis,
+  stripDuplicateTitleHeading,
+} from '../lib/documentFormatter.js';
+import { stripReferenceTags } from '../lib/cleanReferences.js';
 
 /**
  * Document Intelligence Agent: one entry point for read / search / filter /
@@ -59,6 +86,31 @@ const md = (s) =>
     .replace(/\r?\n/g, ' ');
 const WH_QUESTION =
   /^\s*(?:who|what|where|when|which|whose|why|tell me about|is there|are there|does|do)\b/i;
+// Words that make a request about table data (then "which table?" is a fair question to ask).
+const TABLE_WORDS = /\b(?:tables?|sheets?|tabs?|columns?|cols?|rows?|records?|cells?)\b/i;
+// "how claude code works give to pdf", "… as a Word file": the message ends by asking for a file.
+const FILE_REQUEST_TAIL =
+  /\b(?:give|make|create|generate|export|save|send|convert|prepare|write|put)\b(?:\s+(?:it|this|that|me|us))?(?:\s+(?:to|as|in|into))?(?:\s+an?)?\s+(?:pdf|word|docx|excel|xlsx|ppt|pptx|powerpoint)(?:\s+(?:file|format|document|doc))?\s*[.!]*\s*$/i;
+const HOW_TO_QUESTION = /^\s*how\s+(?:do|does|can|could|should|would|to)\s+(?:i|we|you|one)\b/i;
+// The message points at the attached files ("this pdf", "the uploaded document", "from the file").
+const REFERS_TO_FILES =
+  /\b(?:this|these|that|the|attached|uploaded|my|above)\s+(?:files?|pdfs?|docs?|documents?|sheets?|tables?|data|reports?|attachments?|uploads?)\b|\b(?:attached|uploaded)\b/i;
+
+/**
+ * "Make a PDF about <topic>": a new document written from the request, not from attached files.
+ * Null for a question about making files ("How do I make a PDF?").
+ */
+function newFileRequest(message) {
+  const g = routeGenerateWithoutDocuments(message);
+  if (!g) return null;
+  // "Can you make a PDF about X?" and "how X works, give to pdf" are requests.
+  const politeRequest = /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b/i.test(message);
+  if (/\?\s*$/.test(message) && !politeRequest) return null;
+  const asksAbout =
+    /^\s*(?:how|what|why|should|is|does|do)\b|^\s*(?:can|could)\s+(?:i|we)\b/i.test(message);
+  const fileTail = FILE_REQUEST_TAIL.test(message) && !HOW_TO_QUESTION.test(message);
+  return asksAbout && !fileTail ? null : g;
+}
 
 // ------------------------------------------------------------------ routing
 
@@ -69,9 +121,17 @@ export function routeTask(message, docs) {
   const usable = docs.filter((d) => !d.failed);
   if (!usable.length) {
     if (docs.length) return { action: 'failed', documents: docs.map((d) => d.id) };
-    const g = routeGenerateWithoutDocuments(message);
-    if (g && !/^\s*(?:how|what|why|can|could|should|is|does|do)\b|\?\s*$/i.test(message)) return g;
-    return null;
+    // A folder path with "analyze / report / architecture" is a project analysis.
+    const project = routeIntelligence(message, []);
+    if (project) return project;
+    return newFileRequest(message);
+  }
+  // Universal document editing (PDF, Word, Markdown, TXT, HTML, PPTX — single doc or cross-doc).
+  // Skip when the user is explicitly asking to edit spreadsheet columns/rows on an attached table.
+  const hasTabular = usable.some((d) => d.tables?.length && ['spreadsheet', 'json'].includes(d.kind));
+  if (!(hasTabular && isSpreadsheetEditMessage(message))) {
+    const docEdit = parseDocumentEditRequest(message, usable);
+    if (docEdit) return docEdit;
   }
   const replace = parseReplace(message);
   const words = usable.filter((d) => d.kind === 'word');
@@ -81,8 +141,18 @@ export function routeTask(message, docs) {
       edit: { kind: 'replace', ...replace },
       documents: [words.length === 1 ? words[0].id : pickNamed(message, words)?.id || words[0].id],
     };
+  // Analyze / validate / merge / split / consolidated or slide reports (intents.js).
+  const smart = routeIntelligence(message, usable);
+  if (smart) return smart;
   const task = routeDocumentTask(message, routerContext(usable, columnTypes));
   if (!task) return null;
+  // "Which sheet or table should I use?" is asked only for a request about table data. A question
+  // ("which model is best?") or a PDF / Word document whose tables are just part of the text goes to
+  // the conversational document Q&A instead.
+  if (task.choose === 'table' && !TABLE_WORDS.test(message)) {
+    const dataFiles = usable.some((d) => d.tables?.length && ['spreadsheet', 'json'].includes(d.kind));
+    if (!dataFiles || WH_QUESTION.test(message) || /\?\s*$/.test(message)) return null;
+  }
   // Open questions ("who joined in 2021?") stay with the conversational document Q&A.
   if (
     ['filter', 'lookup', 'search'].includes(task.action) &&
@@ -145,15 +215,15 @@ export function sourceOf(doc, table, refs = []) {
 
 const sourceText = (s) => `${s.file} › ${s.where}${s.rows ? ` › ${s.rowKind} ${s.rows}` : ''}`;
 
-/** Markdown table of source rows with their real row numbers. */
+/** Markdown table of source rows (clean document columns without synthetic reference numbers). */
 function rowsMarkdown(table, rows, { limit = LIMITS.pageSize, columns } = {}) {
   const cols = columns
     ? columns.map((c) => resolveColumn(table, c))
     : table.columns.map((_, i) => i);
-  const head = [rowLabel(table), ...cols.map((i) => table.columns[i])];
+  const head = cols.map((i) => table.columns[i]);
   const lines = [`| ${head.map(md).join(' | ')} |`, `| ${head.map(() => '---').join(' | ')} |`];
   for (const r of rows.slice(0, limit))
-    lines.push(`| ${[r.ref, ...cols.map((i) => display(r.values[i]))].map(md).join(' | ')} |`);
+    lines.push(`| ${cols.map((i) => display(r.values[i])).map(md).join(' | ')} |`);
   return lines.join('\n');
 }
 
@@ -174,7 +244,7 @@ function pageable(ctx, { title, columns, rows, source }) {
   return `\n\n_Showing 1–${LIMITS.pageSize} of ${plural(rows.length, 'row')}._ [Show all ${rows.length.toLocaleString('en-IN')} rows](#chanakya-docintel=${id})`;
 }
 
-const fullRows = (table, rows) => rows.map((r) => [r.ref, ...r.values.map(display)]);
+const fullRows = (table, rows) => rows.map((r) => r.values.map(display));
 
 /** Excel formula equivalent for a contiguous sheet range (only when row numbers are real sheet rows). */
 function excelEquivalent(table, rows, res, conditions) {
@@ -186,8 +256,9 @@ function excelEquivalent(table, rows, res, conditions) {
   )
     return null;
   const refs = rows.map((r) => r.ref);
-  const first = Math.min(...refs);
-  const last = Math.max(...refs);
+  // reduce, not Math.min(...refs): a 100k+ row range would overflow the call stack
+  const first = refs.reduce((m, n) => (n < m ? n : m), Infinity);
+  const last = refs.reduce((m, n) => (n > m ? n : m), -Infinity);
   if (last - first + 1 !== refs.length) return null;
   const col = table.columnLetters[table.columns.indexOf(res.column)];
   const range = (letter) => `${letter}${first}:${letter}${last}`;
@@ -274,10 +345,11 @@ async function tableOutput(
       expectations: { records: rows.length },
     });
   }
-  if (['pdf', 'docx', 'html', 'md', 'txt'].includes(output)) {
+  if (['pdf', 'docx', 'pptx', 'html', 'md', 'txt'].includes(output)) {
     const blocks = [
-      ...summary.map((s) => ({ type: 'paragraph', text: s })),
+      ...(summary.length ? [{ type: 'heading', level: 2, text: 'Summary' }, { type: 'bullets', items: summary }] : []),
       ...(chart ? [{ type: 'chart', ...chart }] : []),
+      { type: 'heading', level: 2, text: 'Data' },
       { type: 'table', columns, rows: rows.slice(0, 2000) },
       ...(rows.length > 2000
         ? [
@@ -288,7 +360,6 @@ async function tableOutput(
             },
           ]
         : []),
-      ...(source ? [{ type: 'paragraph', italic: true, text: `Source: ${source}` }] : []),
     ];
     const r = await renderDocument(output, { title, blocks, header: title }, ctx.pdfOptions);
     const sample = rows
@@ -312,6 +383,76 @@ async function tableOutput(
 }
 
 // ---------------------------------------------------------------- actions
+
+async function doRowRange(task, docs, ctx) {
+  const from = Math.max(1, Math.floor(Number(task.rows?.from) || 1));
+  const to = Math.max(from, Math.floor(Number(task.rows?.to) || from));
+  const targets = tablesFor(task, docs);
+  if (!targets.length) {
+    throw new DocIntelError('NO_TABLE', 'No spreadsheet or table found in the attached document.');
+  }
+  const parts = [];
+  const sources = [];
+  const artifacts = [];
+  for (const { doc, table } of targets) {
+    const total = table.rows.length;
+    const clampedTo = Math.min(to, total);
+    let rows = from <= total ? table.rows.slice(from - 1, clampedTo) : [];
+    let filterNote = '';
+    if (rows.length && task.conditions?.length) {
+      const f = filterRows(table, rows, task.conditions);
+      filterNote = `\n- Extra filter: ${f.conditions.map((c) => describeCondition(c)).join(' AND ')} → ${plural(f.rows.length, 'row')} of ${rows.length}`;
+      rows = f.rows;
+    }
+    const src = sourceOf(
+      doc,
+      table,
+      rows.map((x) => x.ref),
+    );
+    sources.push(src);
+    const head =
+      `**Rows ${from.toLocaleString('en-IN')} to ${to.toLocaleString('en-IN')}**` +
+      `${targets.length > 1 ? ` in ${src.where}` : ''} — ${plural(rows.length, 'row')} of ${total.toLocaleString('en-IN')}.`;
+    const columns = [...table.columns];
+    const body = rows.length
+      ? rowsMarkdown(table, rows)
+      : from > total
+        ? `_Row ${from.toLocaleString('en-IN')} is beyond the ${plural(total, 'data row')} in this sheet._`
+        : '_No rows match in this range._';
+    const pager = pageable(ctx, {
+      title: `Rows ${from}–${to}`,
+      columns,
+      rows: fullRows(table, rows),
+      source: sourceText(src),
+    });
+    const note =
+      clampedTo < to && from <= total
+        ? `\n\n_Sheet ends at row ${total.toLocaleString('en-IN')}._${filterNote}`
+        : filterNote
+          ? `\n\n${filterNote.trim()}`
+          : '';
+    parts.push(`${head}\n\n${body}${pager}${note}\n\n_Source: ${sourceText(src)}_`);
+    const out = await tableOutput(ctx, {
+      output: task.output,
+      title: `Rows ${from} to ${to}`,
+      columns,
+      rows: fullRows(table, rows),
+      summary: `${head.replace(/\*\*/g, '')}\nSource: ${sourceText(src)}`,
+      filename: `${doc.name.replace(/\.[^.]+$/, '')}_rows_${from}_to_${to}`,
+    });
+    if (out) {
+      parts.push(out.note);
+      artifacts.push(out.artifact);
+    }
+  }
+  return {
+    action: 'row_range',
+    status: 'ok',
+    markdown: parts.join('\n\n---\n\n'),
+    sources,
+    artifacts,
+  };
+}
 
 async function doRange(task, docs, ctx) {
   const results = [];
@@ -367,21 +508,21 @@ async function doRange(task, docs, ctx) {
           : []),
         `- Check: ${r.verified ? `every returned ID is inside ${r.requested.from}–${r.requested.to} and in order` : '⚠️ the independent re-check of the returned IDs failed'}`,
       ].join('\n') + filterNote;
-    const columns = [rowLabel(table), ...table.columns];
+    const columns = [...table.columns];
     const table_md = rows.length ? rowsMarkdown(table, rows) : '_No rows in this range._';
     const pager = pageable(ctx, {
       title: `${r.requested.from}–${r.requested.to}`,
       columns,
       rows: fullRows(table, rows),
-      source: sourceText(src),
+      source: '',
     });
-    parts.push(`${head}\n\n${table_md}${pager}\n\n${facts}\n\n_Source: ${sourceText(src)}_`);
+    parts.push(`${head}\n\n${table_md}${pager}\n\n${facts}`);
     const out = await tableOutput(ctx, {
       output: task.output,
       title: `${r.requested.from} to ${r.requested.to}`,
       columns,
       rows: fullRows(table, rows),
-      source: sourceText(src),
+      source: '',
       fileBase: `${doc.name.replace(/\.[^.]+$/, '')}-${r.requested.from}-${r.requested.to}`,
     });
     if (out) parts.push(out.line);
@@ -398,21 +539,21 @@ async function doLookup(task, docs, ctx) {
     table,
     r.rows.map((x) => x.ref),
   );
-  const columns = [rowLabel(table), ...table.columns];
+  const columns = [...table.columns];
   let text = `**${plural(r.rows.length, 'row')}** found for ${plural(r.requested.count, 'requested value')} in column **${r.column}**.\n\n${r.rows.length ? rowsMarkdown(table, r.rows) : ''}`;
   text += pageable(ctx, {
     title: 'Lookup',
     columns,
     rows: fullRows(table, r.rows),
-    source: sourceText(src),
+    source: '',
   });
-  text += `\n\n- Not found: ${r.missing.length ? r.missing.join(', ') : 'none'}\n\n_Source: ${sourceText(src)}_`;
+  text += `\n\n- Not found: ${r.missing.length ? r.missing.join(', ') : 'none'}`;
   const out = await tableOutput(ctx, {
     output: task.output,
     title: 'Lookup result',
     columns,
     rows: fullRows(table, r.rows),
-    source: sourceText(src),
+    source: '',
     fileBase: `${doc.name.replace(/\.[^.]+$/, '')}-lookup`,
   });
   return { markdown: text + (out ? `\n\n${out.line}` : ''), sources: [src] };
@@ -471,11 +612,20 @@ async function doAggregate(task, docs, ctx) {
       table.rows.map((r) => r.ref),
     );
     return {
-      markdown: `**${plural(table.rows.length, 'data row')}** in ${src.where} of ${doc.name} (header row${table.headerRow ? ` ${table.headerRow}` : ''} excluded, empty rows not counted).\n\n_Source: ${sourceText(src)}_`,
+      markdown: `**${plural(table.rows.length, 'data row')}** in ${src.where} of ${doc.name} (header row${table.headerRow ? ` ${table.headerRow}` : ''} excluded, empty rows not counted).`,
       sources: [src],
     };
   }
-  let res = aggregate(table, table.rows, {
+  // A follow-up ("calculate total amount" right after "show P110 to P115") covers that range only.
+  const inScope = (t) =>
+    task.ids
+      ? idRange(t, { from: task.ids.from, to: task.ids.to, column: task.idColumn }).rows
+      : t.rows;
+  if (task.ids)
+    assumptions.push(
+      `Only ${task.ids.from}–${task.ids.to} from your previous request were used. Add "for all rows" to use the whole sheet.`,
+    );
+  let res = aggregate(table, inScope(table), {
     fn: task.fn,
     column: task.column,
     criteria: task.conditions || [],
@@ -490,7 +640,7 @@ async function doAggregate(task, docs, ctx) {
       const t2 = re.doc.tables.find((t) => t.name === table.name);
       if (t2) {
         table = t2;
-        res = aggregate(table, table.rows, {
+        res = aggregate(table, inScope(table), {
           fn: task.fn,
           column: task.column,
           criteria: task.conditions || [],
@@ -501,8 +651,8 @@ async function doAggregate(task, docs, ctx) {
     if (re.note) assumptions.push(re.note);
   }
   const scopeRows = res.conditions.length
-    ? filterRows(table, table.rows, task.conditions).rows
-    : table.rows;
+    ? filterRows(table, inScope(table), task.conditions).rows
+    : inScope(table);
   const src = sourceOf(
     doc,
     table,
@@ -520,7 +670,7 @@ async function doAggregate(task, docs, ctx) {
     );
   else
     lines.push(
-      `- Rows considered: ${plural(res.rowsConsidered, 'data row')} (${src.rows ? `${src.rowKind} ${src.rows}` : 'none'})`,
+      `- Rows considered: ${plural(res.rowsConsidered, 'data row')}`,
     );
   if (!['COUNTIF', 'COUNTA', 'COUNTBLANK'].includes(res.fn))
     lines.push(`- Numeric cells used: ${res.included}`);
@@ -528,7 +678,7 @@ async function doAggregate(task, docs, ctx) {
     table,
     scopeRows,
     res,
-    res.conditions.length ? filterRows(table, table.rows, task.conditions).conditions : [],
+    res.conditions.length ? filterRows(table, inScope(table), task.conditions).conditions : [],
   );
   if (formula && res.excelValue === undefined) lines.push(`- Excel equivalent: \`${formula}\``);
   else if (formula)
@@ -578,7 +728,6 @@ async function doAggregate(task, docs, ctx) {
   if (assumptions.length) lines.push('', '**Assumptions**', ...assumptions.map((a) => `- ${a}`));
   if (res.invalid.length || res.errors.length || res.uncalculated?.length)
     warnings.push('Some cells were excluded from the calculation (listed above).');
-  lines.push('', `_Source: ${sourceText(src)}_`);
   let out = null;
   if (task.output) {
     const rows = [
@@ -642,27 +791,23 @@ async function doFilter(task, docs, ctx) {
       : []),
     ...(task.limit ? [`Limited to ${task.limit} of ${matched} matching rows`] : []),
   ];
-  const columns = [rowLabel(table), ...table.columns];
+  const columns = [...table.columns];
   let text = `**${plural(rows.length, 'row')}**${task.limit ? '' : ' match'} out of ${plural(table.rows.length, 'data row')}.\n\n- ${desc.join('\n- ')}\n\n${rows.length ? rowsMarkdown(table, rows) : '_No rows match._'}`;
   text += pageable(ctx, {
     title: 'Filtered rows',
     columns,
     rows: fullRows(table, rows),
-    source: sourceText(src),
+    source: '',
   });
   if (f.skipped.length)
-    text += `\n\n⚠️ ${plural(f.skipped.length, 'row')} could not be compared (${[...new Set(f.skipped.map((s) => s.reason))].join(', ')}) and were left out: ${f.skipped
-      .slice(0, 8)
-      .map((s) => `row ${s.row} "${s.value}"`)
-      .join(', ')}${f.skipped.length > 8 ? ', …' : ''}`;
-  text += `\n\n_Source: ${sourceText(src)}_`;
+    text += `\n\n⚠️ ${plural(f.skipped.length, 'row')} could not be compared (${[...new Set(f.skipped.map((s) => s.reason))].join(', ')}) and were left out.`;
   const out = await tableOutput(ctx, {
     output: task.output,
     title: 'Filtered rows',
     columns,
     rows: fullRows(table, rows),
     summary: desc,
-    source: sourceText(src),
+    source: '',
     fileBase: `${doc.name.replace(/\.[^.]+$/, '')}-filtered`,
   });
   return {
@@ -727,11 +872,10 @@ async function doGroup(task, docs, ctx) {
     ? aggregate(table, rows, { fn: 'SUM', column: task.aggregates[0].column })
     : null;
   let text = `**${g.columns.slice(by.length).join(', ')} by ${by.join(', ')}** — ${plural(out.length, 'group')} from ${plural(rows.length, 'row')}.${conditions.length ? `\n\n- Filter: ${f.conditions.map((c) => describeCondition(c)).join(' AND ')}` : ''}\n\n${plainTable(columns, data)}`;
-  text += pageable(ctx, { title: 'Groups', columns, rows: data, source: sourceText(src) });
+  text += pageable(ctx, { title: 'Groups', columns, rows: data, source: '' });
   if (grand && task.aggregates[0].fn === 'SUM')
     text += `\n\n- Check: the group totals add up to ${fmtNum(data.reduce((s, r) => s + (Number(r[valueIdx]) || 0), 0))}; overall SUM = ${fmtNum(grand.value)}${task.limit ? ' (only the shown groups are added)' : ''}`;
   if (g.warnings.length) text += `\n\n⚠️ ${g.warnings.slice(0, 5).join(' ')}`;
-  text += `\n\n_Source: ${sourceText(src)}_`;
   const chart =
     data.length <= 40
       ? {
@@ -768,10 +912,9 @@ async function doDuplicates(task, docs, ctx) {
   let text = d.groups.length
     ? `**${plural(d.groups.length, 'duplicate group')}** (${plural(d.duplicateRows, 'extra row')}) by ${d.columns.length === table.columns.length ? 'the whole row' : d.columns.join(' + ')}.\n\n${plainTable(columns, data)}`
     : `**No duplicates** by ${d.columns.length === table.columns.length ? 'the whole row' : d.columns.join(' + ')} in ${plural(table.rows.length, 'row')}.`;
-  text += pageable(ctx, { title: 'Duplicates', columns, rows: data, source: sourceText(src) });
+  text += pageable(ctx, { title: 'Duplicates', columns, rows: data, source: '' });
   text +=
     '\n\n- Matching ignores letter case and surrounding spaces. Nothing was removed; ask "remove duplicates" for a cleaned copy.';
-  text += `\n\n_Source: ${sourceText(sourceOf(doc, table, []))}_`;
   const out = await tableOutput(ctx, {
     output: task.output,
     title: 'Duplicates',
@@ -800,7 +943,7 @@ async function doSearch(task, docs, ctx) {
         );
         sources.push(src);
         parts.push(
-          `**${plural(r.rows.length, 'row')}** in ${src.where} contain "${task.query}":\n\n${rowsMarkdown(table, r.rows)}${pageable(ctx, { title: `Search: ${task.query}`, columns: [rowLabel(table), ...table.columns], rows: fullRows(table, r.rows), source: sourceText(src) })}\n\n_Source: ${sourceText(src)}_`,
+          `**${plural(r.rows.length, 'row')}** contain "${task.query}":\n\n${rowsMarkdown(table, r.rows)}${pageable(ctx, { title: `Search: ${task.query}`, columns: [...table.columns], rows: fullRows(table, r.rows), source: '' })}`,
         );
       }
     } else {
@@ -817,12 +960,9 @@ async function doSearch(task, docs, ctx) {
           .join(', '),
       });
       parts.push(
-        `**${plural(r.total, 'match', 'matches')}** for "${r.query}" in ${doc.name}:\n\n${r.hits
+        `**${plural(r.total, 'match', 'matches')}** for "${r.query}":\n\n${r.hits
           .slice(0, 30)
-          .map(
-            (h) =>
-              `- ${h.page ? `[p.${h.page}]` : h.section ? `[§ ${h.section}]` : h.paragraph ? `[para ${h.paragraph}]` : ''} ${h.snippet}`,
-          )
+          .map((h) => `- ${h.snippet}`)
           .join(
             '\n',
           )}${r.hits.length > 30 || r.truncated ? `\n- … ${r.total - Math.min(30, r.hits.length)} more` : ''}`,
@@ -954,11 +1094,12 @@ async function doExplain(task, docs, ctx) {
       request: ctx.message,
       pages: task.pages,
       chat: ctx.chat,
+      extractChat: ctx.extractChat,
       emit: emitted,
       status: ctx.status,
       signal: ctx.signal,
     });
-    if (task.output && ['docx', 'pdf', 'md', 'txt', 'html'].includes(task.output)) {
+    if (task.output && ['docx', 'pdf', 'pptx', 'md', 'txt', 'html'].includes(task.output)) {
       const title = `${task.action === 'explain' ? 'Explanation' : 'Summary'} — ${doc.name.replace(/\.[^.]+$/, '')}`;
       const blocks = markdownBlocks(text);
       const r = await renderDocument(
@@ -991,29 +1132,154 @@ async function doExplain(task, docs, ctx) {
   };
 }
 
-/** Minimal markdown → blocks for saving model text into DOCX/PDF. */
+/** Rich markdown → structured blocks for saving model text into DOCX/PDF/PPTX/HTML/MD/TXT. */
 export function markdownBlocks(text) {
-  const blocks = [];
-  for (const part of String(text)
-    .replace(/\r/g, '')
-    .split(/\n{2,}/)) {
-    const t = part.trim();
-    if (!t) continue;
-    const h = t.match(/^(#{1,6})\s+(.+)$/);
-    if (h && !t.includes('\n'))
-      blocks.push({
-        type: 'heading',
-        level: Math.min(3, h[1].length),
-        text: h[2].replace(/\*\*/g, ''),
-      });
-    else if (t.split('\n').every((l) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(l)))
-      blocks.push({
-        type: 'bullets',
-        items: t.split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')),
-      });
-    else blocks.push({ type: 'paragraph', text: t.replace(/\n/g, ' ') });
+  return parseRichBlocks(text, { stripChatUi: true });
+}
+
+// ------------------------------------------------- export of the previous chat answer
+
+const EXPORT_VERB =
+  /^\s*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|export|download|save|give(?:\s+me)?|convert|send|prepare|get)\b/i;
+// "PDF venum", "pdf la kudu", "I need this in Word": a wish instead of a verb.
+// "above response give to pdf format", "this ah pdf ah maathu", "output as pdf": the verb need not come first.
+const EXPORT_WISH =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|send|give|convert|export|save|download|change|maathu|maathi|mathu|maattru|output|share|provide)\b/i;
+const EXPORT_FILLER =
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|change|maathu|maathi|mathu|maattru|oru|about|la|le|ah|aa|i|my|code|vba|macro|script|program|content|details|info|information|please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|answers|result|results|response|responses|reply|replies|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|single|only|thing|things|everything|stuff|points|steps|guide|notes|parts|combined|combine|together|ellam|ella|ellame|ellaam|serthu|sertthu|ms|query|question|otherwise|instead|or|then|just|kindly|chat|conversation|message|messages|explanation|whole|entire|complete|share|provide|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
+const REFERS_TO_ANSWER =
+  /\b(?:this|that|it|above|previous|last|same|everything|entire|whole|combined|together|ellam|ellame)\b|\ball\s+(?:things|parts|answers|responses|steps|points|above)\b|\b(?:the|your) (?:answer|answers|result|results|response|responses|reply|table|output|data|records|rows)\b/i;
+
+/**
+ * "Generate PDF", "export this to Excel", "save the above as Word": a file made from the
+ * previous chat answer (or the full rows behind its table) rather than a new document.
+ * Only bare requests qualify — anything describing new content goes to the normal router.
+ */
+export function routeAnswerExport(message) {
+  const whole = exportRequest(message);
+  if (whole) return whole;
+  // "what is this!!! i want this as a word doc": the request is the last sentence.
+  const sentences = String(message || '')
+    .split(/[.!?]+\s*|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return sentences.length > 1 ? exportRequest(sentences.at(-1)) : null;
+}
+
+function exportRequest(message) {
+  const text = String(message || '').trim();
+  if (
+    !text ||
+    text.length > 160 ||
+    !(
+      EXPORT_VERB.test(text) ||
+      EXPORT_WISH.test(text) ||
+      /^\W*(?:pdf|word|docx|excel|xlsx|csv)\b/i.test(text)
+    )
+  )
+    return null;
+  const output = wantedFormat(text);
+  if (!['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'json', 'md', 'txt', 'html'].includes(output)) return null;
+  if (text.replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '')) return null;
+  return {
+    action: 'export',
+    output,
+    referential: REFERS_TO_ANSWER.test(text),
+    convertVerb: /\bconvert\b/i.test(text),
+  };
+}
+
+const cellText = (cell) =>
+  cell
+    .replace(/\\\|/g, '|')
+    .replace(/\*\*|__|`/g, '')
+    .trim();
+const plainText = (text) =>
+  String(text)
+    .replace(/\[([^\]]*)\]\(#chanakya-[^)]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1$2')
+    .trim();
+
+/** Chat Markdown → rich structured document blocks (preserves headings, lists, bold, callouts, kv, code, tables; strips references). */
+export function answerBlocks(markdown) {
+  const blocks = parseRichBlocks(markdown, { stripChatUi: true });
+  const tables = blocks.filter((b) => b.type === 'table');
+  return { blocks, tables };
+}
+
+async function doExport(task, docs, ctx) {
+  const answer = String(task.answer || '');
+  const output = task.output;
+  const heading =
+    answer.match(/^\s*#{1,6}\s+(.+)$/m)?.[1] || answer.match(/^\s*\*\*([^*\n]{3,80})\*\*/m)?.[1];
+  const title =
+    stripDecorativeEmojis(plainText(heading || 'Chanakya response')).slice(0, 80) ||
+    'Chanakya response';
+  // A paged result: export every row behind the table, not only the rows shown in chat.
+  const pager = answer.match(/#chanakya-docintel=([0-9a-f-]{36})/i);
+  const stored = pager && ctx.results?.get(ctx.userId, pager[1]);
+  if (stored) {
+    const out = await tableOutput(ctx, {
+      output,
+      title: stored.title || title,
+      columns: stored.columns,
+      rows: stored.rows,
+      source: stored.source,
+      fileBase: title,
+    });
+    return {
+      markdown: `**${title}** — all ${plural(stored.rows.length, 'row')} exported as ${output.toUpperCase()}.\n\n${out.line}`,
+    };
   }
-  return blocks;
+  const { blocks, tables } = answerBlocks(answer);
+  if (!blocks.length)
+    throw new DocIntelError(
+      'NOTHING_TO_EXPORT',
+      'The previous answer has no content to put in a file.',
+    );
+  if (['xlsx', 'csv', 'json'].includes(output)) {
+    if (!tables.length)
+      throw new DocIntelError(
+        'NOTHING_TO_EXPORT',
+        `The previous answer has no table to put in ${output === 'xlsx' ? 'an Excel sheet' : `a ${output.toUpperCase()} file`}. Ask for PDF or Word instead.`,
+      );
+    const [first] = tables;
+    const out = await tableOutput(ctx, {
+      output,
+      title,
+      columns: first.columns,
+      rows: first.rows,
+      fileBase: title,
+    });
+    return {
+      markdown: `**${title}** — ${plural(first.rows.length, 'row')} exported as ${output.toUpperCase()}.${tables.length > 1 ? ` Only the first of ${tables.length} tables is included.` : ''}\n\n${out.line}`,
+    };
+  }
+  const dedupedBlocks = stripDuplicateTitleHeading(blocks, title);
+  const exportBlocks = ['pdf', 'docx', 'html', 'pptx'].includes(output)
+    ? ensureDiagramBlock(title, dedupedBlocks, ctx.message || '')
+    : dedupedBlocks;
+  ctx.status?.(`Creating the ${output.toUpperCase()} file`);
+  const r = await renderDocument(
+    output,
+    { title, blocks: exportBlocks, header: title },
+    { ...(ctx.pdfOptions || {}), signal: ctx.signal },
+  );
+  ctx.status?.('Checking the generated file');
+  const out = await saveVerified(ctx, {
+    name: withExtension(title, output),
+    buffer: r.buffer,
+    ext: output,
+    notes: r.notes,
+    expectations: {
+      contains: [title.slice(0, 40)],
+      ...(output === 'docx' && tables.length ? { tables: tables.length } : {}),
+    },
+  });
+  return {
+    markdown: `**${title}** — the previous answer as ${output === 'docx' ? 'Word' : output.toUpperCase()}.\n\n${out.line}`,
+  };
 }
 
 function comparisonMarkdown(c) {
@@ -1031,22 +1297,19 @@ function comparisonMarkdown(c) {
           '**Changed**',
           ...t.changed
             .slice(0, 25)
-            .map(
-              (x) =>
-                `- [${x.before.where} → ${x.after.where}] "${x.before.text.slice(0, 160)}" → "${x.after.text.slice(0, 160)}"`,
-            ),
+            .map((x) => `- "${x.before.text.slice(0, 160)}" → "${x.after.text.slice(0, 160)}"`),
         );
       if (t.added.length)
         out.push(
           '',
           `**Only in ${c.b}**`,
-          ...t.added.slice(0, 25).map((x) => `- [${x.where}] ${x.text.slice(0, 200)}`),
+          ...t.added.slice(0, 25).map((x) => `- ${x.text.slice(0, 200)}`),
         );
       if (t.removed.length)
         out.push(
           '',
           `**Only in ${c.a}**`,
-          ...t.removed.slice(0, 25).map((x) => `- [${x.where}] ${x.text.slice(0, 200)}`),
+          ...t.removed.slice(0, 25).map((x) => `- ${x.text.slice(0, 200)}`),
         );
       if (t.truncated || t.changed.length > 25 || t.added.length > 25 || t.removed.length > 25)
         out.push(
@@ -1054,6 +1317,22 @@ function comparisonMarkdown(c) {
         );
     }
   }
+  if (c.sections && (c.sections.counts.added || c.sections.counts.removed || c.sections.counts.changed))
+    out.push(
+      '',
+      `**Sections** — ${c.sections.counts.changed} changed, ${c.sections.counts.added} added, ${c.sections.counts.removed} removed, ${c.sections.same} unchanged`,
+      ...c.sections.added.slice(0, 15).map((s) => `- Added: ${s}`),
+      ...c.sections.removed.slice(0, 15).map((s) => `- Removed: ${s}`),
+      ...c.sections.changed.slice(0, 15).map((s) => `- Changed: ${s.section} (${s.similarity}% similar)`),
+    );
+  if (c.schema)
+    out.push(
+      '',
+      `**JSON schema** — ${c.schema.compatible ? 'compatible (no field removed or retyped)' : 'changed in a breaking way'}`,
+      ...c.schema.added.slice(0, 20).map((p) => `- Field added: \`${p}\``),
+      ...c.schema.removed.slice(0, 20).map((p) => `- Field removed: \`${p}\``),
+      ...c.schema.changed.slice(0, 20).map((x) => `- Type changed: \`${x.path}\` ${x.before} → ${x.after}`),
+    );
   for (const t of c.tables) {
     out.push(
       '',
@@ -1077,10 +1356,8 @@ function comparisonMarkdown(c) {
         out.push(
           '',
           plainTable(
-            [t.key, 'Column', 'Before', 'After', 'Rows'],
-            t.changes
-              .slice(0, 50)
-              .map((x) => [x.key, x.column, x.before, x.after, `${x.rowA} → ${x.rowB}`]),
+            [t.key, 'Column', 'Before', 'After'],
+            t.changes.slice(0, 50).map((x) => [x.key, x.column, x.before, x.after]),
           ),
         );
     }
@@ -1110,6 +1387,7 @@ async function doCompare(task, docs, ctx) {
         comparisonMarkdown: text,
         language: task.language,
         chat: ctx.chat,
+        extractChat: ctx.extractChat,
         emit: (t) => ctx.emit?.(t),
         signal: ctx.signal,
       });
@@ -1140,6 +1418,12 @@ async function doCompare(task, docs, ctx) {
     });
     ctx.emit?.(`\n\n${out.line}`);
     text += `\n\n${out.line}`;
+  } else if (task.output && ['xlsx', 'pptx', 'csv', 'json'].includes(task.output)) {
+    // Excel: summary + changed cells + added/removed sheets; PowerPoint: the same as slides.
+    const out = await comparisonFile(c, task, ctx);
+    if (out.partial) ctx.partial = true;
+    ctx.emit?.(out.line);
+    text += out.line;
   }
   return {
     markdown: text,
@@ -1153,7 +1437,8 @@ async function doCompare(task, docs, ctx) {
 
 async function doConvert(task, docs, ctx) {
   const parts = [];
-  for (const doc of docsFor(task, docs)) {
+  const targets = docsFor(task, docs);
+  for (const doc of targets) {
     ctx.status?.(`Converting ${doc.name} to ${String(task.output).toUpperCase()}`);
     let outputs;
     try {
@@ -1185,27 +1470,200 @@ async function doConvert(task, docs, ctx) {
     if (doc.warnings?.length) lines.push(...doc.warnings.map((w) => `_⚠️ ${w}_`));
     parts.push(lines.join('\n\n'));
   }
-  return { markdown: parts.join('\n\n---\n\n') };
+  const conversionMarkdown = parts.join('\n\n---\n\n');
+
+  // Compound requests like "convert this md file to pdf then explain about this":
+  // emit the converted download first, then stream the explanation/summary right below it.
+  if (task.followUp && targets.length && ctx.chat) {
+    let full = `${conversionMarkdown}\n\n---\n\n`;
+    ctx.emit?.(full);
+    const streamed = (t) => {
+      full += t;
+      ctx.emit?.(t);
+    };
+    try {
+      for (const [i, doc] of targets.entries()) {
+        if (targets.length > 1) streamed(`${i ? '\n\n' : ''}## ${doc.name}\n\n`);
+        ctx.status?.(`${task.followUp === 'explain' ? 'Explaining' : 'Summarizing'} ${doc.name}`);
+        await explainDocument({
+          doc,
+          mode: task.followUp,
+          sectionWise: task.sectionWise,
+          language: task.language,
+          request: ctx.message,
+          chat: ctx.chat,
+          extractChat: ctx.extractChat,
+          emit: streamed,
+          status: ctx.status,
+          signal: ctx.signal,
+        });
+      }
+    } catch (error) {
+      if (ctx.signal?.aborted) throw error;
+      streamed(
+        '\n\n_The local model is unavailable to explain the file, so only the converted download is shown._',
+      );
+    }
+    return {
+      markdown: full,
+      streamed: true,
+      sources: targets.map((d) => ({ file: d.name, where: 'whole document' })),
+    };
+  }
+
+  return { markdown: conversionMarkdown };
 }
 
 /** Report from attached table data (or text docs → summary report). */
+/**
+ * The requested part of each document (skills, projects, a section), point by point, copied and
+ * verified word by word against the file (focused.js); saved as a file when a format was asked for.
+ * Falls back to the summary when nothing verifiable is found.
+ */
+async function doFocused(task, docs, ctx) {
+  const targets = docsFor(task, docs).slice(0, 5);
+  if (!ctx.completeJSON || !targets.length)
+    return doExplain({ ...task, action: 'summarize' }, docs, ctx);
+  const parts = [];
+  for (const doc of targets) {
+    ctx.status?.(`Copying from ${doc.name}`);
+    const copy = await focusedCopy({
+      doc,
+      request: ctx.message,
+      completeJSON: ctx.completeJSON,
+      signal: ctx.signal,
+    });
+    if (copy) parts.push({ doc, copy });
+  }
+  if (!parts.length) return doExplain({ ...task, action: 'summarize' }, docs, ctx);
+  const title = parts.length === 1 ? parts[0].copy.title : 'Extract';
+  const sections = parts.flatMap(({ doc, copy }) =>
+    parts.length === 1
+      ? copy.sections
+      : copy.sections.map((s) => ({ ...s, heading: `${doc.name}${s.heading ? ` — ${s.heading}` : ''}` })),
+  );
+  const dropped = parts.reduce((n, p) => n + p.copy.dropped, 0);
+  const points = sections.reduce((n, s) => n + s.items.length, 0);
+  const notes = [
+    parts.some((p) => p.copy.fallback)
+      ? `${plural(points, 'line')} copied as they appear in ${parts.map((p) => p.doc.name).join(', ')} (the local model could not list them completely).`
+      : `${plural(points, 'point')} copied from ${parts.map((p) => p.doc.name).join(', ')}; every point was checked against the file.`,
+    ...(dropped
+      ? [`${plural(dropped, 'line')} the model wrote that ${dropped === 1 ? 'is' : 'are'} not in the file ${dropped === 1 ? 'was' : 'were'} left out.`]
+      : []),
+  ];
+  let markdown = focusedMarkdown({ title, sections });
+  const format = { xlsx: 'docx', csv: 'docx', json: 'docx' }[task.output] || task.output;
+  if (['docx', 'pdf', 'md', 'txt', 'html', 'pptx'].includes(format)) {
+    const r = await renderDocument(
+      format,
+      { title, blocks: focusedBlocks({ title, sections }), header: title },
+      ctx.pdfOptions,
+    );
+    const out = await saveVerified(ctx, {
+      name: withExtension(title, format),
+      buffer: r.buffer,
+      ext: format,
+      notes: [...r.notes, ...notes],
+      expectations: { contains: [sections[0].items[0].slice(0, 30)] },
+    });
+    markdown += `\n\n${out.line}`;
+  } else markdown += `\n\n_${notes.join(' ')}_`;
+  return {
+    markdown,
+    sources: parts.map(({ doc }) => ({ file: doc.name, where: 'whole document' })),
+  };
+}
+
 async function doGenerate(task, docs, ctx) {
   const targets = docsFor(task, docs);
   const output = task.output || 'docx';
+  const pdfOpts = { ...(ctx.pdfOptions || {}), signal: ctx.signal };
   if (!targets.length) {
-    if (!ctx.completeJSON)
+    // Fast deterministic creation for explicit new Excel/CSV column lists (no LLM needed).
+    if (task.sheetSpec?.columns?.length) {
+      const sheetName = task.sheetSpec.title.slice(0, 31) || 'Sheet1';
+      if (output === 'csv') {
+        const csvLine = task.sheetSpec.columns
+          .map((c) => (/[",\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c))
+          .join(',');
+        const buf = Buffer.concat([Buffer.from('\uFEFF'), Buffer.from(`${csvLine}\r\n`, 'utf8')]);
+        const out = await saveVerified(ctx, {
+          name: withExtension(task.sheetSpec.title, 'csv'),
+          buffer: buf,
+          ext: 'csv',
+          notes: ['Created a new CSV file with your requested columns.'],
+        });
+        return {
+          markdown: `**${task.sheetSpec.title}** — CSV created with columns: ${task.sheetSpec.columns.join(', ')}.\n\n${out.line}`,
+        };
+      }
+      const sheets = [{ name: sheetName, columns: task.sheetSpec.columns, rows: [] }];
+      const { buffer } = await writeXlsx({ sheets });
+      const out = await saveVerified(ctx, {
+        name: withExtension(task.sheetSpec.title, 'xlsx'),
+        buffer,
+        ext: 'xlsx',
+        expectations: { sheets: [{ rows: 0, columns: task.sheetSpec.columns }] },
+        notes: ['Created a new Excel workbook with your requested columns.'],
+      });
+      return {
+        markdown: `**${task.sheetSpec.title}** — Excel workbook created with columns: ${task.sheetSpec.columns.join(', ')}.\n\n${out.line}`,
+      };
+    }
+    if (!ctx.completeJSON && !ctx.chat)
       throw new DocIntelError(
         'MODEL_UNAVAILABLE',
         'Writing a new document needs the local model (Ollama) to be running.',
         { status: 503 },
       );
     ctx.status?.('Drafting the document with the local model');
-    const spec = await draftDocumentSpec({
-      request: ctx.message,
-      output,
-      completeJSON: ctx.completeJSON,
-      signal: ctx.signal,
-    });
+    let spec = null;
+    if (ctx.completeJSON) {
+      try {
+        spec = await draftDocumentSpec({
+          request: ctx.message,
+          output,
+          language: task.language,
+          completeJSON: ctx.completeJSON,
+          signal: ctx.signal,
+        });
+      } catch (error) {
+        if (ctx.signal?.aborted) throw error;
+        // Fall through to fast Markdown prose fallback below when strict JSON fails or times out.
+        spec = null;
+      }
+    }
+    if (!spec && ctx.chat && output !== 'xlsx' && output !== 'csv') {
+      ctx.status?.('Formatting the document content');
+      try {
+        const langNote = task.language === 'ta' ? ' Write the entire document in Tamil.' : '';
+        const draftMd = await ctx.chat([
+          {
+            role: 'system',
+            content:
+              'Write a clean, well-structured document in Markdown for the user request. Start with a `# Title`, then 3–5 clear `##` sections with concise paragraphs, bullet points, and a table when helpful. Do NOT include emojis, citation tags, or chat instructions like "save as PDF".' +
+              langNote,
+          },
+          { role: 'user', content: ctx.message },
+        ]);
+        const heading = draftMd.match(/^\s*#{1,3}\s+(.+)$/m)?.[1];
+        const fallbackTitle =
+          stripDecorativeEmojis(plainText(heading || 'Document')).slice(0, 80) || 'Document';
+        const fallbackBlocks = stripDuplicateTitleHeading(
+          parseRichBlocks(draftMd, { stripChatUi: true }),
+          fallbackTitle,
+        );
+        if (fallbackBlocks.length) {
+          spec = {
+            title: fallbackTitle,
+            blocks: ensureDiagramBlock(fallbackTitle, fallbackBlocks, ctx.message),
+          };
+        }
+      } catch (error) {
+        if (ctx.signal?.aborted) throw error;
+      }
+    }
     if (!spec)
       throw new DocIntelError(
         'DRAFT_FAILED',
@@ -1228,12 +1686,14 @@ async function doGenerate(task, docs, ctx) {
         markdown: `**${spec.title}** — Excel template with ${spec.sheets.map((s) => `"${s.name}" (${s.columns.join(', ')})`).join('; ')}.\n\n${out.line}`,
       };
     }
-    const r = await renderDocument(
-      output === 'xlsx' ? 'docx' : output,
-      { title: spec.title, blocks: spec.blocks, header: spec.title },
-      ctx.pdfOptions,
-    );
     const ext = output === 'xlsx' ? 'docx' : output;
+    ctx.status?.(`Creating the ${ext.toUpperCase()} file`);
+    const r = await renderDocument(
+      ext,
+      { title: spec.title, blocks: spec.blocks, header: spec.title },
+      pdfOpts,
+    );
+    ctx.status?.('Checking the generated file');
     const out = await saveVerified(ctx, {
       name: withExtension(spec.title, ext),
       buffer: r.buffer,
@@ -1249,15 +1709,22 @@ async function doGenerate(task, docs, ctx) {
       .map((b) =>
         b.type === 'heading'
           ? `**${b.text}**`
-          : b.type === 'bullets'
-            ? b.items
+          : b.type === 'bullets' || b.type === 'numbered'
+            ? (b.items || [])
                 .slice(0, 4)
-                .map((i) => `- ${i}`)
+                .map((i, idx) => (b.type === 'numbered' ? `${idx + 1}. ${i}` : `- ${i}`))
                 .join('\n')
             : b.type === 'table'
-              ? `_(table: ${b.columns.join(', ')})_`
-              : b.text.slice(0, 300),
+              ? `_(table: ${(b.columns || []).join(', ')})_`
+              : b.type === 'diagram'
+                ? `_(diagram: ${b.title || b.kind} — ${(b.nodes || []).map((n) => n.label).join(' → ')})_`
+                : b.type === 'kv'
+                  ? (b.pairs || []).slice(0, 4).map((p) => `- **${p.key}:** ${p.value}`).join('\n')
+                  : b.type === 'divider'
+                    ? '---'
+                    : String(b.text || '').slice(0, 300),
       )
+      .filter(Boolean)
       .join('\n\n');
     return {
       markdown: `**${spec.title}**\n\n${preview}${spec.blocks.length > 6 ? '\n\n_…_' : ''}\n\n${out.line}`,
@@ -1298,7 +1765,7 @@ async function doGenerate(task, docs, ctx) {
     blocks.push({ type: 'heading', level: 1, text: table.name });
     blocks.push({
       type: 'paragraph',
-      text: `${plural(table.rows.length, 'row')} and ${plural(table.columns.length, 'column')} from ${sourceText(sourceOf(doc, table, []))}.`,
+      text: `${plural(table.rows.length, 'row')} and ${plural(table.columns.length, 'column')}.`,
     });
     summaryLines.push(
       `- **${table.name}**: ${plural(table.rows.length, 'row')}${
@@ -1385,7 +1852,7 @@ async function doGenerate(task, docs, ctx) {
     blocks.push({ type: 'heading', level: 2, text: 'Data' });
     blocks.push({
       type: 'table',
-      columns: [rowLabel(table), ...table.columns],
+      columns: [...table.columns],
       rows: fullRows(table, table.rows.slice(0, 1000)),
     });
     if (table.rows.length > 1000)
@@ -1442,25 +1909,111 @@ async function doGenerate(task, docs, ctx) {
 }
 
 async function doEdit(task, docs, ctx) {
+  if (
+    task.edit.kind === 'delete_rows' &&
+    (task.edit.values || task.edit.ids || task.edit.rowRefs)
+  ) {
+    return doDeleteRows(task, docs, ctx);
+  }
   const doc = docsFor(task, docs)[0];
   if (!doc) throw new DocIntelError('NOT_FOUND', 'The document to edit is not attached.');
+  const baseTitle = doc.metadata?.title || doc.name.replace(/\.[^.]+$/, '');
+  const baseFile = `${doc.name.replace(/\.[^.]+$/, '')}-edited`;
+  const defaultOutExt =
+    { '.pdf': 'pdf', '.docx': 'docx', '.doc': 'docx', '.md': 'md', '.txt': 'txt', '.html': 'html', '.pptx': 'pptx' }[
+      doc.ext
+    ] || 'pdf';
+
   if (task.edit.kind === 'replace') {
-    const r = await editDocx(doc, task.edit);
-    const name = withExtension(`${doc.name.replace(/\.[^.]+$/, '')}-edited`, 'docx');
+    const outExt = task.output || defaultOutExt;
+    if (doc.ext === '.docx' && doc.original && outExt === 'docx') {
+      const r = await editDocx(doc, task.edit);
+      const name = withExtension(baseFile, 'docx');
+      const saved = await saveVerified(ctx, {
+        name,
+        buffer: r.buffer,
+        ext: 'docx',
+        notes: r.notes,
+        expectations: { contains: [task.edit.replace].filter((s) => s.length >= 3) },
+      });
+      return {
+        markdown: `**Replaced ${plural(r.count, 'occurrence')}** of "${task.edit.find}" with "${task.edit.replace}"${task.edit.section ? ` in the "${task.edit.section}" section` : ''}.\n\n**Preview of the change**\n${r.preview.map((p) => `- ${p}`).join('\n')}\n\n${saved.line}`,
+      };
+    }
+    const blocks = extractEditableBlocks(doc);
+    const r = replaceInBlocks(blocks, task.edit);
+    if (!r.count) {
+      throw new DocIntelError(
+        'NOT_FOUND_TEXT',
+        `"${task.edit.find}" was not found${task.edit.section ? ` in the "${task.edit.section}" section` : ''} in "${doc.name}". Nothing was changed.`,
+        { status: 404 },
+      );
+    }
+    ctx.status?.(`Creating the edited ${outExt.toUpperCase()} file`);
+    const rendered = await renderDocument(
+      outExt,
+      { title: baseTitle, blocks: r.blocks, header: baseTitle },
+      ctx.pdfOptions,
+    );
     const saved = await saveVerified(ctx, {
-      name,
-      buffer: r.buffer,
-      ext: 'docx',
-      notes: r.notes,
+      name: withExtension(baseFile, rendered.ext),
+      buffer: rendered.buffer,
+      ext: rendered.ext,
+      notes: [
+        ...rendered.notes,
+        'Saved as a new file; the original upload is unchanged.',
+      ],
       expectations: { contains: [task.edit.replace].filter((s) => s.length >= 3) },
     });
     return {
-      markdown: `**Replaced ${plural(r.count, 'occurrence')}** of "${task.edit.find}" with "${task.edit.replace}"${task.edit.section ? ` in the "${task.edit.section}" section` : ''}.\n\n**Preview of the change**\n${r.preview.map((p) => `- ${p}`).join('\n')}\n\n${saved.line}`,
+      markdown: `**Replaced ${plural(r.count, 'occurrence')}** of "${task.edit.find}" with "${task.edit.replace}" in **${doc.name}**.\n\n**Preview of the change**\n${r.preview.map((p) => `- ${p}`).join('\n')}\n\n${saved.line}`,
     };
   }
+
+  if (task.edit.kind === 'doc_edit') {
+    const outExt = task.output || defaultOutExt;
+    const referenceDocs = (task.referenceDocuments || [])
+      .map((id) => docs.find((d) => d.id === id && !d.failed))
+      .filter(Boolean);
+    ctx.status?.(`Editing ${doc.name}`);
+    const r = await editDocumentBlocks({
+      doc,
+      referenceDocs,
+      instruction: task.edit.instruction,
+      completeJSON: ctx.completeJSON,
+      chat: ctx.chat,
+      signal: ctx.signal,
+    });
+    ctx.status?.(`Creating the edited ${outExt.toUpperCase()} file`);
+    const rendered = await renderDocument(
+      outExt,
+      { title: baseTitle, blocks: r.blocks, header: baseTitle },
+      ctx.pdfOptions,
+    );
+    const sampleLine = r.blocks
+      .map((b) => (typeof b.text === 'string' ? b.text : b.items?.[0] || ''))
+      .map((s) => String(s).replace(/[*`]/g, '').trim())
+      .find((s) => s.length >= 12 && /[a-z]/i.test(s));
+    ctx.status?.('Checking the edited file');
+    const saved = await saveVerified(ctx, {
+      name: withExtension(baseFile, rendered.ext),
+      buffer: rendered.buffer,
+      ext: rendered.ext,
+      notes: [...rendered.notes, ...r.notes],
+      expectations: sampleLine ? { contains: [sampleLine.slice(0, 35)] } : {},
+    });
+    return {
+      markdown: `**Edited ${doc.name}**${referenceDocs.length ? ` (using ${referenceDocs.map((d) => d.name).join(', ')})` : ''}\n\n**Changes made**\n${r.preview.map((p) => `- ${p}`).join('\n')}\n\n${saved.line}`,
+    };
+  }
+
   const table = doc.tables.find((t) => t.name === task.sheet) || doc.tables[0];
-  const r = await editSpreadsheet(doc, table?.name, task.edit);
-  const name = withExtension(`${doc.name.replace(/\.[^.]+$/, '')}-edited`, 'xlsx');
+  ctx.status?.(`Editing ${doc.name}`);
+  const r = await editSpreadsheet(doc, table?.name, task.edit, {
+    completeJSON: ctx.completeJSON,
+    signal: ctx.signal,
+  });
+  const name = withExtension(baseFile, 'xlsx');
   // Verify: re-open, formulas present with the expected saved results; optionally cross-check with LibreOffice.
   const verification = await verifyEditedWorkbook(r, ctx);
   const saved = verification.ok
@@ -1479,6 +2032,190 @@ async function doEdit(task, docs, ctx) {
   };
 }
 
+function rowsToDelete(table, spec) {
+  try {
+    if (spec.ids) {
+      const r = idRange(table, { from: spec.ids.from, to: spec.ids.to, column: spec.column });
+      return {
+        rows: r.rows,
+        by: `${r.requested.from} to ${r.requested.to} in column **${r.column}**`,
+        missing: r.missing,
+      };
+    }
+    if (spec.values) {
+      const r = lookupValues(table, spec.values, { column: spec.column });
+      const col = table.columns.indexOf(r.column);
+      const shown = [...new Set(r.rows.map((x) => display(x.values[col]).trim()))];
+      return {
+        rows: r.rows,
+        by: `**${r.column}** = ${(shown.length ? shown : r.requested.values).join(', ')}`,
+        missing: r.missing,
+      };
+    }
+    if (spec.rowRefs) {
+      const want = new Set(spec.rowRefs);
+      const rows = table.rows.filter((r) => want.has(r.ref));
+      const have = new Set(rows.map((r) => r.ref));
+      return {
+        rows,
+        by: `${rowLabel(table).toLowerCase()} ${compactList(spec.rowRefs)}`,
+        missing: spec.rowRefs.filter((n) => !have.has(n)).map(String),
+      };
+    }
+    const f = filterRows(table, table.rows, spec.conditions || []);
+    return {
+      rows: f.rows,
+      by: f.conditions.map((c) => describeCondition(c)).join(' AND '),
+      missing: [],
+      skipped: f.skipped,
+    };
+  } catch (error) {
+    if (['ID_COLUMN_NOT_FOUND', 'COLUMN_NOT_FOUND', 'BAD_ID'].includes(error.code))
+      return { error };
+    throw error;
+  }
+}
+
+async function doDeleteRows(task, docs, ctx) {
+  const spec = task.edit;
+  const cands = tablesFor(task, docs).filter(({ doc }) => doc.kind === 'spreadsheet');
+  if (!cands.length)
+    throw new DocIntelError(
+      'NO_TABLES',
+      'Rows can be deleted only from an Excel or CSV sheet. Attach the spreadsheet and ask again.',
+    );
+  let pick = null;
+  let empty = null;
+  let lastError = null;
+  for (const c of cands) {
+    const m = rowsToDelete(c.table, spec);
+    if (m.error) lastError = m.error;
+    else if (m.rows.length) {
+      pick = { ...c, m };
+      break;
+    } else empty ||= { ...c, m };
+  }
+  if (!pick) {
+    if (!empty) throw lastError;
+    const where = sourceOf(empty.doc, empty.table).where;
+    throw new DocIntelError(
+      'NOT_FOUND',
+      `No row matches ${empty.m.by} in ${where} of ${empty.doc.name}. Nothing was deleted.`,
+      { status: 404 },
+    );
+  }
+  const { doc, table, m } = pick;
+  if (m.rows.length === table.rows.length)
+    throw new DocIntelError(
+      'DELETE_ALL',
+      `That would delete all ${plural(table.rows.length, 'data row')} (${m.by}). Nothing was deleted — name the rows to remove more precisely.`,
+    );
+  const gone = new Set(m.rows);
+  const rowIndexes = [];
+  table.rows.forEach((r, i) => gone.has(r) && rowIndexes.push(i));
+  const deletedRows = table.rows.filter((r) => gone.has(r));
+  const kept = table.rows
+    .filter((r) => !gone.has(r))
+    .map((r) => ({ values: r.values.map(display), formulas: r.formulas || {} }));
+  const before = table.rows.length;
+  const src = sourceOf(
+    doc,
+    table,
+    deletedRows.map((r) => r.ref),
+  );
+  const deletedMd = rowsMarkdown(table, deletedRows);
+  ctx.status?.('Writing the new workbook without those rows');
+  const r = await editSpreadsheet(doc, table.name, { kind: 'delete_rows', rowIndexes });
+  const check = await verifyDeletion(r, doc, table, kept);
+  const label =
+    spec.values?.length && spec.values.length <= 3
+      ? spec.values.join('-')
+      : spec.ids
+        ? `${spec.ids.from}-${spec.ids.to}`
+        : 'deleted-rows';
+  const name = withExtension(
+    `${doc.name.replace(/\.[^.]+$/, '')}-without-${label.replace(/[^\p{L}\p{N}_-]+/gu, '_')}`,
+    'xlsx',
+  );
+  const saved = check.ok
+    ? await saveVerified(ctx, { name, buffer: r.buffer, ext: 'xlsx', notes: r.notes })
+    : {
+        ok: false,
+        line: `⚠️ The new workbook failed verification and was not offered: ${check.problem}`,
+      };
+  if (!saved.ok) ctx.partial = true;
+  const after = before - deletedRows.length;
+  const lines = [
+    `**Deleted ${plural(deletedRows.length, 'row')}** (${m.by}) from ${src.where} of **${doc.name}**. A new Excel file was created; the original upload is unchanged.`,
+    '',
+    deletedMd,
+    '',
+    `- Data rows: ${before.toLocaleString('en-IN')} → ${after.toLocaleString('en-IN')}`,
+    ...(m.missing.length
+      ? [
+          `- Not found (nothing to delete): ${m.missing.slice(0, 30).join(', ')}${m.missing.length > 30 ? `, … ${m.missing.length - 30} more` : ''}`,
+        ]
+      : []),
+    ...(m.skipped?.length
+      ? [`- ${plural(m.skipped.length, 'row')} could not be compared and were kept`]
+      : []),
+    ...(check.ok
+      ? [
+          `- Check: re-opened the new file — ${plural(check.table.rows.length, 'data row')}, the deleted rows are gone and every other row has the same values in the same order`,
+        ]
+      : []),
+  ];
+  if (check.ok) {
+    const preview = check.table;
+    lines.push(
+      '',
+      `**New sheet "${r.sheet}"** — ${plural(preview.rows.length, 'row')}`,
+      '',
+      rowsMarkdown(preview, preview.rows) +
+        pageable(ctx, {
+          title: `${r.sheet} (after delete)`,
+          columns: [rowLabel(preview), ...preview.columns],
+          rows: fullRows(preview, preview.rows),
+          source: name,
+        }),
+    );
+  }
+  lines.push('', saved.line);
+  return { markdown: lines.join('\n'), sources: [src] };
+}
+
+async function verifyDeletion(r, doc, table, kept) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-deletecheck-'));
+  try {
+    const file = path.join(dir, 'edited.xlsx');
+    await fs.writeFile(file, r.buffer);
+    const parsed = await parseDocument(file, withExtension(doc.name, 'xlsx'));
+    const tables = parsed.tables || [];
+    const next =
+      tables.find((t) => t.name === table.name) ||
+      tables.find((t) => t.source?.sheet === r.sheet) ||
+      null;
+    if (!next) return { ok: false, problem: `sheet "${r.sheet}" could not be read back.` };
+    if (next.rows.length !== kept.length)
+      return {
+        ok: false,
+        problem: `expected ${kept.length} data rows, found ${next.rows.length}.`,
+      };
+    for (const [i, want] of kept.entries()) {
+      const got = next.rows[i].values.map(display);
+      const j = want.values.findIndex((v, k) => !want.formulas[k] && v !== (got[k] ?? ''));
+      if (j >= 0)
+        return {
+          ok: false,
+          problem: `row ${next.rows[i].ref}, column "${table.columns[j]}" changed ("${want.values[j]}" → "${got[j] ?? ''}").`,
+        };
+    }
+    return { ok: true, table: next };
+  } finally {
+    fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function verifyEditedWorkbook(r, ctx) {
   const notes = [];
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-editcheck-'));
@@ -1492,19 +2229,23 @@ async function verifyEditedWorkbook(r, ctx) {
     const bad = r.formulas.filter((f) => {
       const cell = ws.getCell(f.cell);
       const v = cell.value;
-      return !(
-        v &&
-        typeof v === 'object' &&
-        'formula' in v &&
-        `=${v.formula}` === f.formula &&
-        (f.value === null || Math.abs(Number(cell.result) - f.value) < 1e-9)
-      );
+      const valueOk =
+        f.value === null
+          ? true
+          : typeof f.value === 'string'
+            ? String(cell.result ?? '') === f.value
+            : Math.abs(Number(cell.result) - f.value) < 1e-9;
+      return !(v && typeof v === 'object' && 'formula' in v && `=${v.formula}` === f.formula && valueOk);
     });
     if (bad.length)
       return {
         ok: false,
         notes: [`${bad.length} formula cell(s) did not round-trip (e.g. ${bad[0].cell}).`],
       };
+    if (!r.formulas.length) {
+      notes.push(`Re-opened cleanly with ExcelJS (${ws.rowCount} row(s), ${ws.columnCount} column(s)).`);
+      return { ok: true, notes };
+    }
     notes.push(
       `Re-opened: ${r.formulas.length} formula cell(s) present with the expected saved values.`,
     );
@@ -1547,6 +2288,7 @@ async function verifyEditedWorkbook(r, ctx) {
 
 const ACTIONS = {
   range: doRange,
+  row_range: doRowRange,
   lookup: doLookup,
   aggregate: doAggregate,
   filter: doFilter,
@@ -1560,7 +2302,14 @@ const ACTIONS = {
   compare: doCompare,
   convert: doConvert,
   generate: doGenerate,
+  focused: doFocused,
   edit: doEdit,
+  export: doExport,
+  analyze: doAnalyze,
+  validate: doValidate,
+  merge: doMerge,
+  split: doSplit,
+  project: doProject,
 };
 
 /**
@@ -1601,12 +2350,13 @@ export async function executeTask(task, docs, ctx) {
     const warnings = [...new Set(docsFor(task, docs).flatMap((d) => d.warnings || []))].filter(
       (w) => !r.suppress?.test(w),
     );
-    let markdown = r.markdown;
+    let markdown = stripReferenceTags(r.markdown);
     if (warnings.length && !['inspect', 'convert'].includes(task.action))
       markdown += `\n\n${warnings.map((w) => `_⚠️ ${w}_`).join('\n\n')}`;
     return {
       action: task.action,
-      status: local.partial || r.partial ? 'partial' : 'ok',
+      intent: task.intent || ACTION_INTENT[task.action] || 'QA',
+      status: r.clarify ? 'clarify' : local.partial || r.partial ? 'partial' : 'ok',
       markdown,
       sources: r.sources || [],
       streamed: !!r.streamed,
@@ -1640,13 +2390,92 @@ export async function runDocumentIntelligence({
   status,
   signal,
   deps,
+  previousAnswer,
+  previousRequest,
 }) {
+  // "Generate PDF" right after an answer exports that answer. With attached files, a plain
+  // "convert to PDF" still converts the file itself.
+  const exportTask = previousAnswer ? routeAnswerExport(message) : null;
+  const answerHasTable =
+    /^\s*\|.*\|\s*$/m.test(previousAnswer || '') ||
+    /#chanakya-docintel=/.test(previousAnswer || '');
+  if (
+    exportTask &&
+    (!documentIds.length || exportTask.referential || (!exportTask.convertVerb && answerHasTable))
+  )
+    return runTask({ ...exportTask, answer: previousAnswer }, [], {
+      message,
+      userId,
+      emit,
+      status,
+      signal,
+      deps,
+    });
   const docs = documentIds.length
     ? await deps.loadDocuments(userId, documentIds, { signal, status })
     : [];
   if (documentIds.length && !docs.length) return null;
-  const task = routeTask(message, docs);
-  if (!task) return null;
+  let task = routeTask(message, docs);
+  // A follow-up stays on the sheet the previous answer used instead of asking "which sheet?".
+  const previousSheet = String(previousAnswer || '').match(/_Source: [^\n]*› sheet "([^"]+)"/)?.[1];
+  if (task?.action === 'clarify' && previousSheet && !/\bsheet\b/i.test(message)) {
+    const retry = routeTask(`${message} in sheet "${previousSheet}"`, docs);
+    if (retry && retry.action !== 'clarify') task = retry;
+  }
+  if (!task) {
+    if (!docs.length) return null;
+    const ctx = { message, userId, emit, status, signal, deps };
+    // "give to pdf" after an answer, with nothing in the files to convert: that answer as a file.
+    if (exportTask) return runTask({ ...exportTask, answer: previousAnswer }, [], ctx);
+    // "how claude code works, give to pdf" while unrelated files are attached: a new document on that
+    // topic, written without them.
+    const topic = String(message).replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '');
+    const fresh =
+      topic && !REFERS_TO_FILES.test(message) && !pickNamed(message, docs)
+        ? newFileRequest(message)
+        : null;
+    return fresh ? runTask({ ...fresh, intent: 'GENERATE_DOCUMENT' }, [], ctx) : null;
+  }
+  // "Create a PDF with all the skills from resume.pdf", "add the projects point by point": copy
+  // that part of a text document (checked against it) instead of summarising the whole file.
+  if (['generate', 'summarize', 'explain'].includes(task.action) && wantsFocusedCopy(message)) {
+    const textDocs = docsFor(task, docs).filter(
+      (d) => !(d.tables?.length && ['spreadsheet', 'json'].includes(d.kind)),
+    );
+    if (textDocs.length)
+      task = {
+        ...task,
+        action: 'focused',
+        intent: 'EXTRACT_DATA',
+        documents: textDocs.map((d) => d.id),
+        output: task.output || wantedFormat(message),
+      };
+  }
+  task.intent ||= ACTION_INTENT[task.action] || 'QA';
+  const carried = followUpRange(task, message, previousRequest, previousAnswer);
+  if (carried) task = { ...task, ids: carried };
+  return runTask(task, docs, { message, userId, emit, status, signal, deps });
+}
+
+/**
+ * The ID range of the previous turn when this aggregate continues it: the previous answer
+ * was exactly that range, and this request names no range, condition or "all rows" scope.
+ */
+function followUpRange(task, message, previousRequest, previousAnswer) {
+  if (task.action !== 'aggregate' || task.fn === 'COUNTROWS' || task.ids) return null;
+  if (task.conditions?.length || parseIdRange(message)) return null;
+  if (/\b(?:all|whole|entire|overall|every|full|complete)\b/i.test(message)) return null;
+  const ids = previousRequest && parseIdRange(previousRequest);
+  if (!ids) return null;
+  const escaped = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`\\*\\*${escaped(ids.from)} to ${escaped(ids.to)}\\*\\* \\(inclusive\\)`).test(
+    previousAnswer || '',
+  )
+    ? ids
+    : null;
+}
+
+async function runTask(task, docs, { message, userId, emit, status, signal, deps }) {
   status?.(statusText(task));
   let streamed = '';
   const ctx = {
@@ -1659,11 +2488,12 @@ export async function runDocumentIntelligence({
       emit(t);
     },
     chat: deps.chat,
+    extractChat: deps.extractChat,
     completeJSON: deps.completeJSON,
     outputs: deps.outputs,
     results: deps.results,
     soffice: deps.soffice,
-    pdfOptions: deps.pdfOptions,
+    pdfOptions: deps.pdfOptions || signal ? { ...(deps.pdfOptions || {}), ...(signal ? { signal } : {}) } : undefined,
   };
   const result = await executeTask(task, docs, ctx);
   if (result.streamed) {
@@ -1678,6 +2508,7 @@ function statusText(task) {
   return (
     {
       range: 'Retrieving the ID range from the file',
+      row_range: 'Retrieving the requested row range',
       lookup: 'Looking up the IDs',
       aggregate: 'Calculating from every row',
       filter: 'Filtering rows',
@@ -1691,7 +2522,14 @@ function statusText(task) {
       compare: 'Comparing the documents',
       convert: 'Converting',
       generate: 'Creating the document',
+      focused: 'Copying the requested part of the document',
       edit: 'Editing a copy of the file',
+      export: 'Creating the file from the previous answer',
+      analyze: 'Analysing every row of the data',
+      validate: 'Checking the data quality',
+      merge: 'Merging the files',
+      split: 'Splitting the table',
+      project: 'Scanning the folder (read-only)',
     }[task.action] || 'Working on the documents'
   );
 }
