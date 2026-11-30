@@ -7,6 +7,26 @@ Standalone localhost bundle split from Chanakya AI, containing **all four local 
 - **Chatting & Chat Memory (`backend/src/routes/chat.js`, `backend/src/memory/`, `backend/src/intelligence/`, `backend/src/routes/history.js`)** — streaming Ollama chat, automatic model routing, multi-model answer merging, conversation branching/editing/regeneration, earlier-chat recall, long-term/short-term memory, and voice input.
 - **Local Translator & Document Translation (`backend/src/routes/translate.js`, `backend/src/services/documentTranslationService.js`, `frontend/src/translator/TranslatorPanel.jsx`, `indictrans-service/`)** — translate text or **any uploaded document** (PDF, Word, Excel, PowerPoint, CSV, TSV, TXT, MD, RTF, HTML, XML, JSON, YAML) between **English, Hindi, Tamil, Kannada, Telugu, and Malayalam**; returns the translated response immediately AND generates downloadable translated documents (`.docx`, `.pdf`, `.xlsx`, `.pptx`, `.txt`, `.md`, `.html`, `.csv`, `.json`). Works in both the dedicated **Translator** tab and directly in **Chat** when attaching documents.
 
+### Adaptive multi-model orchestration
+
+Chat and document Q&A use the same adaptive orchestrator as the desktop app (`backend/src/orchestration/`).
+
+- **Simple questions:** answered by one fast model.
+- **Complex questions:** the orchestrator picks a workflow and runs it with capability-matched models, then a
+  different model checks the result, and one final answer streams. The workflows are:
+  - reason + verify;
+  - parallel compare;
+  - plan → execute → verify;
+  - document or data analysis;
+  - web + verify.
+- **Settings:** see the "Adaptive Multi-Model Orchestration" block in `backend/.env.example`. Set
+  `ORCHESTRATOR_ENABLED=false` for the previous behaviour.
+- **Diagnostics:** under `/api/orchestration/*` (requires the `chat` licence module):
+  - `config`
+  - `registry`
+  - `analyze` (dry run)
+  - `telemetry`
+
 ## Prerequisites
 
 - **Node.js 20+**

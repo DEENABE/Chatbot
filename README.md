@@ -65,6 +65,100 @@ Open **Code** in the sidebar or use the **Chat / Code** switch in the header. Co
 
 Failed tasks display the error and a **Retry task** action. Configuration changes and checkpoint restores retain their separate approvals. Open **Run & packages** to enable project commands and optional package downloads for the selected workspace. Each run/install asks for one-use approval, shows actual output and exit status, and offers Stop and localhost preview controls. Python setup uses WinGet; npm ships with the EXE. Python packages install into the project. These commands run with your Windows account access, without an OS sandbox. A completed file edit does not claim that a build or test passed. See [coding runtime details](docs/CODING_RUNTIME_UPGRADE.md).
 
+## Adaptive multi-model orchestration
+
+Every chat message is analysed before it is answered (`backend/src/orchestration/`, also in `doc-chat-rag/`).
+
+- **Simple questions** stay fast: one model streams the answer, exactly as before.
+- **Complex questions** run a short workflow, then one final model writes a single answer:
+  1. Plan the work and split it into subtasks.
+  2. Give each subtask to a specialist model.
+  3. Have a _different_ model check the result.
+
+```text
+message ─► analyse (0-10 complexity, coding / maths / documents / current-info / tools)
+        ─► choose workflow ─► pick models by capability ─► plan ─► run subtasks ─► verify ─► one answer
+```
+
+| Complexity | Tier    | What runs                                                                |
+| ---------- | ------- | ------------------------------------------------------------------------ |
+| 0-2        | Simple  | one fast model                                                           |
+| 3-5        | Medium  | one main model (+ document context when needed)                          |
+| 6-8        | Complex | planner or solver, specialist models, independent verifier, final answer |
+| 9-10       | Expert  | task decomposition, up to 5 models, verification, synthesis              |
+
+Workflows:
+
+- **Direct:** one model answers.
+- **RAG answer:** one model answers from document context.
+- **Reason + verify:** a reasoning model solves, an independent model checks (maths, aptitude).
+- **Parallel compare:** independent views on each option, re-checked only if they disagree, then a judge.
+- **Web + verify:** for current information.
+- **Plan → execute → verify:** for bug fixes and multi-part work.
+- **Code review.**
+- **Document analysis.**
+- **Data analysis.**
+- **Multi-agent:** for expert requests.
+- **Hybrid:** documents + web + reasoning.
+- **Handed to existing pipelines:** computer actions go to the Windows Agent (with its approvals), and file creation goes to the document engine.
+
+Default model roles (used only when installed, healthy and fitting the machine's memory; otherwise the next
+compatible model is used automatically):
+
+| Role                                      | Model               |
+| ----------------------------------------- | ------------------- |
+| Planning, final answer, general reasoning | `qwen3:14b`         |
+| Fast answers, classification              | `qwen3.5:9b`        |
+| Hard reasoning, maths, verification       | `deepseek-r1:14b`   |
+| Repository analysis / coding agent        | `devstral:latest`   |
+| Code generation, review, debugging        | `qwen2.5-coder:14b` |
+| Light extraction                          | `gemma4:e4b`        |
+| Second opinion                            | `granite4.2:8b`     |
+| Last-resort fallback                      | `phi4-mini`         |
+
+Guarantees:
+
+- **Parallel only where safe.** Independent subtasks run in parallel only when memory allows (at most
+  `MAX_PARALLEL_MODELS` models). Dependent subtasks always run in order. On a 6 GB GPU this is usually one model at
+  a time.
+- **Failures degrade gracefully.**
+  - Every call has a timeout and retries.
+  - A failed or slow model falls back to a compatible one.
+  - If the whole workflow fails, the normal single-model answer is used.
+- **Verification is bounded.** At most `MAX_VERIFICATION_LOOPS` revisions, and the checker is never the model that
+  wrote the answer.
+- **Nothing internal is shown.** Only the final answer streams. The "Thinking" indicator shows a safe phase
+  ("Planning tasks", "Verifying answer"), never a model name or hidden reasoning.
+- **Current information is never invented.** Web search is off by default. Without it, "latest / current" questions
+  say plainly that current facts cannot be verified.
+- **Code and tools are never run from chat.** Code fixes are parse-checked, and the answer gives the test commands.
+  Risky tools always need your approval.
+
+Settings (`backend/.env`; all optional, defaults shown):
+
+| Variable                                                                                                 | Default                  | Effect                                                              |
+| -------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------- |
+| `ORCHESTRATOR_ENABLED`                                                                                   | `true`                   | `false` restores the previous single-model / answer-merge behaviour |
+| `MULTI_MODEL_ENABLED`                                                                                    | `true`                   | `false` (or `ANSWER_MERGE=off`) keeps every answer on one model     |
+| `MAX_PARALLEL_MODELS`                                                                                    | `3`                      | Most models loaded at the same time                                 |
+| `MAX_WORKFLOW_STEPS`                                                                                     | `12`                     | Most model calls per message                                        |
+| `MAX_RETRY`                                                                                              | `2`                      | Retries per model call                                              |
+| `MAX_VERIFICATION_LOOPS`                                                                                 | `2`                      | Most verify → revise rounds                                         |
+| `SIMPLE_COMPLEXITY_MAX` / `MEDIUM_COMPLEXITY_MAX` / `COMPLEX_COMPLEXITY_MAX`                             | `2` / `5` / `8`          | Tier thresholds                                                     |
+| `ORCHESTRATOR_DEFAULT_MODEL`, `FAST_MODEL`, `REASONING_MODEL`, `ORCHESTRATOR_CODING_MODEL`, `CODE_MODEL` | see table above          | Role preferences                                                    |
+| `ORCHESTRATOR_MEMORY_BUDGET_GB`                                                                          | auto (VRAM + usable RAM) | Memory available to models running at once                          |
+| `WEB_SEARCH_PROVIDER` / `WEB_SEARCH_URL`                                                                 | `off`                    | `searxng` + a SearXNG URL enables current-information search        |
+
+Measured on the development laptop (RTX 3050 6 GB, 25 GB RAM): a simple question is one model call. A complex
+"solve + verify" question is three calls and takes a few minutes, because 14B models partly run on the CPU.
+
+```powershell
+cd backend
+node --test src/orchestration/orchestration.test.js tests/adaptiveOrchestration.e2e.test.mjs
+node scripts/orchestration-benchmark.mjs          # fake models: latency, parallel vs sequential, failure recovery
+node scripts/orchestration-benchmark.mjs --live   # real local Ollama models (slow)
+```
+
 ## Production build
 
 ```powershell
@@ -76,15 +170,19 @@ Open `http://127.0.0.1:3001`. Express serves the compiled frontend and API from 
 
 ## API
 
-| Method | Route            | Purpose                                                                                                                                             |
-| ------ | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/api/upload`    | Multipart upload (`documents`) and local indexing                                                                                                   |
-| `POST` | `/api/chat`      | NDJSON streaming chat response with retrieved sources                                                                                               |
-| `GET`  | `/api/models`    | Supported and locally installed Ollama models                                                                                                       |
-| `GET`  | `/api/history`   | Persisted conversation sessions and messages                                                                                                        |
-| `GET`  | `/api/documents` | Persisted local knowledge-library metadata                                                                                                          |
-| `POST` | `/api/translate` | English/Hindi/Tamil/Kannada/Telugu/Malayalam translation via IndicTrans2 — see [docs/translation-architecture.md](docs/translation-architecture.md) |
-| `GET`  | `/api/health`    | Local API health check                                                                                                                              |
+| Method | Route                          | Purpose                                                                                                                                             |
+| ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/upload`                  | Multipart upload (`documents`) and local indexing                                                                                                   |
+| `POST` | `/api/chat`                    | NDJSON streaming chat response with retrieved sources                                                                                               |
+| `GET`  | `/api/models`                  | Supported and locally installed Ollama models                                                                                                       |
+| `GET`  | `/api/history`                 | Persisted conversation sessions and messages                                                                                                        |
+| `GET`  | `/api/documents`               | Persisted local knowledge-library metadata                                                                                                          |
+| `POST` | `/api/translate`               | English/Hindi/Tamil/Kannada/Telugu/Malayalam translation via IndicTrans2 — see [docs/translation-architecture.md](docs/translation-architecture.md) |
+| `GET`  | `/api/health`                  | Local API health check                                                                                                                              |
+| `GET`  | `/api/orchestration/config`    | Effective multi-model orchestration settings (signed-in users)                                                                                      |
+| `GET`  | `/api/orchestration/registry`  | Installed models with capability scores, roles and memory fit                                                                                       |
+| `POST` | `/api/orchestration/analyze`   | Dry run: `{ "query": "..." }` → complexity, workflow, chosen models, plan (no model is called)                                                      |
+| `GET`  | `/api/orchestration/telemetry` | Recent orchestrated requests: workflow, models, timings, verification (no prompt text)                                                              |
 
 Example chat request:
 
