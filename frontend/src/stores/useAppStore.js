@@ -22,6 +22,12 @@ import {
   setInstalledApps,
   computerTask,
 } from '../../../backend/src/orchestrator/ComputerTaskPolicy.js';
+import { isAppBusy } from '../hooks/idlePolicy.js';
+import { useTranslatorStore } from './useTranslatorStore.js';
+import { getFileRelativePath } from '../utils/folderDrop.js';
+import { isImageFile, normalizeImageForUpload } from '../utils/clipboardFiles.js';
+
+const EMPTY_PROFILE_STATS = { chats: 0, folders: 0, docs: 0, facts: 0, updatedAt: null };
 
 export const useAppStore = create((set, get) => ({
   // User Management
@@ -32,7 +38,17 @@ export const useAppStore = create((set, get) => ({
   // the UI shows a loading state instead of flashing the login screen while
   // that check is in flight.
   user: null,
+  authWelcomeEvent: null, // 'login' | 'register' | null — triggers welcome bot celebration
+  clearAuthWelcomeEvent: () => set({ authWelcomeEvent: null }),
   isAuthLoading: true,
+  isCodingBusy: false,
+  setCodingBusy: (busy) => set({ isCodingBusy: Boolean(busy) }),
+  activeToolExecutions: 0,
+  setActiveToolExecutions: (count) => set({ activeToolExecutions: Math.max(0, Number(count) || 0) }),
+  activeOperations: 0,
+  setActiveOperations: (count) => set({ activeOperations: Math.max(0, Number(count) || 0) }),
+  isScreenRecording: false,
+  setScreenRecording: (recording) => set({ isScreenRecording: Boolean(recording) }),
 
   // Quick action trigger from bubble widget
   bubbleAction: null,
@@ -46,46 +62,69 @@ export const useAppStore = create((set, get) => ({
   avatarSpeaking: false,
   setAvatarSpeaking: (speaking) => set({ avatarSpeaking: speaking }),
 
-  login: async (username, password) => {
-    set({ isAuthLoading: true });
+  // Live per-user workspace counts for the profile card (chats, folders, docs, facts).
+  profileStats: EMPTY_PROFILE_STATS,
+  fetchProfileStats: async () => {
+    if (!get().user) return null;
     try {
-      const response = await apiService.auth.login({ username, password });
-      const { user, token } = response.data;
-      await apiService.setSession(token);
-      set({ user, isAuthLoading: false });
-      get().fetchHistory();
-      get().fetchDocuments();
-      get().fetchActiveWorkspace();
-      get().fetchMemories();
-      get().loadInstalledApps();
-      return user;
-    } catch (err) {
-      set({ isAuthLoading: false });
-      throw err;
+      const response = await apiService.auth.profileStats();
+      const { user, stats, updatedAt } = response.data || {};
+      set((state) => ({
+        ...(user ? { user } : {}),
+        profileStats: {
+          chats: Number(stats?.chats ?? state.conversations.length) || 0,
+          folders: Number(stats?.folders ?? state.folders.length) || 0,
+          docs: Number(stats?.docs ?? state.documents.length) || 0,
+          facts: Number(stats?.facts ?? state.memories.length) || 0,
+          updatedAt: updatedAt || new Date().toISOString(),
+        },
+      }));
+      return response.data;
+    } catch {
+      return null;
     }
   },
 
-  register: async (username, displayName, password) => {
-    set({ isAuthLoading: true });
-    try {
-      const response = await apiService.auth.register({
-        username,
-        displayName,
-        password,
-      });
-      const { user, token } = response.data;
-      await apiService.setSession(token);
-      set({ user, isAuthLoading: false });
-      get().fetchHistory();
-      get().fetchDocuments();
-      get().fetchMemories();
-      get().loadInstalledApps();
+  login: async (username, password) => {
+    const response = await apiService.auth.login({ username, password });
+    const { user, token } = response.data;
+    await apiService.setSession(token);
+    set({ user, isAuthLoading: false, authWelcomeEvent: 'login' });
+    get().fetchHistory();
+    get().fetchDocuments();
+    get().fetchProfileStats();
+    const signedInId = user?.id;
+    setTimeout(() => {
+      if (get().user?.id !== signedInId) return;
       get().fetchActiveWorkspace();
-      return user;
-    } catch (err) {
-      set({ isAuthLoading: false });
-      throw err;
-    }
+      get().fetchMemories();
+      get().fetchLearningRules();
+      get().loadInstalledApps();
+    }, 150);
+    return user;
+  },
+
+  register: async (username, displayName, password, department = '') => {
+    const response = await apiService.auth.register({
+      username,
+      displayName,
+      password,
+      department,
+    });
+    const { user, token } = response.data;
+    await apiService.setSession(token);
+    set({ user, isAuthLoading: false, authWelcomeEvent: 'register' });
+    get().fetchHistory();
+    get().fetchDocuments();
+    get().fetchProfileStats();
+    const signedInId = user?.id;
+    setTimeout(() => {
+      if (get().user?.id !== signedInId) return;
+      get().fetchMemories();
+      get().fetchActiveWorkspace();
+      get().loadInstalledApps();
+    }, 150);
+    return user;
   },
 
   logout: async () => {
@@ -106,8 +145,16 @@ export const useAppStore = create((set, get) => ({
       await apiService.auth.logout().catch(() => {});
     }
     await apiService.clearSession();
+    useTranslatorStore.getState().reset?.();
     set({
       user: null,
+      authWelcomeEvent: null,
+      profileStats: EMPTY_PROFILE_STATS,
+      learningRules: [],
+      totalLearningLessons: 0,
+      lastLearnedNotice: null,
+      tokenUsageByChat: {},
+      sessionTokensTotal: 0,
       conversations: [],
       folders: [],
       activeChatId: null,
@@ -121,6 +168,9 @@ export const useAppStore = create((set, get) => ({
       pendingSoftwareChoices: [],
       activeWorkspaceId: null,
       modelPreferences: null,
+      isCodingBusy: false,
+      activeToolExecutions: 0,
+      isScreenRecording: false,
     });
     get().loadAvatar();
   },
@@ -818,6 +868,8 @@ export const useAppStore = create((set, get) => ({
       set({ user: response.data.user, isAuthLoading: false });
       get().loadInstalledApps();
       get().fetchActiveWorkspace();
+      get().fetchProfileStats();
+      get().fetchLearningRules();
     } catch (err) {
       set({ isAuthLoading: false });
       // A real 401 means the session is actually gone (expired/revoked).
@@ -865,11 +917,10 @@ export const useAppStore = create((set, get) => ({
       }
     }
   },
-  // Bubble <-> chat; opening returns to full or compact, whichever was last used.
-  // Signing in happens in the small window; full screen is for signed-in use.
+  // Bubble <-> app; opening while signed out uses full screen for the split auth portal.
   toggleExpand: () => {
     const { isExpanded, user, lastExpandedMode } = get();
-    return get().setWindowMode(isExpanded ? 'bubble' : user ? lastExpandedMode : 'compact');
+    return get().setWindowMode(isExpanded ? 'bubble' : user ? lastExpandedMode : 'full');
   },
   lastExpandedMode: 'full',
 
@@ -903,11 +954,25 @@ export const useAppStore = create((set, get) => ({
   pendingScreenCapture: null,
   setPendingScreenCapture: (capture) => set({ pendingScreenCapture: capture }),
 
-  // Agent Persona
-  selectedAgentProfile: localStorage.getItem('chanakya-agent-profile') || 'default',
+  // Chat Transcript Width ('wide' | 'normal' | 'narrow') — like Claude's Transcript Width
+  transcriptWidth: (() => {
+    const saved =
+      localStorage.getItem('chanakya-transcript-width') ||
+      localStorage.getItem('chanakya-response-length');
+    if (saved === 'small') return 'narrow';
+    return ['wide', 'normal', 'narrow'].includes(saved) ? saved : 'normal';
+  })(),
+  setTranscriptWidth: (width) => {
+    const mapped = width === 'small' ? 'narrow' : width;
+    const next = ['wide', 'normal', 'narrow'].includes(mapped) ? mapped : 'normal';
+    localStorage.setItem('chanakya-transcript-width', next);
+    set({ transcriptWidth: next });
+  },
+
+  // Agent Persona (kept at default now that topbar uses Response Length)
+  selectedAgentProfile: 'default',
   selectAgentProfile: (profile) => {
-    localStorage.setItem('chanakya-agent-profile', profile);
-    set({ selectedAgentProfile: profile });
+    set({ selectedAgentProfile: profile || 'default' });
   },
 
   // Models Selection
@@ -944,18 +1009,32 @@ export const useAppStore = create((set, get) => ({
     }
   },
   isModelsLoading: false,
-  fetchModels: async () => {
+  modelsFetchedAt: 0,
+  fetchModels: async ({ force = false } = {}) => {
+    if (get().isModelsLoading) return;
+    if (!force && get().models.length > 0 && Date.now() - get().modelsFetchedAt < 15_000) return;
     set({ isModelsLoading: true });
     try {
-      const response = await apiService.models.get();
+      const response = await apiService.models.get({ force });
       const models = response.data.models || [];
-      set({ models, isModelsLoading: false });
+      const installedIds = new Set(models.filter((m) => m.installed !== false).map((m) => m.id));
+      const prevPrefs = get().modelPreferences;
+      const cleanedPrefs =
+        prevPrefs && prevPrefs.generalModel && installedIds.size && !installedIds.has(prevPrefs.generalModel)
+          ? { ...prevPrefs, generalModel: '' }
+          : prevPrefs;
+      set({
+        models,
+        isModelsLoading: false,
+        modelsFetchedAt: Date.now(),
+        ...(cleanedPrefs !== prevPrefs ? { modelPreferences: cleanedPrefs } : {}),
+      });
 
       const currentChoice = models.find((m) => m.id === get().selectedModelId);
       if ((!currentChoice || !currentChoice.installed) && models.length > 0) {
-        // qwen3.5 is the default when it is installed; otherwise the first installed model.
         const installed = models.filter((m) => m.installed);
         const preferred =
+          installed.find((m) => /^qwen3:14b$/i.test(m.id)) ||
           installed.find((m) => /^qwen3\.5(?::|$)/i.test(m.id)) ||
           installed.find((m) => /^qwen/i.test(m.id)) ||
           installed[0];
@@ -975,11 +1054,17 @@ export const useAppStore = create((set, get) => ({
   // The signed-in user's saved routing preferences (backend modelRouter): the chat model,
   // reasoning on/off and the context limit. The composer's model picker edits these.
   modelPreferences: null,
-  fetchModelPreferences: async () => {
-    const { data } = await apiService.models.settings();
-    set({ modelPreferences: data.preferences });
-    if (data.preferences?.generalModel) get().selectModel(data.preferences.generalModel);
-    return data.preferences;
+  fetchModelPreferences: async ({ force = false } = {}) => {
+    const { data } = await apiService.models.settings({ force });
+    const liveIds = new Set((data.models || []).map((m) => m.id));
+    const prefs = data.preferences || null;
+    const generalOk =
+      prefs?.generalModel && (!liveIds.size || liveIds.has(prefs.generalModel));
+    const sanitized =
+      prefs && prefs.generalModel && !generalOk ? { ...prefs, generalModel: '' } : prefs;
+    set({ modelPreferences: sanitized });
+    if (generalOk) get().selectModel(prefs.generalModel);
+    return sanitized;
   },
   saveModelPreferences: async (patch) => {
     const previous = get().modelPreferences || (await get().fetchModelPreferences());
@@ -1035,14 +1120,25 @@ export const useAppStore = create((set, get) => ({
     set({ isHistoryLoading: true });
     try {
       const response = await apiService.history.get();
+      const serverConversations = response.data.conversations || [];
+      const serverIds = new Set(serverConversations.map((c) => c.id));
+      const { conversations: prevConversations, generatingChats, backgroundChats, activeChatId } = get();
+      // Preserve in-flight / optimistic new chats that the server has not persisted yet
+      // so switching to History or another navbar tab never makes a generating new chat vanish.
+      const pendingLocal = (prevConversations || []).filter(
+        (c) =>
+          !serverIds.has(c.id) &&
+          (generatingChats[c.id] || backgroundChats[c.id] || (c._optimistic && c.id === activeChatId)),
+      );
+      const mergedConversations = [...pendingLocal, ...serverConversations];
       set({
-        conversations: response.data.conversations || [],
+        conversations: mergedConversations,
         folders: response.data.folders || [],
         isHistoryLoading: false,
       });
       const activeId = get().activeChatId;
       if (activeId) {
-        const chat = (response.data.conversations || []).find((c) => c.id === activeId);
+        const chat = serverConversations.find((c) => c.id === activeId);
         // The chat on screen is still being written by a live answer: the saved copy is older, keep the live one.
         if (chat && !get().generatingChats[activeId]) {
           set({ activeMessages: chat.messages || [] });
@@ -1118,6 +1214,29 @@ export const useAppStore = create((set, get) => ({
     }
   },
 
+  /** Deletes every chat (and the files attached inside them) for this account. */
+  clearAllChats: async () => {
+    try {
+      get().stopAllGenerations();
+      get().clearAttachments();
+      await apiService.history.clearAll();
+      set({
+        conversations: [],
+        activeChatId: null,
+        activeMessages: [],
+        activeSources: [],
+        backgroundChats: {},
+        generatingChats: {},
+        isGenerating: false,
+        activeAbortController: null,
+      });
+      get().fetchHistory();
+      get().fetchProfileStats();
+    } catch (err) {
+      console.error('Failed to clear chat history:', err);
+    }
+  },
+
   renameChat: async (chatId, title) => {
     try {
       await apiService.history.update(chatId, { title });
@@ -1156,8 +1275,35 @@ export const useAppStore = create((set, get) => ({
       index < 0 ? -1 : messages.slice(0, index).findLastIndex((m) => m.role === 'user');
     if (userIndex < 0) return;
     const question = messages[userIndex];
-    set({ activeMessages: messages.slice(0, userIndex + 1) });
+    // The old answer stays on screen, faded, until the new answer starts streaming in; it then
+    // remains reachable as another version (‹ 1 / 2 ›).
+    set({
+      activeMessages: [...messages.slice(0, userIndex + 1), { ...messages[index], regenerating: true }],
+    });
     await get().sendMessage(question.content, null, null, [], { reuseUserMessage: question });
+  },
+
+  /** Re-answer with an explicit source mode ('general' | 'library' | 'hybrid'), saving a new version (< 1 / 2 >). */
+  regenerateWithMode: async (assistantId, sourceMode) => {
+    if (!get().activeChatId || get().isGenerating) return;
+    if (!['auto', 'general', 'library', 'hybrid'].includes(sourceMode)) return;
+    const messages = get().activeMessages;
+    const index = messages.findIndex((m) => m.id === assistantId);
+    const userIndex =
+      index < 0 ? -1 : messages.slice(0, index).findLastIndex((m) => m.role === 'user');
+    if (userIndex < 0) return;
+    const question = messages[userIndex];
+    const questionAttachments = parseMetadata(question.attachments) || [];
+    set({
+      activeMessages:
+        index >= 0
+          ? [...messages.slice(0, userIndex + 1), { ...messages[index], regenerating: true }]
+          : messages.slice(0, userIndex + 1),
+    });
+    await get().sendMessage(question.content || '', null, null, questionAttachments, {
+      reuseUserMessage: question,
+      sourceMode,
+    });
   },
 
   /** Ask an edited version of a question; the original question and its answers stay reachable. */
@@ -1203,17 +1349,29 @@ export const useAppStore = create((set, get) => ({
     }
   },
 
-  /** Thumbs up / down on an answer; the same rating again clears it. */
-  rateMessage: async (messageId, rating) => {
+  /**
+   * Thumbs up / down on an answer; the same rating again clears it. `comment` (the reason given
+   * with a thumbs down) saves the rating as given instead of toggling it.
+   */
+  rateMessage: async (messageId, rating, comment = '') => {
     const current = get().activeMessages.find((m) => m.id === messageId)?.feedback || null;
-    const next = current === rating ? null : rating;
+    const next = comment ? rating : current === rating ? null : rating;
     set((state) => ({
       activeMessages: state.activeMessages.map((m) =>
         m.id === messageId ? { ...m, feedback: next } : m,
       ),
     }));
     try {
-      await apiService.history.feedback(messageId, next);
+      const response = await apiService.history.feedback(messageId, next, comment);
+      const { learnedSummary = null, totalLessons = null } = response?.data || {};
+      if (totalLessons !== null || learnedSummary) {
+        set((state) => ({
+          totalLearningLessons:
+            typeof totalLessons === 'number' ? totalLessons : state.totalLearningLessons,
+          lastLearnedNotice: learnedSummary,
+        }));
+      }
+      return { ok: true, rating: next, learnedSummary, totalLessons };
     } catch (err) {
       set((state) => ({
         activeMessages: state.activeMessages.map((m) =>
@@ -1221,6 +1379,67 @@ export const useAppStore = create((set, get) => ({
         ),
       }));
       console.error('Failed to save feedback:', err);
+      return false;
+    }
+  },
+
+  // Self-learning rules collected from live thumbs-up / thumbs-down feedback
+  learningRules: [],
+  totalLearningLessons: 0,
+  lastLearnedNotice: null,
+  fetchLearningRules: async () => {
+    if (!get().user) return [];
+    try {
+      const { data } = await apiService.history.learning();
+      const rules = data.rules || [];
+      set({ learningRules: rules, totalLearningLessons: data.totalLessons ?? rules.length });
+      return rules;
+    } catch {
+      return [];
+    }
+  },
+  deleteLearningRule: async (ruleId) => {
+    await apiService.history.deleteLearning(ruleId);
+    await get().fetchLearningRules();
+  },
+  clearLearningRules: async () => {
+    await apiService.history.clearLearning();
+    set({ learningRules: [], totalLearningLessons: 0 });
+  },
+
+  // Live token usage & remaining context (per chat + this session), shown by the navbar ring.
+  tokenUsageByChat: {},
+  sessionTokensTotal: 0,
+  _recordTokenUsage: (chatId, usage) => {
+    if (!chatId || !usage) return;
+    set((state) => {
+      const prev = state.tokenUsageByChat[chatId] || {};
+      const nextEntry = { ...prev, ...usage, updatedAt: Date.now() };
+      const addSession =
+        usage.phase === 'final' && Number.isFinite(usage.totalTokens) ? usage.totalTokens : 0;
+      return {
+        tokenUsageByChat: { ...state.tokenUsageByChat, [chatId]: nextEntry },
+        ...(addSession ? { sessionTokensTotal: state.sessionTokensTotal + addSession } : {}),
+      };
+    });
+  },
+
+  /** One emoji reaction per answer; picking the same emoji again removes it. */
+  reactToMessage: async (messageId, emoji) => {
+    const current = get().activeMessages.find((m) => m.id === messageId)?.reaction || null;
+    const next = current === emoji ? null : emoji;
+    const apply = (value) =>
+      set((state) => ({
+        activeMessages: state.activeMessages.map((m) =>
+          m.id === messageId ? { ...m, reaction: value } : m,
+        ),
+      }));
+    apply(next);
+    try {
+      await apiService.history.reaction(messageId, next);
+    } catch (err) {
+      apply(current);
+      console.error('Failed to save reaction:', err);
     }
   },
 
@@ -1319,6 +1538,13 @@ export const useAppStore = create((set, get) => ({
   activeMessages: [],
   isGenerating: false,
   activeSources: [],
+  // Enterprise Phase 1: compact composer source mode ('auto' | 'general' | 'library' | 'hybrid')
+  chatSourceMode: 'auto',
+  setChatSourceMode: (mode) => {
+    if (['auto', 'general', 'library', 'hybrid'].includes(mode)) {
+      set({ chatSourceMode: mode });
+    }
+  },
 
   _streamAutoRepair: async (goal, chatId, abortController, userMessageId) => {
     // The repair flow reports its own steps (generationStatus); the chat stage label does not apply.
@@ -1487,22 +1713,52 @@ export const useAppStore = create((set, get) => ({
     };
 
     const chatAbortController = new AbortController();
-    set((state) => ({
-      activeChatId: chatId,
-      // A regenerate already shows its question (the caller trimmed the answer after it).
-      activeMessages:
-        continuation || reuse ? state.activeMessages : [...state.activeMessages, tempUserMessage],
-      isGenerating: true,
-      generationStage: 'receiving',
-      generationStageAt: Date.now(),
-      activeSources: [],
-      pendingRepairFeedback: null,
-      activeAbortController: chatAbortController,
-      generatingChats: {
-        ...state.generatingChats,
-        [chatId]: { controller: chatAbortController, startedAt: Date.now() },
-      },
-    }));
+    const nowIso = new Date().toISOString();
+    const rawTitle = (content.trim() || attachments[0]?.name || 'New Chat').replace(/\s+/g, ' ');
+    const optimisticTitle = rawTitle.length > 60 ? `${rawTitle.slice(0, 57)}...` : rawTitle;
+    set((state) => {
+      const cleanedMessages = reuse
+        ? state.activeMessages.filter((m) => !m.stopped)
+        : state.activeMessages;
+      const nextMessages =
+        continuation || reuse ? cleanedMessages : [...cleanedMessages, tempUserMessage];
+      const existsInHistory = (state.conversations || []).some((c) => c.id === chatId);
+      const nextConversations = existsInHistory
+        ? state.conversations.map((c) =>
+            c.id === chatId ? { ...c, updatedAt: nowIso, messages: nextMessages } : c,
+          )
+        : [
+            {
+              id: chatId,
+              title: optimisticTitle,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              folderId: null,
+              isPinned: false,
+              isBookmarked: false,
+              messages: nextMessages,
+              _optimistic: true,
+            },
+            ...(state.conversations || []),
+          ];
+      return {
+        activeChatId: chatId,
+        // A regenerate already shows its question (the caller trimmed the answer after it).
+        activeMessages: nextMessages,
+        conversations: nextConversations,
+        isGenerating: true,
+        generationStage: 'receiving',
+        generationStageAt: Date.now(),
+        generationPhaseLabel: null,
+        activeSources: [],
+        pendingRepairFeedback: null,
+        activeAbortController: chatAbortController,
+        generatingChats: {
+          ...state.generatingChats,
+          [chatId]: { controller: chatAbortController, startedAt: Date.now() },
+        },
+      };
+    });
     // Everything below writes to THIS chat (on screen or parked in the background) and only touches the
     // shared status/avatar state while this chat is the one being looked at.
     const onScreen = () => get().activeChatId === chatId;
@@ -1569,7 +1825,12 @@ export const useAppStore = create((set, get) => ({
       const setStage = (next) => {
         const current = get().generationStage;
         const stage = advanceStage(current, next);
-        if (stage !== current) set({ generationStage: stage, generationStageAt: Date.now() });
+        if (stage !== current)
+          set({
+            generationStage: stage,
+            generationStageAt: Date.now(),
+            ...(stage !== 'thinking' ? { generationPhaseLabel: null } : {}),
+          });
       };
       const pendingToolCalls = [];
       let softwareChoice = null;
@@ -1579,6 +1840,8 @@ export const useAppStore = create((set, get) => ({
         const chatHistory = get()
           ._chatMessages(chatId)
           .slice(0, -1)
+          // The faded answer being regenerated is not part of the conversation sent to the model.
+          .filter((m) => !m.regenerating)
           // An interrupted/empty assistant bubble carries nothing for the model.
           .filter((m) => m.role !== 'assistant' || String(m.content || '').trim() || m.tool_calls)
           .map((m) => {
@@ -1620,7 +1883,8 @@ export const useAppStore = create((set, get) => ({
             ...treeFields,
             attachmentIds: execution.attachmentIds || [],
             screenCapture,
-            agentProfile: get().selectedAgentProfile,
+            agentProfile: 'default',
+            sourceMode: options.sourceMode || get().chatSourceMode || 'auto',
           },
           {
             signal: chatAbortController.signal,
@@ -1634,9 +1898,20 @@ export const useAppStore = create((set, get) => ({
             // model, agent or internal step handles the request.
             onRoute: (route) => {
               if (onScreen()) setStage(route.queued ? 'waiting' : 'thinking');
+              if (route?.provenance) {
+                get()._updateChat(chatId, (messages) =>
+                  messages.map((m) =>
+                    m.id === tempAssistantMessage.id ? { ...m, provenance: route.provenance } : m,
+                  ),
+                );
+              }
             },
-            onStage: (stage) => {
-              if (onScreen()) setStage(stage);
+            onStage: (stage, label) => {
+              if (!onScreen()) return;
+              setStage(stage);
+              // Multi-step answers report a safe phase ("Planning tasks", "Verifying answer"); never a model name.
+              const phaseLabel = stage === 'thinking' && typeof label === 'string' ? label.slice(0, 60) : null;
+              if (get().generationPhaseLabel !== phaseLabel) set({ generationPhaseLabel: phaseLabel });
             },
             onToken: (token) => {
               tokenCount++;
@@ -1647,10 +1922,31 @@ export const useAppStore = create((set, get) => ({
                 setStage('generating');
               }
               get()._updateChat(chatId, (messages) =>
-                messages.map((m) =>
-                  m.id === tempAssistantMessage.id ? { ...m, content: m.content + token } : m,
-                ),
+                messages
+                  // Regenerate: the old answer stays (faded) until the new one starts to arrive.
+                  .filter((m) => !m.regenerating)
+                  .map((m) =>
+                    m.id === tempAssistantMessage.id ? { ...m, content: m.content + token } : m,
+                  ),
               );
+              // Keep the token ring moving while the answer streams.
+              if (tokenCount === 1 || tokenCount % 3 === 0) {
+                const cur = get().tokenUsageByChat[chatId] || {};
+                const limit = cur.contextLimit || get().modelPreferences?.contextWindow || 8192;
+                const promptToks = cur.promptTokens || 0;
+                const liveTotal = promptToks + tokenCount;
+                get()._recordTokenUsage(chatId, {
+                  phase: 'streaming',
+                  isLive: true,
+                  contextLimit: limit,
+                  promptTokens: promptToks,
+                  completionTokens: tokenCount,
+                  liveStreamTokens: tokenCount,
+                  totalTokens: liveTotal,
+                  remainingTokens: Math.max(0, limit - liveTotal),
+                  usedPercent: Math.min(100, Math.round((liveTotal / limit) * 100)),
+                });
+              }
               const duration = (Date.now() - startTime) / 1000;
               if (duration > 0.1 && onScreen()) {
                 set((state) => ({
@@ -1691,8 +1987,31 @@ export const useAppStore = create((set, get) => ({
                   ),
                 );
             },
+            onUsage: (usage) => {
+              get()._recordTokenUsage(chatId, { ...usage, isLive: usage?.phase !== 'final' });
+            },
+            onUserUpdated: (updatedUser) => {
+              if (updatedUser && typeof updatedUser === 'object') {
+                set((state) => ({
+                  user: state.user ? { ...state.user, ...updatedUser } : updatedUser,
+                }));
+              }
+            },
             onDone: (dbMessage) => {
-              // Finalize message object
+              // Finalize message object & preserve saved provenance immediately before fetchHistory syncs
+              if (dbMessage && typeof dbMessage === 'object') {
+                get()._updateChat(chatId, (messages) =>
+                  messages
+                    .filter((m) => !m.regenerating)
+                    .map((m) =>
+                      m.id === tempAssistantMessage.id
+                        ? { ...m, ...dbMessage, provenance: dbMessage.provenance || m.provenance }
+                        : m,
+                    ),
+                );
+              }
+              const cur = get().tokenUsageByChat[chatId];
+              if (cur?.isLive) get()._recordTokenUsage(chatId, { ...cur, isLive: false });
             },
           },
         );
@@ -1856,6 +2175,17 @@ export const useAppStore = create((set, get) => ({
   _endRun: (chatId, controller) => {
     const run = get().generatingChats[chatId];
     if (run && run.controller !== controller) return;
+    // A regenerate that was stopped or failed before any new text: bring the old answer back
+    // (and drop the empty placeholder that followed it).
+    get()._updateChat(chatId, (messages) => {
+      const old = messages.findIndex((m) => m.regenerating);
+      if (old < 0) return messages;
+      const after = messages.slice(old + 1);
+      if (after.some((m) => m.role === 'assistant' && String(m.content || '').trim()))
+        return messages.filter((m) => !m.regenerating);
+      const { regenerating: _flag, ...restored } = messages[old];
+      return [...messages.slice(0, old), restored];
+    });
     set((state) => {
       const { [chatId]: _ended, ...rest } = state.generatingChats;
       return {
@@ -1894,6 +2224,22 @@ export const useAppStore = create((set, get) => ({
     const ctrl = run?.controller || get().activeAbortController;
     if (!ctrl) return;
     ctrl.abort();
+    if (chatId) {
+      get()._updateChat(chatId, (messages) => {
+        if (!messages.length) return messages;
+        const lastIdx = messages.length - 1;
+        const last = messages[lastIdx];
+        if (last?.role !== 'assistant' || last.regenerating) return messages;
+        return [
+          ...messages.slice(0, lastIdx),
+          { ...last, stopped: true, stoppedAt: new Date().toISOString() },
+        ];
+      });
+      const curUsage = get().tokenUsageByChat?.[chatId];
+      if (curUsage?.isLive) {
+        get()._recordTokenUsage(chatId, { ...curUsage, isLive: false });
+      }
+    }
     if (chatId && run) get()._endRun(chatId, ctrl);
     set({ isGenerating: false, avatarSpeaking: false, activeAbortController: null });
   },
@@ -1919,21 +2265,40 @@ export const useAppStore = create((set, get) => ({
   // Chat progress stage (chat/generationStage.js); null outside a chat answer (the repair flow uses generationStatus).
   generationStage: null,
   generationStageAt: 0,
+  // Optional safe phase label for multi-step (orchestrated) answers; null for ordinary answers.
+  generationPhaseLabel: null,
   stageAttachments: async (files) => {
     if (get().isUploadingAttachments)
       throw new Error('Wait for the current files to finish uploading.');
     const available = MAX_ATTACHMENTS - get().pendingAttachments.length;
     if (files.length > available)
       throw new Error(`Attach at most ${MAX_ATTACHMENTS} files per message.`);
-    const entries = Array.from(files).map((file) => ({
-      clientId: crypto.randomUUID(),
-      name: file.name,
-      size: file.size,
-      file,
-      status: validateAttachment(file) ? 'error' : 'queued',
-      error: validateAttachment(file),
-      progress: 0,
-    }));
+    // Pasted screenshots / images are normalised (name, size) and get a thumbnail preview;
+    // files from a dropped or picked folder keep their folder path.
+    const normalizedFiles = await Promise.all(
+      Array.from(files).map((file) => (isImageFile(file) ? normalizeImageForUpload(file) : file)),
+    );
+    const entries = normalizedFiles.map((file) => {
+      const relativePath = getFileRelativePath(file);
+      const isImg = isImageFile(file);
+      const previewUrl =
+        isImg && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(file)
+          : undefined;
+      return {
+        clientId: crypto.randomUUID(),
+        name: file.name,
+        relativePath: relativePath || undefined,
+        size: file.size,
+        mimeType: file.type || undefined,
+        mediaType: isImg ? 'image' : undefined,
+        previewUrl,
+        file,
+        status: validateAttachment(file) ? 'error' : 'queued',
+        error: validateAttachment(file),
+        progress: 0,
+      };
+    });
     set((state) => ({
       pendingAttachments: [...state.pendingAttachments, ...entries],
       isUploadingAttachments: true,
@@ -1963,13 +2328,17 @@ export const useAppStore = create((set, get) => ({
             // Large files and ZIP/RAR archives: chunked, resumable, indexed in the background.
             result = await uploadResumable(apiService.api, [entry.file], {
               purpose: 'attachment',
+              ...(entry.relativePath ? { relativePaths: [entry.relativePath] } : {}),
               signal: controller.signal,
               onProgress: (p) => p.phase === 'uploading' && onUploadProgress(p.loaded, p.total),
             });
           } else {
             const data = new FormData();
             data.append('purpose', 'attachment');
-            data.append('documents', entry.file);
+            if (entry.relativePath) {
+              data.append('relativePaths', JSON.stringify([entry.relativePath]));
+            }
+            data.append('documents', entry.file, entry.file.name);
             const response = await apiService.documents.upload(
               data,
               (event) => onUploadProgress(event.loaded, event.total),
@@ -2028,12 +2397,20 @@ export const useAppStore = create((set, get) => ({
       }
     } finally {
       set({ isUploadingAttachments: false });
+      get().fetchProfileStats();
     }
   },
   removeAttachment: async (clientId) => {
     const entry = get().pendingAttachments.find((item) => item.clientId === clientId);
     if (!entry) return;
     entry.controller?.abort();
+    if (entry.previewUrl) {
+      try {
+        URL.revokeObjectURL(entry.previewUrl);
+      } catch {
+        /* already released */
+      }
+    }
     set((state) => ({
       pendingAttachments: state.pendingAttachments.filter((item) => item.clientId !== clientId),
     }));
@@ -2069,8 +2446,13 @@ export const useAppStore = create((set, get) => ({
     // Chunked + resumable upload, then background indexing; folder uploads keep their
     // folder paths (webkitRelativePath) so the hierarchy is searchable from chat.
     try {
-      const result = await uploadResumable(apiService.api, Array.from(files), {
+      const list = Array.from(files);
+      // Dropped folders carry their path on the File object (see utils/folderDrop.js).
+      const relativePaths = list.map((file) => getFileRelativePath(file) || file.name);
+      const hasPaths = relativePaths.some((p) => p.includes('/'));
+      const result = await uploadResumable(apiService.api, list, {
         purpose: 'knowledge',
+        ...(hasPaths ? { relativePaths } : {}),
         onProgress: (progress) =>
           progress.phase === 'uploading'
             ? set({
@@ -2083,6 +2465,7 @@ export const useAppStore = create((set, get) => ({
       });
       set({ isUploadingDocs: false, uploadProgress: 100, uploadIndexing: null });
       get().fetchDocuments();
+      get().fetchProfileStats();
       return result;
     } catch (err) {
       set({ isUploadingDocs: false, uploadIndexing: null });
@@ -2228,12 +2611,19 @@ export const useAppStore = create((set, get) => ({
         alwaysOnTop: 'alwaysontop',
       }[key] || key.toLowerCase();
     localStorage.setItem(`chanakya-${storageKey}`, String(value));
+    if (key === 'theme' && typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = value;
+    }
     set((state) => ({
       settings: {
         ...state.settings,
         [key]: value,
       },
     }));
+  },
+  toggleTheme: () => {
+    const next = get().settings.theme === 'dark' ? 'light' : 'dark';
+    get().updateSetting('theme', next);
   },
 }));
 
@@ -2242,7 +2632,25 @@ export const useAppStore = create((set, get) => ({
 // state — `user`, chat history, etc. — gets reset too, rather than leaving
 // the UI showing a "logged in" app shell whose every request now 401s.
 if (typeof window !== 'undefined') {
+  apiService.onActiveOperationsChange?.((count) => {
+    useAppStore.getState().setActiveOperations(count);
+  });
+  let pendingExpiredUnsub = null;
   window.addEventListener('chanakya:session-expired', () => {
-    useAppStore.getState().logout();
+    const state = useAppStore.getState();
+    if (isAppBusy(state)) {
+      if (!pendingExpiredUnsub) {
+        pendingExpiredUnsub = useAppStore.subscribe((nextState) => {
+          if (!isAppBusy(nextState)) {
+            const unsub = pendingExpiredUnsub;
+            pendingExpiredUnsub = null;
+            unsub?.();
+            useAppStore.getState().logout();
+          }
+        });
+      }
+      return;
+    }
+    state.logout();
   });
 }

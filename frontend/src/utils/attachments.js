@@ -1,5 +1,5 @@
 export const DOCUMENT_ACCEPT =
-  '.pdf,.docx,.doc,.pptx,.txt,.md,.csv,.tsv,.xlsx,.xlsm,.xls,.json,.html,.htm,.xml,.log,.yaml,.yml,.zip,.rar';
+  '.pdf,.docx,.doc,.pptx,.ppt,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xlsm,.xls,.json,.jsonl,.ndjson,.html,.htm,.xml,.log,.yaml,.yml,.zip,.rar';
 export const ATTACHMENT_ACCEPT = `${DOCUMENT_ACCEPT},.png,.jpg,.jpeg,.webp`;
 export const MAX_ATTACHMENT_SIZE = 100 * 1024 * 1024;
 export const MAX_IMAGE_ATTACHMENT_SIZE = 10 * 1024 * 1024;
@@ -7,11 +7,12 @@ export const MAX_ATTACHMENTS = 20;
 export const MAX_ARCHIVE_SIZE = 512 * 1024 * 1024;
 const supported = new Set(ATTACHMENT_ACCEPT.split(','));
 export function validateAttachment(file) {
-  const extension = `.${String(file.name).split('.').pop().toLowerCase()}`;
-  if (!supported.has(extension))
+  const parts = String(file.name || '').split('.');
+  const extension = parts.length > 1 ? `.${parts.pop().toLowerCase()}` : '';
+  if (!extension || !supported.has(extension))
     return /\.(png|jpe?g|gif|webp|bmp|tiff?)$/i.test(file.name)
       ? 'Image files require a compatible local vision model. Use screen capture when vision is available.'
-      : 'Supported formats: PDF, DOCX, DOC, PPTX, TXT, Markdown, CSV, TSV, XLSX, XLSM, XLS, JSON, HTML, XML, LOG, YAML, ZIP, RAR, PNG, JPEG and WebP. Images require a compatible local vision model.';
+      : 'Supported formats: PDF, DOCX, DOC, PPTX, PPT, RTF, TXT, Markdown, CSV, TSV, XLSX, XLSM, XLS, JSON, JSONL, HTML, XML, LOG, YAML, ZIP, RAR, PNG, JPEG and WebP. Images require a compatible local vision model.';
   if (!file.size) return 'This file is empty.';
   if (/\.(png|jpe?g|webp)$/i.test(file.name) && file.size > MAX_IMAGE_ATTACHMENT_SIZE)
     return 'This image exceeds the 10 MB upload limit.';

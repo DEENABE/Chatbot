@@ -20,7 +20,13 @@ import { formatNumber } from './deterministic.js';
 
 export { QUERY_CATEGORIES } from './queryClassifier.js';
 export { mergeAnswers, MergeUnavailableError } from './answerMerger.js';
-export { resolveRoleFromModels, roleStatus, recordModelFailure, recordModelSuccess } from './modelRoles.js';
+export {
+  resolveRoleFromModels,
+  resolvePanelModels,
+  roleStatus,
+  recordModelFailure,
+  recordModelSuccess,
+} from './modelRoles.js';
 
 /** A message that is nothing but arithmetic is answered exactly, without a model. */
 export function directAnswer(plan) {
@@ -48,11 +54,14 @@ export function planTurn({
       : null;
   const language = replyLanguage(message);
   const guidance = [
-    teaching ? teachingGuidance(teaching) : categoryGuidance(classification),
+    teaching ? teachingGuidance(teaching) : categoryGuidance(classification, message),
     classification.computed
       ? `COMPUTED RESULT (calculated exactly by the app; use it as-is and never recompute it): ${classification.computed.text}`
       : '',
-    lengthGuidance(classification),
+    // Technical lessons already define their own structured depth; avoid telling the model to cap a lesson to "a few sentences".
+    teaching?.isTechnical && !['quiz', 'exercises', 'recap'].includes(teaching.mode)
+      ? ''
+      : lengthGuidance(classification),
     languageGuidance(language),
   ].filter(Boolean);
   // Images are answered by the vision-capable routed model alone.

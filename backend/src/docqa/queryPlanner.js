@@ -18,7 +18,7 @@ import { compileQuestion, profileTable, repairPlan, normText } from './questionC
 export { toNumber, toDate };
 
 const ANALYTIC_PATTERN =
-  /\b(how many|count|number of|total|sum|average|avg|mean|maximum|max|minimum|min|highest|lowest|largest|smallest|top \d+|bottom \d+|list (all|every|the|of)|all (the )?(employees|people|persons|rows|records|members|students|customers)|show all|who all|between|greater than|less than|more than|above|below|under|after|before|since|group|wise|each|per (company|city|department|location|category|status)|distinct|unique|sort|order by|oldest|newest|latest|earliest|which|who|ethana|ethanai|evlo|evalo|evvalavu|mothama|motham|saraasari|sambalam|ellarum|ellaarum|yaar yaar|list pannu|list kudu|list sollu|list|lists|listing|display|show|ellam|ellaa|ellaam|ellathaiyum|sollu|kaattu|kattu|kudu|mela|keela|kammi|athigam)\b|எத்தனை|மொத்த|பட்டியல்|சராசரி|சம்பளம்/i;
+  /\b(how many|count|number of|total|sum|average|avg|mean|maximum|max|minimum|min|highest|lowest|largest|smallest|top \d+|bottom \d+|rows?\s*#?\d+|records?\s*#?\d+|filter|fliter|list (all|every|the|of|out)|all (the )?(employees|people|persons|rows|records|members|students|customers)|show all|who all|between|greater than|less than|more than|above|below|under|after|before|since|group|wise|each|per (company|city|department|location|category|status)|distinct|unique|sort|order by|oldest|newest|latest|earliest|which|who|ethana|ethanai|evlo|evalo|evvalavu|mothama|motham|saraasari|sambalam|ellarum|ellaarum|yaar yaar|list pannu|list kudu|list sollu|list|lists|listing|display|show|ellam|ellaa|ellaam|ellathaiyum|sollu|kaattu|kattu|kudu|mela|keela|kammi|athigam)\b|எத்தனை|மொத்த|பட்டியல்|சராசரி|சம்பளம்/i;
 
 export function isAnalyticalQuestion(text) {
   return ANALYTIC_PATTERN.test(String(text || ''));
@@ -118,7 +118,8 @@ function matches(cell, op, value) {
 }
 
 // ---------- plan execution ----------
-const MAX_LIST_ROWS = 40;
+const MAX_LIST_ROWS = 100;
+const MAX_EXPLICIT_LIST_ROWS = 500; // when the user explicitly requests a row range or limit
 const MAX_PROJECTED_ROWS = 200; // a one- or two-column list is narrow, so it can be much longer
 const MAX_GROUPS = 100;
 
@@ -288,6 +289,20 @@ export function executePlan(plan, table, rows) {
   const described = [];
   const describedForUser = [];
   let result = rows.map((row, index) => ({ row, index }));
+
+  let hasRowRange = false;
+  if (Array.isArray(plan.rowRange) && plan.rowRange.length >= 2) {
+    const a = Math.max(1, Math.floor(Number(plan.rowRange[0]) || 0));
+    const b = Math.max(1, Math.floor(Number(plan.rowRange[1]) || 0));
+    if (a >= 1 && b >= 1) {
+      const from = Math.min(a, b);
+      const to = Math.max(a, b);
+      hasRowRange = true;
+      result = result.filter(({ index }) => index + 1 >= from && index + 1 <= to);
+      described.push(`rows ${from}..${to}`);
+      describedForUser.push(`Rows ${formatNumber(from)}–${formatNumber(to)}`);
+    }
+  }
 
   for (const filter of filters) {
     if (!filter || typeof filter !== 'object') continue;
@@ -534,8 +549,15 @@ export function executePlan(plan, table, rows) {
     operation === 'list' && Array.isArray(plan.columns)
       ? [...new Set(plan.columns.map((name) => resolveColumn(columns, name)).filter((i) => i >= 0))]
       : [];
-  const rowCap = projected.length ? MAX_PROJECTED_ROWS : MAX_LIST_ROWS;
-  const requested = Number(plan.limit) > 0 ? Math.floor(Number(plan.limit)) : rowCap;
+  const explicitLimit = Number(plan.limit) > 0 ? Math.floor(Number(plan.limit)) : null;
+  const rowCap = hasRowRange
+    ? MAX_EXPLICIT_LIST_ROWS
+    : projected.length
+      ? MAX_PROJECTED_ROWS
+      : explicitLimit
+        ? MAX_EXPLICIT_LIST_ROWS
+        : MAX_LIST_ROWS;
+  const requested = explicitLimit || rowCap;
   const shown = result.slice(0, Math.min(requested, operation === 'count' ? 15 : rowCap));
   if (projected.length && !headline)
     headline = `**${projected.map((i) => columns[i]).join(', ')}** · ${formatNumber(result.length)} row${result.length === 1 ? '' : 's'}${filters.length ? ` of ${formatNumber(rows.length)}` : ''}`;
@@ -623,7 +645,7 @@ function buildSchema(candidates, profiles) {
 
 const PLAN_INSTRUCTIONS = `You convert a user's question about spreadsheet data into ONE JSON query plan.
 Return ONLY JSON with this shape:
-{"table":"T1","filters":[{"column":"<exact column name>","op":"<op>","value":<value>}],"operation":"<operation>","column":"<column for sum/avg/min/max>","groupBy":"<column to group by>","sortBy":"<column or null>","sortDir":"asc|desc","limit":<number or null>,"rank":"top|bottom|null"}
+{"table":"T1","filters":[{"column":"<exact column name>","op":"<op>","value":<value>}],"rowRange":[<startRow>,<endRow>] or null,"operation":"<operation>","column":"<column for sum/avg/min/max>","groupBy":"<column to group by>","sortBy":"<column or null>","sortDir":"asc|desc","limit":<number or null>,"rank":"top|bottom|null"}
 ops: equals, not_equals, contains, in (value = array), gt, gte, lt, lte, between (value = [low, high]), year (value = 2023), month (value = "2024-03"), is_empty, not_empty
 operations: list, count, sum, avg, min, max, group_count, distinct_count
 Rules:

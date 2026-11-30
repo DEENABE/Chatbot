@@ -174,3 +174,28 @@ test('feedback, archive and export work on the shown path and only for the owner
     'a parent from another chat is rejected',
   );
 });
+
+test('emoji reactions: one per user per message, owner only, allowlisted', async () => {
+  const { chatId, a1 } = await twoTurnChat();
+  assert.equal(history.setMessageReaction(a1.id, owner, '🎉'), '🎉');
+  assert.equal(path(chatId)[1].reaction, '🎉');
+  assert.equal(history.setMessageReaction(a1.id, owner, '❤️'), '❤️', 'a new emoji replaces the old');
+  assert.equal(path(chatId)[1].reaction, '❤️');
+  assert.equal(history.setMessageReaction(a1.id, owner, null), null);
+  assert.equal(path(chatId)[1].reaction, null);
+  assert.throws(() => history.setMessageReaction(a1.id, owner, '<script>'), /Unsupported reaction/);
+  assert.throws(() => history.setMessageReaction(a1.id, stranger, '👍'), /not found/);
+});
+
+test('cross-chat recall links text chats only, never chats with uploaded documents', async () => {
+  const text = await twoTurnChat();
+  const withDocs = await twoTurnChat();
+  db.prepare(
+    `INSERT INTO documents (id, userId, name, purpose, conversationId, createdAt)
+     VALUES (?, ?, 'policy.pdf', 'attachment', ?, ?)`,
+  ).run(crypto.randomUUID(), owner, withDocs.chatId, new Date().toISOString());
+  const current = crypto.randomUUID();
+  const ids = history.recentOtherChats(owner, current).map((c) => c.id);
+  assert.ok(ids.includes(text.chatId), 'a text chat is offered');
+  assert.ok(!ids.includes(withDocs.chatId), 'a document chat is not');
+});

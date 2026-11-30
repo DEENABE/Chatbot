@@ -204,7 +204,8 @@ const CONVERSION_PATTERNS = [
   new RegExp(String.raw`${NUMBER}\s*${UNIT}\s*(?:to|in|into|=\s*\?*\s*|as)\s*${UNIT}`, 'i'),
 ];
 // "how many feet in 3 meters"
-const HOW_MANY = new RegExp(String.raw`how\s+many\s+${UNIT}\s+(?:are\s+)?(?:in|is|make)\s+${NUMBER}\s*${UNIT}`, 'i');
+// "how many seconds are there in 3 hours" is the same question.
+const HOW_MANY = new RegExp(String.raw`how\s+many\s+${UNIT}\s+(?:are\s+(?:there\s+)?)?(?:in|is|make)\s+${NUMBER}\s*${UNIT}`, 'i');
 
 /** Exact unit conversion, or null when the message is not one the table covers. */
 export function convertUnits(message) {

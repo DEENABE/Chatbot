@@ -163,6 +163,19 @@ export default function CodingPanel() {
       setContextWindow(contextChoices.at(-1));
   }, [modelContextLimit, contextWindow]);
 
+  const codingBusy = Boolean(
+    busy ||
+      running ||
+      runningWorkspaces.length > 0 ||
+      toolApproval ||
+      approvals.length > 0 ||
+      runtimeInfo?.jobs?.some((job) => ['running', 'starting'].includes(job.status)),
+  );
+  useEffect(() => {
+    useAppStore.getState().setCodingBusy(codingBusy);
+  }, [codingBusy]);
+  useEffect(() => () => useAppStore.getState().setCodingBusy(false), []);
+
   useEffect(() => {
     mounted.current = true;
     return () => {

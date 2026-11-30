@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Camera, LoaderCircle } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import ProfileDetails from './ProfileDetails.jsx';
@@ -18,9 +18,12 @@ function avatarFileError(file) {
 
 export default function ProfileSettings() {
   const user = useAppStore((state) => state.user);
+  const profileStats = useAppStore((state) => state.profileStats);
+  const fetchProfileStats = useAppStore((state) => state.fetchProfileStats);
   const updateProfile = useAppStore((state) => state.updateProfile);
   const uploadAvatar = useAppStore((state) => state.uploadAvatar);
   const removeAvatar = useAppStore((state) => state.removeAvatar);
+  const roleLabel = String(user?.role || '').trim().toLowerCase() === 'admin' ? 'Admin' : 'User';
   const avatarInputRef = useRef(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState('');
@@ -55,6 +58,21 @@ export default function ProfileSettings() {
     email: user?.email || '',
     department: user?.department || '',
   });
+  useEffect(() => {
+    setForm({
+      displayName: user?.displayName || '',
+      email: user?.email || '',
+      department: user?.department || '',
+    });
+  }, [user?.id, user?.displayName, user?.email, user?.department]);
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    fetchProfileStats();
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) fetchProfileStats();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [user?.id, fetchProfileStats]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -118,7 +136,7 @@ export default function ProfileSettings() {
             {user?.displayName || user?.username}
           </h3>
           <p className="mt-0.5 truncate text-xs text-stone-500">
-            @{user?.username} · {user?.role || 'User'}
+            @{user?.username} · {roleLabel}
             {user?.department ? ` · ${user.department}` : ''}
           </p>
           <div className="mt-1 flex gap-3 text-[11px]">
@@ -149,6 +167,22 @@ export default function ProfileSettings() {
           {avatarError}
         </p>
       )}
+      <div className="grid grid-cols-4 gap-2 text-center">
+        {[
+          { label: 'Chats', value: profileStats?.chats ?? 0 },
+          { label: 'Folders', value: profileStats?.folders ?? 0 },
+          { label: 'Docs', value: profileStats?.docs ?? 0 },
+          { label: 'Facts', value: profileStats?.facts ?? 0 },
+        ].map((item) => (
+          <div
+            key={item.label}
+            className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-2 py-2"
+          >
+            <div className="text-sm font-bold tabular-nums">{item.value}</div>
+            <div className="text-[10px] uppercase tracking-wider text-stone-500">{item.label}</div>
+          </div>
+        ))}
+      </div>
       <form onSubmit={save} className="space-y-3">
         {[
           { key: 'displayName', label: 'Display name', max: 100 },

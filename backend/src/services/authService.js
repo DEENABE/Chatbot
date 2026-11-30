@@ -73,7 +73,15 @@ function hashesMatch(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export async function registerUser(username, displayName, password) {
+export const USER_ROLE = 'User';
+export const ADMIN_ROLE = 'Admin';
+
+/** Canonicalizes stored user roles: only Admin accounts keep 'Admin'; all others are 'User'. */
+export function normalizeUserRole(role) {
+  return String(role || '').trim().toLowerCase() === 'admin' ? ADMIN_ROLE : USER_ROLE;
+}
+
+export async function registerUser(username, displayName, password, department = null) {
   if (!isNonEmptyString(username)) {
     throw new AuthError('Username is required.');
   }
@@ -84,6 +92,18 @@ export async function registerUser(username, displayName, password) {
   }
   assertValidPassword(password);
 
+  let cleanDepartment = null;
+  if (department !== null && department !== undefined) {
+    if (typeof department !== 'string') {
+      throw new AuthError('Invalid department.');
+    }
+    const trimmedDept = department.trim();
+    if (trimmedDept.length > 120) {
+      throw new AuthError('Department must be 120 characters or fewer.');
+    }
+    cleanDepartment = trimmedDept || null;
+  }
+
   // Check if user already exists
   const existingUser = db.prepare('SELECT id FROM users WHERE username = ?').get(lowerName);
   if (existingUser) {
@@ -91,13 +111,14 @@ export async function registerUser(username, displayName, password) {
   }
 
   const { hash, salt } = await hashPassword(password);
+  // Self-registration ALWAYS creates a standard 'User' account — never 'Admin' or 'Employee'.
   const user = {
     id: crypto.randomUUID(),
     username: lowerName,
     displayName: displayName?.trim() || lowerName,
     email: null,
-    department: null,
-    role: 'Employee',
+    department: cleanDepartment,
+    role: USER_ROLE,
     permissions: JSON.stringify(['read', 'write']),
     passwordHash: hash,
     salt,
@@ -150,7 +171,7 @@ export async function loginUser(username, password) {
     displayName: user.displayName,
     email: user.email,
     department: user.department,
-    role: user.role,
+    role: normalizeUserRole(user.role),
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
     avatarUpdatedAt: avatarStamp(user.id),
@@ -166,10 +187,81 @@ export async function getUserById(userId) {
     displayName: user.displayName,
     email: user.email,
     department: user.department,
-    role: user.role,
+    role: normalizeUserRole(user.role),
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
     avatarUpdatedAt: avatarStamp(user.id),
+  };
+}
+
+/**
+ * Live per-user workspace statistics and refreshed profile snapshot straight from SQLite.
+ * Strictly scoped to `userId` so every signed-in user sees accurate real-time counts.
+ */
+export async function getUserProfileStats(userId) {
+  const user = await getUserById(userId);
+  if (!user) return null;
+
+  const safeCount = (sql, ...params) => {
+    try {
+      return Number(db.prepare(sql).get(...params)?.count || 0);
+    } catch {
+      return 0;
+    }
+  };
+
+  const chats = safeCount(
+    'SELECT COUNT(*) AS count FROM chats WHERE userId = ? AND archivedAt IS NULL',
+    userId,
+  );
+  const chatFolders = safeCount('SELECT COUNT(*) AS count FROM folders WHERE userId = ?', userId);
+  const workspaceFolders = safeCount(
+    'SELECT COUNT(*) AS count FROM workspaces WHERE userId = ?',
+    userId,
+  );
+
+  // Count distinct uploaded top-level folders (excluding workspace-indexed files already counted above).
+  let uploadedFolders = 0;
+  try {
+    const rows = db
+      .prepare("SELECT metadata FROM documents WHERE userId = ? AND purpose != 'workspace'")
+      .all(userId);
+    const folderNames = new Set();
+    for (const row of rows) {
+      try {
+        const meta = JSON.parse(row.metadata || '{}');
+        const folder =
+          typeof meta.folder === 'string' && meta.folder.trim()
+            ? meta.folder.trim().toLowerCase()
+            : typeof meta.relativePath === 'string' && meta.relativePath.includes('/')
+              ? meta.relativePath.split('/')[0].trim().toLowerCase()
+              : '';
+        if (folder) folderNames.add(folder);
+      } catch {
+        // ignore malformed metadata JSON
+      }
+    }
+    uploadedFolders = folderNames.size;
+  } catch {
+    uploadedFolders = 0;
+  }
+
+  const docs = safeCount('SELECT COUNT(*) AS count FROM documents WHERE userId = ?', userId);
+  const longTermFacts = safeCount(
+    "SELECT COUNT(*) AS count FROM long_term_memories WHERE user_id = ? AND status = 'active'",
+    userId,
+  );
+  const legacyFacts = safeCount('SELECT COUNT(*) AS count FROM memories WHERE userId = ?', userId);
+
+  return {
+    user,
+    stats: {
+      chats,
+      folders: chatFolders + workspaceFolders + uploadedFolders,
+      docs,
+      facts: longTermFacts + legacyFacts,
+    },
+    updatedAt: new Date().toISOString(),
   };
 }
 

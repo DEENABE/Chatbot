@@ -1,0 +1,40 @@
+{
+  "name": "chanakya-doc-chat-rag-backend",
+  "version": "1.0.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE.md",
+  "type": "module",
+  "description": "Localhost/LAN Document Intelligence, RAG, Chat, Chat Memory, and Local Translator API powered by Ollama, IndicTrans2, SQLite, LanceDB, and Python pyworker.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test src/orchestration/*.test.js src/lib/formattingAndReferences.test.js src/docintel/*.test.js src/docqa/*.test.js src/fileagent/*.test.js src/lib/chunking/*.test.js src/services/translation.test.js src/services/vectorPipeline.test.js src/services/workspaceService.test.js src/services/workspacePaths.test.js src/services/licenseService.test.js src/services/auditService.test.js src/middleware/localOrigin.test.js src/routes/enterpriseControls.test.js",
+    "license:keygen": "node scripts/license-cli.mjs keygen",
+    "license:issue": "node scripts/license-cli.mjs issue",
+    "license:verify": "node scripts/license-cli.mjs verify",
+    "license:machine-id": "node scripts/license-cli.mjs machine-id",
+    "router:dataset": "node src/router/ml/dataset/build.js",
+    "router:train": "node src/router/ml/train.js",
+    "router:eval": "node src/router/ml/evaluation.js"
+  },
+  "dependencies": {
+    "@lancedb/lancedb": "^0.18.2",
+    "better-sqlite3": "^13.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^16.4.5",
+    "exceljs": "^3.4.0",
+    "express": "^4.21.0",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^8.3.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.9.0",
+    "multer": "^2.2.0",
+    "pdf-parse": "^1.1.1",
+    "read-excel-file": "^5.8.0",
+    "tesseract.js": "^7.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

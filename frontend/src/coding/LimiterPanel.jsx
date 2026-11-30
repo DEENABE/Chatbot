@@ -202,7 +202,7 @@ export default function LimiterPanel({
       </div>
       {modelRoles?.mode === 'single' && reasonerModel !== 'off' && (
         <p className="cc-empty lim-warn-text">
-          No reasoning model installed. Run <code>ollama pull qwen3:8b</code> to enable planning,
+          No reasoning model installed. Run <code>ollama pull qwen3:14b</code> to enable planning,
           failure analysis and code review.
         </p>
       )}

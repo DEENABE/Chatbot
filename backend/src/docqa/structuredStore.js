@@ -169,6 +169,130 @@ export function buildFtsQuery(text) {
   return tokens.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' OR ');
 }
 
+/** Optimal-string-alignment edit distance, stopping early once it exceeds `max`. */
+export function boundedEditDistance(a, b, max = 2) {
+  if (a === b) return 0;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > max) return max + 1;
+  let prev2 = null;
+  let prev = Array.from({ length: lb + 1 }, (_, j) => j);
+  for (let i = 1; i <= la; i++) {
+    const curr = new Array(lb + 1).fill(max + 1);
+    curr[0] = i;
+    const from = Math.max(1, i - max);
+    const to = Math.min(lb, i + max);
+    let rowMin = curr[0];
+    for (let j = from; j <= to; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let best = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        best = Math.min(best, prev2[j - 2] + 1);
+      }
+      curr[j] = best;
+      if (best < rowMin) rowMin = best;
+    }
+    if (rowMin > max) return max + 1;
+    prev2 = prev;
+    prev = curr;
+  }
+  return prev[lb];
+}
+
+/**
+ * Typo-tolerant match for longer words/proper nouns (e.g. "deenthayalan" / "deenthayala" → "deenathayalan").
+ * Short words (< 6 chars) never fuzzy-match so unrelated common words do not collide.
+ */
+export function fuzzyTokenMatch(queryToken, candidateWord) {
+  const a = String(queryToken || '').toLowerCase();
+  const b = String(candidateWord || '').toLowerCase();
+  if (!a || !b || a.length < 6 || b.length < 5) return false;
+  if (a[0] !== b[0]) return false;
+  const maxDist = Math.max(a.length, b.length) >= 9 ? 2 : 1;
+  if (Math.abs(a.length - b.length) > maxDist) return false;
+  return boundedEditDistance(a, b, maxDist) <= maxDist;
+}
+
+function fuzzyResolveTokens(tokens, userId, documentIds, kind = 'chunks') {
+  const longTokens = tokens.filter((t) => t.length >= 6 && /^[\p{L}\p{N}]+$/u.test(t));
+  if (!longTokens.length) return [];
+  const d = db();
+  const resolved = new Set();
+  const matchedInputs = new Set();
+  const scope = scopeSql(documentIds);
+
+  // 1) Fast scan of extracted entities sharing the same starting character.
+  try {
+    const firstChars = [...new Set(longTokens.map((t) => t[0]))];
+    const likeClauses = firstChars.map(() => 'normalized LIKE ?').join(' OR ');
+    const likeValues = firstChars.map((c) => `${c}%`);
+    const entityRows = d
+      .prepare(
+        `SELECT DISTINCT normalized FROM doc_entities
+         WHERE userId = ?${scope.sql} AND (${likeClauses}) LIMIT 500`,
+      )
+      .all(userId, ...scope.values, ...likeValues);
+    for (const row of entityRows) {
+      const words = String(row.normalized || '').match(/[\p{L}\p{N}]+/gu) || [];
+      for (const t of longTokens) {
+        for (const w of words) {
+          if (w !== t && fuzzyTokenMatch(t, w)) {
+            resolved.add(w);
+            matchedInputs.add(t);
+          }
+        }
+      }
+    }
+  } catch {
+    // Table may be empty in unit tests; fall through to FTS prefix scan.
+  }
+
+  // 2) Bounded 3-char FTS5 prefix scan for any remaining unmatched long tokens (handles rows/non-entities).
+  const remaining = longTokens.filter((t) => !matchedInputs.has(t));
+  if (remaining.length) {
+    const prefixQuery = [...new Set(remaining.map((t) => `"${t.slice(0, 3).replace(/"/g, '""')}"*`))].join(
+      ' OR ',
+    );
+    try {
+      const alias = kind === 'rows' ? 'r.' : 'c.';
+      const ftsScope = scopeSql(documentIds, alias);
+      const texts =
+        kind === 'rows'
+          ? d
+              .prepare(
+                `SELECT r.data AS text FROM doc_rows_fts
+                 JOIN doc_rows r ON r.id = doc_rows_fts.rowid
+                 WHERE doc_rows_fts MATCH ? AND r.userId = ?${ftsScope.sql} LIMIT 40`,
+              )
+              .all(prefixQuery, userId, ...ftsScope.values)
+              .map((r) => r.text)
+          : d
+              .prepare(
+                `SELECT c.text AS text FROM doc_chunks_fts
+                 JOIN doc_chunks c ON c.id = doc_chunks_fts.rowid
+                 WHERE doc_chunks_fts MATCH ? AND c.userId = ?${ftsScope.sql} LIMIT 40`,
+              )
+              .all(prefixQuery, userId, ...ftsScope.values)
+              .map((r) => r.text);
+      for (const text of texts) {
+        const words = String(text || '')
+          .toLowerCase()
+          .match(/[\p{L}\p{N}]{5,}/gu);
+        if (!words) continue;
+        for (const t of remaining) {
+          for (const w of words) {
+            if (w !== t && fuzzyTokenMatch(t, w)) resolved.add(w);
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed FTS fallback probes.
+    }
+  }
+
+  return [...resolved].slice(0, 8);
+}
+
 export function saveDocumentStructure({
   documentId,
   versionId = null,
@@ -358,13 +482,41 @@ export function deleteUserDocumentStructure(userId) {
  * it cleaned them up, or by a crash between saving the structure and registering the document.
  * Startup only: during ingestion a new document's rows exist briefly before its `documents` row.
  */
+const BASE_STRUCTURE_TABLES = [
+  'doc_rows',
+  'doc_tables',
+  'doc_chunks',
+  'doc_parent_chunks',
+  'doc_entities',
+  'doc_relations',
+];
+
 export function pruneOrphanDocumentStructure() {
   const d = db();
   const hasDocuments = d
     .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'documents'")
     .get();
   if (!hasDocuments) return {};
-  return deleteStructureWhere('documentId NOT IN (SELECT id FROM documents)', []);
+  const orphanIds = new Set();
+  for (const table of BASE_STRUCTURE_TABLES) {
+    for (const row of d
+      .prepare(
+        `SELECT DISTINCT documentId FROM ${table} WHERE documentId NOT IN (SELECT id FROM documents)`,
+      )
+      .all()) {
+      if (row.documentId) orphanIds.add(row.documentId);
+    }
+  }
+  if (!orphanIds.size) return {};
+  const removed = {};
+  const ids = [...orphanIds];
+  for (let i = 0; i < ids.length; i += 500) {
+    const batch = ids.slice(i, i + 500);
+    const placeholders = batch.map(() => '?').join(',');
+    const part = deleteStructureWhere(`documentId IN (${placeholders})`, batch);
+    for (const [k, v] of Object.entries(part)) removed[k] = (removed[k] || 0) + v;
+  }
+  return removed;
 }
 
 function parseTable(row) {
@@ -409,9 +561,10 @@ export function documentStructureStats(userId) {
 
 /** Keyword (BM25) search over every spreadsheet / docx-table row. */
 export function searchRows(query, userId, limit = 20, documentIds) {
+  const tokens = keywordTokens(query);
   const match = buildFtsQuery(query);
   if (!match) return [];
-  try {
+  const run = (ftsMatch) => {
     const scope = scopeSql(documentIds, 'r.');
     return db()
       .prepare(
@@ -422,12 +575,34 @@ export function searchRows(query, userId, limit = 20, documentIds) {
          WHERE doc_rows_fts MATCH ? AND r.userId = ?${scope.sql}
          ORDER BY score LIMIT ?`,
       )
-      .all(match, userId, ...scope.values, limit)
+      .all(ftsMatch, userId, ...scope.values, limit)
       .map((row) => ({
         ...row,
         data: JSON.parse(row.data),
         columns: JSON.parse(row.columns),
       }));
+  };
+  try {
+    const exact = run(match);
+    const missing = tokens.filter(
+      (t) =>
+        t.length >= 6 &&
+        !exact.some((r) => `${r.sheet} ${r.data.join(' ')}`.toLowerCase().includes(t)),
+    );
+    if (!missing.length) return exact;
+    const fuzzyTerms = fuzzyResolveTokens(missing, userId, documentIds, 'rows');
+    if (!fuzzyTerms.length) return exact;
+    const fuzzyHits = run(fuzzyTerms.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' OR '));
+    const seen = new Set(exact.map((r) => `${r.tableId}:${r.rowIndex}`));
+    const merged = [...exact];
+    for (const h of fuzzyHits) {
+      const key = `${h.tableId}:${h.rowIndex}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(h);
+      }
+    }
+    return merged.slice(0, limit);
   } catch (error) {
     console.error('[docqa] row search failed:', error.message);
     return [];
@@ -436,9 +611,10 @@ export function searchRows(query, userId, limit = 20, documentIds) {
 
 /** Keyword (BM25) search over text chunks of every document. */
 export function searchTextChunks(query, userId, limit = 8, documentIds) {
+  const tokens = keywordTokens(query);
   const match = buildFtsQuery(query);
   if (!match) return [];
-  try {
+  const run = (ftsMatch) => {
     const scope = scopeSql(documentIds, 'c.');
     return db()
       .prepare(
@@ -449,11 +625,31 @@ export function searchTextChunks(query, userId, limit = 8, documentIds) {
          WHERE doc_chunks_fts MATCH ? AND c.userId = ?${scope.sql}
          ORDER BY score LIMIT ?`,
       )
-      .all(match, userId, ...scope.values, limit)
+      .all(ftsMatch, userId, ...scope.values, limit)
       .map((row) => ({
         ...row,
         sectionHierarchy: row.sectionHierarchy ? JSON.parse(row.sectionHierarchy) : [],
       }));
+  };
+  try {
+    const exact = run(match);
+    const missing = tokens.filter(
+      (t) => t.length >= 6 && !exact.some((c) => String(c.text || '').toLowerCase().includes(t)),
+    );
+    if (!missing.length) return exact;
+    const fuzzyTerms = fuzzyResolveTokens(missing, userId, documentIds, 'chunks');
+    if (!fuzzyTerms.length) return exact;
+    const fuzzyHits = run(fuzzyTerms.map((t) => `"${t.replace(/"/g, '""')}"*`).join(' OR '));
+    const seen = new Set(exact.map((c) => `${c.documentId}:${c.chunkIndex}`));
+    const merged = [...exact];
+    for (const h of fuzzyHits) {
+      const key = `${h.documentId}:${h.chunkIndex}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(h);
+      }
+    }
+    return merged.slice(0, limit);
   } catch (error) {
     console.error('[docqa] chunk search failed:', error.message);
     return [];

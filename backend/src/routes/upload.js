@@ -24,6 +24,7 @@ import {
   getIngestionJob,
   retryIngestionJob,
 } from '../services/ingestionQueue.js';
+import { responseCache } from '../optimization/ResponseCache.js';
 
 const storage = multer.diskStorage({
   destination: config.uploadDir,
@@ -69,6 +70,16 @@ function assertWorkspaceOwner(workspaceId, userId) {
 }
 
 export const uploadRouter = Router();
+uploadRouter.use((request, response, next) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    response.on('finish', () => {
+      if (request.userId && response.statusCode < 400) {
+        responseCache.invalidateUser(request.userId);
+      }
+    });
+  }
+  next();
+});
 uploadRouter.post(
   '/',
   requireAuth,

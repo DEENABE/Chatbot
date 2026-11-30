@@ -6,12 +6,23 @@ import { getDocuments, deleteDocument } from './documentsStore.js';
 import { ValidationError } from '../lib/validate.js';
 import { isValidUuid } from '../lib/validateUuid.js';
 
+function parseProvenance(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function messageRecord(msg) {
   let attachments = [];
   try {
     attachments = JSON.parse(msg.attachments || '[]');
   } catch {}
-  return { ...msg, attachments };
+  return { ...msg, attachments, provenance: parseProvenance(msg.provenance) };
 }
 
 export async function getConversations(userId, { includeArchived = false } = {}) {
@@ -26,6 +37,42 @@ export async function getConversations(userId, { includeArchived = false } = {})
   `,
     )
     .all(userId);
+  if (!chats.length) return [];
+
+  const allMessages = db
+    .prepare(
+      `SELECT m.* FROM messages m JOIN chats c ON c.id = m.chatId
+       WHERE c.userId = ? ${includeArchived ? '' : 'AND c.archivedAt IS NULL'}
+       ORDER BY m.createdAt ASC, m.rowid ASC`,
+    )
+    .all(userId);
+  const messagesByChat = new Map();
+  for (const msg of allMessages) {
+    let list = messagesByChat.get(msg.chatId);
+    if (!list) {
+      list = [];
+      messagesByChat.set(msg.chatId, list);
+    }
+    list.push(msg);
+  }
+
+  const ratings = new Map(
+    db
+      .prepare('SELECT messageId, rating FROM message_feedback WHERE userId = ?')
+      .all(userId)
+      .map((f) => [f.messageId, f.rating]),
+  );
+  let reactions = new Map();
+  try {
+    reactions = new Map(
+      db
+        .prepare('SELECT messageId, emoji FROM message_reactions WHERE userId = ?')
+        .all(userId)
+        .map((r) => [r.messageId, r.emoji]),
+    );
+  } catch {
+    // Older database without the reactions table: messages simply carry none.
+  }
 
   return chats.map((chat) => ({
     id: chat.id,
@@ -37,7 +84,12 @@ export async function getConversations(userId, { includeArchived = false } = {})
     archivedAt: chat.archivedAt || null,
     createdAt: chat.createdAt,
     updatedAt: chat.updatedAt,
-    messages: getMessages(chat.id, { userId }),
+    messages: buildChatMessages(
+      messagesByChat.get(chat.id) || [],
+      chat.currentLeafId,
+      ratings,
+      reactions,
+    ),
   }));
 }
 
@@ -65,32 +117,15 @@ const chatRows = (chatId) =>
     .prepare('SELECT * FROM messages WHERE chatId = ? ORDER BY createdAt ASC, rowid ASC')
     .all(chatId);
 
-/**
- * The chat's current path (what is shown and sent to the model). Each message says how many
- * versions it has (siblings under the same parent) so the UI can switch between them.
- */
-export function getMessages(chatId, { userId = null } = {}) {
-  const rows = chatRows(chatId);
-  const chat = db.prepare('SELECT currentLeafId FROM chats WHERE id = ?').get(chatId);
+function buildChatMessages(rows, currentLeafId, ratings, reactions) {
   const children = new Map();
   for (const row of rows) {
     const key = row.parentId ?? '';
     if (!children.has(key)) children.set(key, []);
     children.get(key).push(row.id);
   }
-  const ratings = new Map(
-    userId
-      ? db
-          .prepare(
-            `SELECT f.messageId, f.rating FROM message_feedback f JOIN messages m ON m.id = f.messageId
-              WHERE m.chatId = ? AND f.userId = ?`,
-          )
-          .all(chatId, userId)
-          .map((f) => [f.messageId, f.rating])
-      : [],
-  );
   const linear = !rows.some((row) => row.parentId != null);
-  return activePath(rows, chat?.currentLeafId).map((msg) => {
+  return activePath(rows, currentLeafId).map((msg) => {
     const siblings = linear ? [msg.id] : children.get(msg.parentId ?? '') || [msg.id];
     return {
       id: msg.id,
@@ -105,8 +140,47 @@ export function getMessages(chatId, { userId = null } = {}) {
       siblingIndex: Math.max(0, siblings.indexOf(msg.id)),
       siblingCount: siblings.length,
       feedback: ratings.get(msg.id) || null,
+      reaction: reactions.get(msg.id) || null,
+      route: msg.route ?? null,
+      provenance: parseProvenance(msg.provenance),
     };
   });
+}
+
+/**
+ * The chat's current path (what is shown and sent to the model). Each message says how many
+ * versions it has (siblings under the same parent) so the UI can switch between them.
+ */
+export function getMessages(chatId, { userId = null } = {}) {
+  const rows = chatRows(chatId);
+  const chat = db.prepare('SELECT currentLeafId FROM chats WHERE id = ?').get(chatId);
+  const ratings = new Map(
+    userId
+      ? db
+          .prepare(
+            `SELECT f.messageId, f.rating FROM message_feedback f JOIN messages m ON m.id = f.messageId
+              WHERE m.chatId = ? AND f.userId = ?`,
+          )
+          .all(chatId, userId)
+          .map((f) => [f.messageId, f.rating])
+      : [],
+  );
+  let reactions = new Map();
+  if (userId)
+    try {
+      reactions = new Map(
+        db
+          .prepare(
+            `SELECT r.messageId, r.emoji FROM message_reactions r JOIN messages m ON m.id = r.messageId
+              WHERE m.chatId = ? AND r.userId = ?`,
+          )
+          .all(chatId, userId)
+          .map((r) => [r.messageId, r.emoji]),
+      );
+    } catch {
+      // Older database without the reactions table: messages simply carry none.
+    }
+  return buildChatMessages(rows, chat?.currentLeafId, ratings, reactions);
 }
 
 function ownedChat(conversationId, userId) {
@@ -165,8 +239,8 @@ export function forkConversation(conversationId, messageId, userId) {
   const now = new Date().toISOString();
   const title = `${String(chat.title || 'Conversation').slice(0, 70)} (branch)`;
   const insert = db.prepare(
-    `INSERT INTO messages (id, chatId, role, content, sources, createdAt, attachments, route, parentId)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO messages (id, chatId, role, content, sources, createdAt, attachments, route, parentId, provenance)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   db.transaction(() => {
     db.prepare(
@@ -186,6 +260,7 @@ export function forkConversation(conversationId, messageId, userId) {
         msg.attachments,
         msg.route ?? null,
         parent,
+        msg.provenance ?? null,
       );
       parent = copy;
     }
@@ -222,6 +297,32 @@ export function setMessageFeedback(messageId, userId, { rating, comment = '' }) 
     new Date().toISOString(),
   );
   return rating;
+}
+
+/** Emoji the chat offers as reactions; anything else is refused. */
+export const MESSAGE_REACTIONS = Object.freeze(['👍', '❤️', '😂', '😮', '😢', '🎉', '🙏', '🔥']);
+
+/** One emoji reaction per user on a message; `emoji` null removes it. */
+export function setMessageReaction(messageId, userId, emoji) {
+  const owned = db
+    .prepare(
+      'SELECT 1 FROM messages m JOIN chats c ON c.id = m.chatId WHERE m.id = ? AND c.userId = ?',
+    )
+    .get(messageId, userId);
+  if (!owned) throw new ValidationError('Message not found.');
+  if (emoji === null) {
+    db.prepare('DELETE FROM message_reactions WHERE messageId = ? AND userId = ?').run(
+      messageId,
+      userId,
+    );
+    return null;
+  }
+  if (!MESSAGE_REACTIONS.includes(emoji)) throw new ValidationError('Unsupported reaction.');
+  db.prepare(
+    `INSERT INTO message_reactions (messageId, userId, emoji, updatedAt) VALUES (?, ?, ?, ?)
+     ON CONFLICT(messageId, userId) DO UPDATE SET emoji = excluded.emoji, updatedAt = excluded.updatedAt`,
+  ).run(messageId, userId, emoji, new Date().toISOString());
+  return emoji;
 }
 
 /** The current path as Markdown or JSON, for saving outside the app. */
@@ -310,6 +411,7 @@ export function previousTurn(userId, conversationId) {
 /**
  * This user's chats other than `excludeChatId` active in the last `days` days, newest first, each
  * with its latest user/assistant messages (oldest first). Used for cross-chat recall (earlierChats.js).
+ * Only text chats are linked: a chat with uploaded documents is never offered to another chat.
  */
 export function recentOtherChats(
   userId,
@@ -321,9 +423,14 @@ export function recentOtherChats(
   const rows = db
     .prepare(
       `SELECT id, title, updatedAt FROM chats
-       WHERE userId = ? AND id != ? AND updatedAt >= ? ORDER BY updatedAt DESC LIMIT ?`,
+       WHERE userId = ? AND id != ? AND updatedAt >= ?
+         AND id NOT IN (
+           SELECT conversationId FROM documents
+           WHERE userId = ? AND purpose = 'attachment' AND conversationId IS NOT NULL
+         )
+       ORDER BY updatedAt DESC LIMIT ?`,
     )
-    .all(userId, excludeChatId || '', since, chats);
+    .all(userId, excludeChatId || '', since, userId, chats);
   const latest = db.prepare(
     `SELECT role, content FROM messages WHERE chatId = ? AND role IN ('user','assistant')
      ORDER BY createdAt DESC LIMIT ?`,
@@ -348,6 +455,8 @@ export async function appendHistory(entry, userId) {
     parentId,
     // CHAT-01: re-answer an existing user message; the new answer becomes its sibling version.
     regenerate = false,
+    // Enterprise Phase 1: structured answer source provenance metadata (mode, scope, files, multiModel, selfCorrected).
+    provenance = null,
   } = entry;
   const now = new Date().toISOString();
   if (userMessageId && (role !== 'user' || !isValidUuid(userMessageId)))
@@ -362,15 +471,21 @@ export async function appendHistory(entry, userId) {
       if (
         existing.userId !== userId ||
         existing.chatId !== conversationId ||
-        existing.role !== 'user' ||
-        existing.content !== content
+        existing.role !== 'user'
+      ) {
+        throw new ValidationError('Message does not belong to this conversation.');
+      }
+      if (
+        !regenerate &&
+        String(existing.content || '').trim() !== String(content || '').trim()
       ) {
         throw new ValidationError('Message does not belong to this conversation.');
       }
       const saved = messageRecord(existing);
       if (
+        !regenerate &&
         JSON.stringify(saved.attachments.map((a) => a.id).sort()) !==
-        JSON.stringify([...new Set(attachmentIds)].sort())
+          JSON.stringify([...new Set(attachmentIds)].sort())
       ) {
         throw new ValidationError('Attachments do not match the original message.');
       }
@@ -437,10 +552,11 @@ export async function appendHistory(entry, userId) {
 
     // 3. Insert message
     const attached = claimAttachments(attachmentIds, userId, conversationId);
+    const provenanceStr = provenance && typeof provenance === 'object' ? JSON.stringify(provenance) : null;
     db.prepare(
       `
-    INSERT INTO messages (id, chatId, role, content, sources, createdAt,attachments,route,parentId)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO messages (id, chatId, role, content, sources, createdAt,attachments,route,parentId,provenance)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     ).run(
       messageId,
@@ -452,6 +568,7 @@ export async function appendHistory(entry, userId) {
       JSON.stringify(attached),
       ['document', 'general', 'hybrid'].includes(route) ? route : null,
       parent,
+      provenanceStr,
     );
     db.prepare('UPDATE chats SET currentLeafId = ? WHERE id = ?').run(messageId, conversationId);
     return attached;
@@ -479,15 +596,26 @@ export async function appendHistory(entry, userId) {
     }
   }
 
-  return {
-    id: messageId,
-    chatId: conversationId,
-    role,
-    content,
-    sources: sourcesStr,
-    attachments,
-    createdAt: now,
-  };
+  const hydrated = getMessages(conversationId, { userId }).find((m) => m.id === messageId);
+  return (
+    hydrated || {
+      id: messageId,
+      chatId: conversationId,
+      role,
+      content,
+      sources: sourcesStr,
+      attachments,
+      createdAt: now,
+      parentId: null,
+      siblingIds: [messageId],
+      siblingIndex: 0,
+      siblingCount: 1,
+      feedback: null,
+      reaction: null,
+      route: ['document', 'general', 'hybrid'].includes(route) ? route : null,
+      provenance: parseProvenance(provenance),
+    }
+  );
 }
 
 export async function deleteConversation(conversationId, userId) {
@@ -495,6 +623,14 @@ export async function deleteConversation(conversationId, userId) {
     (doc) => doc.id,
   );
   db.prepare('DELETE FROM chats WHERE id = ? AND userId = ?').run(conversationId, userId);
+  for (const id of attachmentIds) await deleteDocument(id, userId);
+}
+
+export async function deleteAllConversations(userId) {
+  const attachmentIds = (await getDocuments(userId, { purpose: 'attachment' })).map(
+    (doc) => doc.id,
+  );
+  db.prepare('DELETE FROM chats WHERE userId = ?').run(userId);
   for (const id of attachmentIds) await deleteDocument(id, userId);
 }
 

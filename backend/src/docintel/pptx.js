@@ -1,4 +1,5 @@
 import { zip } from '../fileagent/writers.js';
+import { inlineRuns } from '../fileagent/documents.js';
 import { CHART_CONTENT_TYPE, CHART_REL_TYPE, CHART_URI, chartXml, normalizeChart } from './charts.js';
 import { DocIntelError } from './errors.js';
 import { display } from './values.js';
@@ -38,8 +39,19 @@ const esc = (s) =>
 const NS =
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
 
-const run = (text, { size = 1800, bold = false, color = '1F2328' } = {}) =>
-  `<a:r><a:rPr lang="en-US" sz="${size}"${bold ? ' b="1"' : ''} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Segoe UI"/><a:cs typeface="Nirmala UI"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
+const run = (text, { size = 1800, bold = false, italic = false, color = '1F2328' } = {}) =>
+  `<a:r><a:rPr lang="en-US" sz="${size}"${bold ? ' b="1"' : ''}${italic ? ' i="1"' : ''} dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="Segoe UI"/><a:cs typeface="Nirmala UI"/></a:rPr><a:t>${esc(text)}</a:t></a:r>`;
+
+const richRuns = (text, opts = {}) =>
+  inlineRuns(text)
+    .map((r) =>
+      run(r.text, {
+        ...opts,
+        bold: opts.bold || r.bold,
+        italic: opts.italic || r.italic,
+      }),
+    )
+    .join('');
 
 function textBox(id, name, { x, y, cx, cy }, paragraphs, { anchor = 't' } = {}) {
   return (
@@ -58,17 +70,17 @@ const BODY = { x: M, y: 1300000, cx: W - 2 * M, cy: H - 1300000 - 500000 };
 function tableFrame(id, columns, rows) {
   const colW = Math.floor(BODY.cx / columns.length);
   const rowH = 370840;
-  const cell = (text, header) =>
-    `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p>${run(String(text).slice(0, 80), { size: header ? 1200 : 1100, bold: header })}</a:p></a:txBody><a:tcPr marL="68580" marR="68580" marT="34290" marB="34290">` +
-    ['lnL', 'lnR', 'lnT', 'lnB'].map((l) => `<a:${l} w="6350"><a:solidFill><a:srgbClr val="A6A6A6"/></a:solidFill></a:${l}>`).join('') +
-    `${header ? '<a:solidFill><a:srgbClr val="D9E2F3"/></a:solidFill>' : ''}</a:tcPr></a:tc>`;
-  const tr = (values, header) => `<a:tr h="${rowH}">${values.map((v) => cell(display(v), header)).join('')}</a:tr>`;
+  const cell = (text, header, zebra) =>
+    `<a:tc><a:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p>${run(String(text).slice(0, 80), { size: header ? 1200 : 1100, bold: header, color: header ? 'FFFFFF' : '1F2328' })}</a:p></a:txBody><a:tcPr marL="68580" marR="68580" marT="34290" marB="34290">` +
+    ['lnL', 'lnR', 'lnT', 'lnB'].map((l) => `<a:${l} w="6350"><a:solidFill><a:srgbClr val="${header ? '1F3864' : 'D0D7DE'}"/></a:solidFill></a:${l}>`).join('') +
+    `${header ? '<a:solidFill><a:srgbClr val="1F3864"/></a:solidFill>' : zebra ? '<a:solidFill><a:srgbClr val="F7F9FC"/></a:solidFill>' : '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>'}</a:tcPr></a:tc>`;
+  const tr = (values, header, ri = 0) => `<a:tr h="${rowH}">${values.map((v) => cell(display(v), header, !header && ri % 2 === 1)).join('')}</a:tr>`;
   return (
     `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="Table ${id}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>` +
     `<p:xfrm><a:off x="${BODY.x}" y="${BODY.y}"/><a:ext cx="${colW * columns.length}" cy="${rowH * (rows.length + 1)}"/></p:xfrm>` +
     `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>${columns.map(() => `<a:gridCol w="${colW}"/>`).join('')}</a:tblGrid>` +
     tr(columns, true) +
-    rows.map((r) => tr(columns.map((_, i) => r[i]), false)).join('') +
+    rows.map((r, ri) => tr(columns.map((_, i) => r[i]), false, ri)).join('') +
     `</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`
   );
 }
@@ -155,12 +167,12 @@ function slideXml(slide, index, chartRelId) {
           BODY,
           slide.bullets.map(
             (b) =>
-              `<a:p><a:pPr marL="342900" indent="-342900"><a:spcBef><a:spcPts val="600"/></a:spcBef><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${run(b.slice(0, 400), { size: 2000 })}</a:p>`,
+              `<a:p><a:pPr marL="342900" indent="-342900"><a:spcBef><a:spcPts val="700"/></a:spcBef><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>${richRuns(b.slice(0, 400), { size: 1900 })}</a:p>`,
           ),
         ),
       );
     else if (slide.kind === 'text')
-      shapes.push(textBox(4, 'Body', BODY, slide.text.split('\n').map((p) => `<a:p><a:pPr><a:spcAft><a:spcPts val="600"/></a:spcAft></a:pPr>${run(p, { size: 1600 })}</a:p>`)));
+      shapes.push(textBox(4, 'Body', BODY, slide.text.split('\n').map((p) => `<a:p><a:pPr><a:spcAft><a:spcPts val="700"/></a:spcAft></a:pPr>${richRuns(p, { size: 1650 })}</a:p>`)));
     else if (slide.kind === 'table') shapes.push(tableFrame(4, slide.columns, slide.rows));
     else if (slide.kind === 'chart') {
       shapes.push(chartFrame(4, chartRelId));

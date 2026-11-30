@@ -1,5 +1,13 @@
 import ExcelJS from 'exceljs';
-import { toDocx, htmlToPdf as browserHtmlToPdf, findBrowser } from '../fileagent/documents.js';
+import {
+  toDocx,
+  htmlToPdf as browserHtmlToPdf,
+  findBrowser,
+  DOCUMENT_HTML_CSS,
+  inlineHtml,
+  renderHtmlTable,
+  isWideTableBlocks,
+} from '../fileagent/documents.js';
 import { toCsv } from '../fileagent/writers.js';
 import { DocIntelError } from './errors.js';
 import { display, exactSum, toNumber } from './values.js';
@@ -7,23 +15,32 @@ import { sofficeConvert, findSoffice } from './libreoffice.js';
 import { electronHtmlToPdf, findElectronPrinter } from '../fileagent/electronPdf.js';
 import { chartSvg } from './charts.js';
 import { writePptx } from './pptx.js';
+import {
+  normalizeDocumentBlocks,
+  stripDuplicateTitleHeading,
+} from '../lib/documentFormatter.js';
+import { stripInlineRefs } from '../lib/cleanReferences.js';
+import { diagramToSvg, diagramToPlainText } from '../lib/diagramRenderer.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 /**
- * DocumentGenerationEngine: writes XLSX / DOCX / PDF / CSV / JSON / TXT / HTML
- * from validated structured content. Content model ("blocks"):
- *   { type: 'heading', level, text } | { type: 'paragraph', text, italic? }
- *   { type: 'bullets', items } | { type: 'table', columns, rows }
- *   { type: 'chart', chartType?, title, labels, values | series, labelTitle?, valueTitle? } | { type: 'pagebreak' }
- *   (chartType: bar | line | pie | area | scatter | histogram — see charts.js)
- * Sheets for XLSX: { name, columns, rows, totals?: string[] (column names to total), types? }
+ * DocumentGenerationEngine: writes XLSX / DOCX / PDF / PPTX / CSV / JSON / TXT / HTML
+ * from validated structured content with executive styling and zero reference clutter.
  */
 
 // ----------------------------------------------------------------- XLSX
 
-const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E2F3' } };
+const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3864' } };
+const ZEBRA_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF7F9FC' } };
+const TOTAL_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF7' } };
+const CELL_BORDER = {
+  top: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+  left: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+  bottom: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+  right: { style: 'thin', color: { argb: 'FFD0D7DE' } },
+};
 
 function excelSheetName(name, used) {
   let base =
@@ -40,18 +57,13 @@ function excelSheetName(name, used) {
 const cellOut = (v) => {
   if (v === null || v === undefined) return null;
   if (v instanceof Date || typeof v === 'number' || typeof v === 'boolean') return v;
-  return String(v).slice(0, 32_767);
+  return stripInlineRefs(String(v)).slice(0, 32_767);
 };
 
-/**
- * @param {{ sheets: Array<{name, columns, rows: any[][], totals?: string[], notes?: string[]}>, creator?: string }} spec
- * Totals rows use real SUM formulas *and* store the computed result, so the
- * file shows the right value even before Excel recalculates.
- */
 export async function writeXlsx(spec) {
   const wb = new ExcelJS.Workbook();
   wb.creator = spec.creator || 'Chanakya AI';
-  wb.created = new Date(0); // deterministic output for tests and verification
+  wb.created = new Date(0);
   wb.modified = new Date(0);
   const used = new Set();
   const totalsInfo = [];
@@ -59,10 +71,25 @@ export async function writeXlsx(spec) {
     const ws = wb.addWorksheet(excelSheetName(sheet.name, used), {
       views: [{ state: 'frozen', ySplit: 1 }],
     });
-    ws.addRow(sheet.columns.map(String));
-    ws.getRow(1).font = { bold: true };
-    ws.getRow(1).eachCell((c) => (c.fill = HEADER_FILL));
-    for (const r of sheet.rows) ws.addRow(sheet.columns.map((_, i) => cellOut(r[i])));
+    ws.addRow(sheet.columns.map((c) => stripInlineRefs(String(c))));
+    const headerRow = ws.getRow(1);
+    headerRow.height = 24;
+    headerRow.font = { name: 'Segoe UI', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+    headerRow.alignment = { vertical: 'middle', wrapText: true };
+    headerRow.eachCell((c) => {
+      c.fill = HEADER_FILL;
+      c.border = CELL_BORDER;
+    });
+    for (const [ri, r] of sheet.rows.entries()) {
+      const row = ws.addRow(sheet.columns.map((_, i) => cellOut(r[i])));
+      row.font = { name: 'Segoe UI', size: 10, color: { argb: 'FF1F2328' } };
+      row.alignment = { vertical: 'middle', wrapText: true };
+      row.eachCell({ includeEmpty: true }, (c, colNumber) => {
+        if (colNumber > sheet.columns.length) return;
+        if (ri % 2 === 1) c.fill = ZEBRA_FILL;
+        c.border = CELL_BORDER;
+      });
+    }
     const last = sheet.rows.length + 1;
     if (sheet.columns.length)
       ws.autoFilter = {
@@ -74,12 +101,21 @@ export async function writeXlsx(spec) {
         String(c).length,
         ...sheet.rows.slice(0, 300).map((r) => display(r[i]).length),
       );
-      ws.getColumn(i + 1).width = Math.min(60, Math.max(8, longest + 2));
+      ws.getColumn(i + 1).width = Math.min(55, Math.max(11, longest + 3));
     });
     if (sheet.totals?.length && sheet.rows.length) {
       const totalRow = ws.getRow(last + 1);
+      totalRow.height = 22;
       totalRow.getCell(1).value = 'Total';
-      totalRow.font = { bold: true };
+      totalRow.font = { name: 'Segoe UI', size: 10, bold: true, color: { argb: 'FF1F3864' } };
+      for (let ci = 1; ci <= sheet.columns.length; ci++) {
+        const cell = totalRow.getCell(ci);
+        cell.fill = TOTAL_FILL;
+        cell.border = {
+          ...CELL_BORDER,
+          top: { style: 'medium', color: { argb: 'FF1F3864' } },
+        };
+      }
       for (const name of sheet.totals) {
         const idx = sheet.columns.indexOf(name);
         if (idx < 0) continue;
@@ -99,7 +135,7 @@ export async function writeXlsx(spec) {
     }
     if (sheet.notes?.length) {
       const start = ws.rowCount + 2;
-      sheet.notes.forEach((n, i) => (ws.getCell(start + i, 1).value = n));
+      sheet.notes.forEach((n, i) => (ws.getCell(start + i, 1).value = stripInlineRefs(n)));
     }
   }
   if (!spec.sheets.length) wb.addWorksheet('Sheet1');
@@ -115,9 +151,7 @@ const esc = (s) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-const inline = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
 
-/** Horizontal bar chart as inline SVG (no scripts, prints exactly). */
 export function barChartSvg({ title, labels, values }) {
   const nums = values.map((v) => toNumber(v) ?? 0);
   const max = Math.max(1, ...nums.map(Math.abs));
@@ -136,67 +170,93 @@ export function barChartSvg({ title, labels, values }) {
 }
 
 export function blocksToHtml({ title, blocks, header, footer = true }) {
+  const cleanTitle = stripInlineRefs(title || '');
+  const cleanHeader = stripInlineRefs(header || '');
+  const cleanBlocks = stripDuplicateTitleHeading(normalizeDocumentBlocks(blocks), cleanTitle);
   const body = [];
-  if (title) body.push(`<h1 class="title">${esc(title)}</h1>`);
-  for (const b of blocks) {
+  if (cleanTitle) body.push(`<h1 class="title">${esc(cleanTitle)}</h1>`);
+  for (const b of cleanBlocks) {
     if (b.type === 'heading')
       body.push(
-        `<h${Math.min(6, (b.level || 1) + 1)}>${inline(b.text)}</h${Math.min(6, (b.level || 1) + 1)}>`,
+        `<h${Math.min(6, (b.level || 1) + 1)}>${inlineHtml(b.text)}</h${Math.min(6, (b.level || 1) + 1)}>`,
       );
     else if (b.type === 'paragraph')
-      body.push(`<p${b.italic ? ' class="note"' : ''}>${inline(b.text)}</p>`);
-    else if (b.type === 'bullets')
-      body.push(`<ul>${b.items.map((i) => `<li>${inline(i)}</li>`).join('')}</ul>`);
-    else if (b.type === 'table')
+      body.push(`<p${b.italic ? ' class="note"' : ''}>${inlineHtml(b.text)}</p>`);
+    else if (b.type === 'callout')
+      body.push(`<blockquote class="callout">${inlineHtml(b.text)}</blockquote>`);
+    else if (b.type === 'kv' && b.pairs?.length)
       body.push(
-        `<table><thead><tr>${b.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${b.rows.map((r) => `<tr>${b.columns.map((_, i) => `<td>${esc(display(r[i]))}</td>`).join('')}</tr>`).join('')}</tbody></table>`,
+        `<table class="kv-table"><tbody>${b.pairs
+          .map(({ key, value }) => `<tr><td class="kv-key">${esc(key)}</td><td class="kv-val">${inlineHtml(value)}</td></tr>`)
+          .join('')}</tbody></table>`,
       );
+    else if (b.type === 'bullets')
+      body.push(`<ul>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ul>`);
+    else if (b.type === 'numbered')
+      body.push(`<ol>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ol>`);
+    else if (b.type === 'table')
+      body.push(renderHtmlTable(b.columns, b.rows, display));
     else if (b.type === 'chart') {
       let svg = null;
       try {
         svg = chartSvg(b);
       } catch {
-        svg = null; // no numeric data: nothing is drawn rather than an empty chart
+        svg = null;
       }
       if (svg) body.push(`<figure>${svg}</figure>`);
-    }
-    else if (b.type === 'code') body.push(`<pre class="code">${esc(b.text)}</pre>`);
+    } else if (b.type === 'diagram') {
+      const svg = diagramToSvg(b);
+      if (svg) body.push(`<figure class="diagram-figure">${svg}</figure>`);
+    } else if (b.type === 'code') body.push(`<pre class="code">${esc(b.text)}</pre>`);
+    else if (b.type === 'divider') body.push('<hr class="divider"/>');
     else if (b.type === 'pagebreak') body.push('<div class="pb"></div>');
   }
-  const headerCss = header
-    ? `@top-right { content: "${String(header)
+  const headerCss = cleanHeader
+    ? `@top-right { content: "${String(cleanHeader)
         .replace(/["\\\n]/g, ' ')
-        .slice(0, 80)}"; font-size: 8pt; color: #666; }`
+        .slice(0, 80)}"; font-size: 8pt; color: #64748b; }`
     : '';
   const footerCss = footer
-    ? '@bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #666; }'
+    ? '@bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #64748b; }'
     : '';
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title || 'Document')}</title><style>
-@page { size: A4; margin: 18mm 16mm 20mm; ${headerCss} ${footerCss} }
-body { font-family: "Segoe UI", "Nirmala UI", "Latha", "Noto Sans Tamil", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #1f2328; }
-h1.title { font-size: 21pt; color: #1f3864; margin: 0 0 12pt; border-bottom: 2px solid #2f5496; padding-bottom: 6pt; }
-h2 { font-size: 15pt; color: #2f5496; margin: 16pt 0 6pt; } h3 { font-size: 12.5pt; color: #2f5496; margin: 12pt 0 4pt; } h4,h5,h6 { font-size: 11pt; color: #1f3864; margin: 10pt 0 4pt; }
-p { margin: 0 0 7pt; } p.note { color: #57606a; font-style: italic; } ul { margin: 0 0 8pt 18pt; padding: 0; } li { margin: 0 0 3pt; }
-table { border-collapse: collapse; width: 100%; margin: 6pt 0 12pt; font-size: 8.5pt; } thead { display: table-header-group; } tr { page-break-inside: avoid; }
-th { background: #d9e2f3; text-align: left; } th, td { border: 1px solid #a6a6a6; padding: 3pt 5pt; vertical-align: top; }
-tbody tr:nth-child(even) td { background: #f6f8fa; } figure { margin: 8pt 0 12pt; page-break-inside: avoid; } .pb { page-break-after: always; }
-pre.code { font-family: Consolas, "Courier New", monospace; font-size: 9pt; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 4pt; padding: 6pt 8pt; white-space: pre-wrap; word-break: break-word; margin: 4pt 0 10pt; }
-</style></head><body>${body.join('\n')}</body></html>`;
+  const layout = isWideTableBlocks(cleanBlocks, display);
+  const tableFont = layout.maxCols >= 12 ? '6pt' : layout.maxCols >= 9 ? '7pt' : '7.5pt';
+  const wideCss = layout.landscape
+    ? `@page { size: A4 landscape; margin: 10mm 8mm 12mm; ${headerCss} ${footerCss} }\ntable:not(.kv-table) { table-layout: fixed; width: 100%; font-size: ${tableFont}; line-height: 1.25; }\ntable:not(.kv-table) th, table:not(.kv-table) td { vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; padding: 2.5pt 4pt; }\ntr { page-break-inside: avoid; break-inside: avoid; }`
+    : `@page { ${headerCss} ${footerCss} }\ntable:not(.kv-table) { table-layout: fixed; width: 100%; }\ntable:not(.kv-table) th, table:not(.kv-table) td { vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; }`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(cleanTitle || 'Document')}</title><style>${DOCUMENT_HTML_CSS}\n${wideCss}\n</style></head><body>${body.join('\n')}</body></html>`;
 }
 
 /** Plain text / Markdown rendering of blocks. */
 export function blocksToText({ title, blocks }, { markdown = false } = {}) {
-  const out = title ? [markdown ? `# ${title}` : title.toUpperCase()] : [];
-  for (const b of blocks) {
+  const fmt = (s) => (markdown ? String(s ?? '') : String(s ?? '').replace(/\*\*([^*]+)\*\*/g, '$1'));
+  const cleanTitle = fmt(stripInlineRefs(title || ''));
+  const cleanBlocks = stripDuplicateTitleHeading(normalizeDocumentBlocks(blocks), cleanTitle);
+  const out = cleanTitle
+    ? [markdown ? `# ${cleanTitle}` : `${cleanTitle.toUpperCase()}\n${'='.repeat(Math.min(72, cleanTitle.length))}`]
+    : [];
+  for (const b of cleanBlocks) {
     if (b.type === 'heading')
       out.push(
         markdown
           ? `${'#'.repeat(Math.min(6, (b.level || 1) + 1))} ${b.text}`
-          : `\n${b.text}\n${'-'.repeat(Math.min(60, b.text.length))}`,
+          : `\n${fmt(b.text)}\n${'-'.repeat(Math.min(60, fmt(b.text).length))}`,
       );
-    else if (b.type === 'paragraph') out.push(b.text);
+    else if (b.type === 'paragraph') out.push(fmt(b.text));
+    else if (b.type === 'callout') out.push(markdown ? `> ${b.text}` : `  | ${fmt(b.text)}`);
+    else if (b.type === 'kv' && b.pairs?.length)
+      out.push(
+        b.pairs
+          .map(({ key, value }) =>
+            markdown ? `- **${key}:** ${value}` : `${fmt(key)}: ${fmt(value)}`,
+          )
+          .join('\n'),
+      );
     else if (b.type === 'code') out.push(markdown ? `\`\`\`\n${b.text}\n\`\`\`` : b.text);
-    else if (b.type === 'bullets') out.push(b.items.map((i) => `- ${i}`).join('\n'));
+    else if (b.type === 'bullets') out.push(b.items.map((i) => `- ${fmt(i)}`).join('\n'));
+    else if (b.type === 'numbered')
+      out.push(b.items.map((item, i) => `${i + 1}. ${fmt(item)}`).join('\n'));
+    else if (b.type === 'divider') out.push('---');
     else if (b.type === 'table')
       out.push(
         [
@@ -220,6 +280,9 @@ export function blocksToText({ title, blocks }, { markdown = false } = {}) {
               (l, i) => `  ${l}: ${series.map((s) => display(s.values?.[i])).join(' / ')}`,
             );
       out.push(`${b.title || 'Chart'}:\n${lines.join('\n')}`);
+    } else if (b.type === 'diagram') {
+      const text = diagramToPlainText(b, { markdown });
+      if (text) out.push(text);
     }
   }
   return `${out.join('\n\n')}\n`;
@@ -227,17 +290,11 @@ export function blocksToText({ title, blocks }, { markdown = false } = {}) {
 
 // ------------------------------------------------------------------ PDF
 
-/**
- * HTML → PDF. Order: Edge/Chrome → the app's built-in Chromium (Electron, always
- * present in the desktop app) → LibreOffice. All keep Tamil shaping except
- * LibreOffice's occasional font fallback. Throws CONVERTER_MISSING only when
- * every engine is unavailable or failed — nothing is ever renamed to .pdf.
- */
 export async function htmlToPdfLocal(
   html,
   {
     signal,
-    browser = findBrowser(),
+    browser,
     soffice = findSoffice(),
     electron = findElectronPrinter(),
     pdfFromHtml = browserHtmlToPdf,
@@ -245,9 +302,14 @@ export async function htmlToPdfLocal(
   } = {},
 ) {
   const tried = [];
-  if (browser) {
-    tried.push('Edge/Chrome');
-    const pdf = await pdfFromHtml(html, { browser, electron: false }).catch(() => null);
+  const effectiveBrowser = browser === undefined ? findBrowser() : browser;
+  if (effectiveBrowser) {
+    tried.push('Chrome/Edge');
+    const pdf = await pdfFromHtml(html, {
+      ...(browser !== undefined ? { browser } : {}),
+      electron: false,
+      signal,
+    }).catch(() => null);
     if (pdf) return { buffer: pdf, engine: 'browser' };
   }
   if (electron) {
@@ -280,55 +342,88 @@ export async function htmlToPdfLocal(
   );
 }
 
-/** Content blocks → slide deck: headings open slides; text, bullets, tables and charts follow. */
+/** Content blocks → slide deck: headings open slides; structured points, tables, stats and charts follow. */
 export function blocksToDeck({ title, blocks, subtitle = '' }) {
-  const slides = [{ kind: 'title', title: title || 'Presentation', subtitle }];
-  let heading = title || '';
+  const cleanTitle = stripInlineRefs(title || 'Presentation');
+  const cleanSubtitle = stripInlineRefs(subtitle || '');
+  const cleanBlocks = normalizeDocumentBlocks(blocks);
+  const slides = [{ kind: 'title', title: cleanTitle, subtitle: cleanSubtitle }];
+  let heading = cleanTitle;
   let text = [];
   const flush = () => {
-    if (text.length) slides.push({ kind: 'text', title: heading, text: text.join('\n') });
+    if (!text.length) return;
+    // Convert multi-paragraph text into concise bullet points on slides instead of raw text walls
+    const points = text.flatMap((p) => {
+      const sents = String(p)
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return sents.length >= 3 ? sents : [p];
+    });
+    if (points.length >= 2) slides.push({ kind: 'bullets', title: heading, bullets: points });
+    else slides.push({ kind: 'text', title: heading, text: text.join('\n') });
     text = [];
   };
-  for (const b of blocks) {
+  for (const b of cleanBlocks) {
     if (b.type === 'heading') {
       flush();
       heading = b.text;
-    } else if (b.type === 'paragraph' || b.type === 'code') text.push(b.text);
-    else if (b.type === 'bullets') {
+    } else if (b.type === 'paragraph' || b.type === 'code' || b.type === 'callout') {
+      text.push(b.text);
+    } else if (b.type === 'bullets' || b.type === 'numbered') {
       flush();
-      slides.push({ kind: 'bullets', title: heading, bullets: b.items });
+      slides.push({
+        kind: 'bullets',
+        title: heading,
+        bullets: b.type === 'numbered' ? b.items.map((item, idx) => `${idx + 1}. ${item}`) : b.items,
+      });
+    } else if (b.type === 'kv' && b.pairs?.length) {
+      flush();
+      slides.push({
+        kind: 'stats',
+        title: heading,
+        stats: b.pairs.slice(0, 8).map(({ key, value }) => ({ label: key, value })),
+      });
     } else if (b.type === 'table') {
       flush();
       slides.push({ kind: 'table', title: b.name || heading, columns: b.columns, rows: b.rows.slice(0, 60) });
     } else if (b.type === 'chart') {
       flush();
       slides.push({ kind: 'chart', title: b.title || heading, chart: b });
+    } else if (b.type === 'diagram' && b.nodes?.length) {
+      flush();
+      slides.push({
+        kind: 'bullets',
+        title: b.title || heading,
+        bullets: b.nodes.map(
+          (n, i) =>
+            `**${n.badge ? `${n.badge} — ` : `${i + 1}. `}${n.label}**${n.sublabel ? `: ${n.sublabel}` : ''}`,
+        ),
+      });
     }
   }
   flush();
-  return { title, slides };
+  return { title: cleanTitle, slides };
 }
 
 // --------------------------------------------------------------- facade
 
-/**
- * Render a document spec in `format`. Returns { buffer, ext, notes[] }.
- * options.nativeCharts === false writes charts as data tables (DOCX).
- * @param {'docx'|'pptx'|'pdf'|'html'|'txt'|'md'|'json'|'xlsx'|'csv'} format
- */
 export async function renderDocument(
   format,
   { title, blocks = [], sheets, header, data },
   options = {},
 ) {
+  const cleanTitle = stripInlineRefs(title || '');
+  const cleanHeader = stripInlineRefs(header || '');
+  const cleanBlocks = stripDuplicateTitleHeading(normalizeDocumentBlocks(blocks), cleanTitle);
   const notes = [];
   switch (format) {
     case 'docx':
       return {
         buffer: toDocx({
-          title,
-          blocks,
-          header,
+          title: cleanTitle,
+          blocks: cleanBlocks,
+          header: cleanHeader,
           pageNumbers: true,
           nativeCharts: options.nativeCharts !== false,
         }),
@@ -336,13 +431,17 @@ export async function renderDocument(
         notes,
       };
     case 'pptx': {
-      const deck = blocksToDeck({ title, blocks, subtitle: header && header !== title ? header : '' });
+      const deck = blocksToDeck({
+        title: cleanTitle,
+        blocks: cleanBlocks,
+        subtitle: cleanHeader && cleanHeader !== cleanTitle ? cleanHeader : '',
+      });
       const r = writePptx(deck);
       return { buffer: r.buffer, ext: 'pptx', notes, slides: r.slides, charts: r.charts };
     }
     case 'pdf': {
       const { buffer, engine } = await htmlToPdfLocal(
-        blocksToHtml({ title, blocks, header }),
+        blocksToHtml({ title: cleanTitle, blocks: cleanBlocks, header: cleanHeader }),
         options,
       );
       if (engine === 'libreoffice')
@@ -351,39 +450,49 @@ export async function renderDocument(
     }
     case 'html':
       return {
-        buffer: Buffer.from(blocksToHtml({ title, blocks, header, footer: false }), 'utf8'),
+        buffer: Buffer.from(
+          blocksToHtml({ title: cleanTitle, blocks: cleanBlocks, header: cleanHeader, footer: false }),
+          'utf8',
+        ),
         ext: 'html',
         notes,
       };
     case 'txt':
-      return { buffer: Buffer.from(blocksToText({ title, blocks }), 'utf8'), ext: 'txt', notes };
+      return {
+        buffer: Buffer.from(blocksToText({ title: cleanTitle, blocks: cleanBlocks }), 'utf8'),
+        ext: 'txt',
+        notes,
+      };
     case 'md':
       return {
-        buffer: Buffer.from(blocksToText({ title, blocks }, { markdown: true }), 'utf8'),
+        buffer: Buffer.from(
+          blocksToText({ title: cleanTitle, blocks: cleanBlocks }, { markdown: true }),
+          'utf8',
+        ),
         ext: 'md',
         notes,
       };
     case 'json':
       return {
-        buffer: Buffer.from(JSON.stringify(data ?? { title, blocks }, null, 2), 'utf8'),
+        buffer: Buffer.from(JSON.stringify(data ?? { title: cleanTitle, blocks: cleanBlocks }, null, 2), 'utf8'),
         ext: 'json',
         notes,
       };
     case 'xlsx': {
       const sheetsSpec =
         sheets ||
-        blocks
+        cleanBlocks
           .filter((b) => b.type === 'table')
           .map((b, i) => ({ name: b.name || `Table ${i + 1}`, columns: b.columns, rows: b.rows }));
       if (!sheetsSpec.length)
         throw new DocIntelError('NO_TABLES', 'There is no table data to put in a spreadsheet.');
       const { buffer, totals } = await writeXlsx({ sheets: sheetsSpec });
-      if (blocks.some((b) => b.type === 'chart'))
+      if (cleanBlocks.some((b) => b.type === 'chart'))
         notes.push('Charts are not added to Excel files; the chart data is in the sheet.');
       return { buffer, ext: 'xlsx', notes, totals };
     }
     case 'csv': {
-      const sheet = sheets?.[0] || blocks.find((b) => b.type === 'table');
+      const sheet = sheets?.[0] || cleanBlocks.find((b) => b.type === 'table');
       if (!sheet)
         throw new DocIntelError('NO_TABLES', 'There is no table data to put in a CSV file.');
       if ((sheets?.length || 0) > 1) notes.push('CSV holds one table; only the first was written.');

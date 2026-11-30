@@ -1,42 +1,57 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { Suspense, useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowUp,
-  LoaderCircle,
-  Mic,
-  Paperclip,
-  Square,
-  Monitor,
-  X,
   Camera,
   Crop,
+  FileText,
+  FileUp,
+  FolderUp,
+  Image as ImageIcon,
+  Mic,
+  Monitor,
+  Plus,
+  Square,
   Video,
   Wrench,
-  FileText,
-  Image as ImageIcon,
+  X,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
-import * as apiService from '../services/api.js';
-import VoiceRecorder from '../voice/VoiceRecorder.jsx';
-import ModelPicker from './ModelPicker.jsx';
-import ScreenRecorder from '../screen/ScreenRecorder.jsx';
-import { presets } from '../animations/presets.js';
-import { ATTACHMENT_ACCEPT, formatBytes } from '../utils/attachments.js';
+import SourceModePill from './SourceModePill.jsx';
 
-export default function InputArea() {
-  const [showVoicePanel, setShowVoicePanel] = useState(false);
-  const [showVideoPanel, setShowVideoPanel] = useState(false);
-  const [audioSource, setAudioSource] = useState('mic'); // 'mic' or 'system'
+const VoiceRecorder = React.lazy(() => import('../voice/VoiceRecorder.jsx'));
+const ScreenRecorder = React.lazy(() => import('../screen/ScreenRecorder.jsx'));
+import {
+  ATTACHMENT_ACCEPT,
+  MAX_ATTACHMENTS,
+  formatBytes,
+  validateAttachment,
+} from '../utils/attachments.js';
+import {
+  extractFilesFromDataTransfer,
+  getFileRelativePath,
+  isHiddenFolderEntry,
+} from '../utils/folderDrop.js';
+import { extractClipboardFiles, isImageFile } from '../utils/clipboardFiles.js';
+
+export default function InputArea({ variant = 'dock' }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [showCameraPreview, setShowCameraPreview] = useState(false);
+  const [showVoicePanel, setShowVoicePanel] = useState(false);
+  // Desktop app: screen recorder drawer and the voice feed (microphone or system audio).
+  const [showVideoPanel, setShowVideoPanel] = useState(false);
+  const [audioSource, setAudioSource] = useState('mic');
   const [uploadError, setUploadError] = useState('');
-  // Enter pressed while files are still uploading: the message is sent the moment they are ready.
+  const [uploadNotice, setUploadNotice] = useState('');
   const [sendQueued, setSendQueued] = useState(false);
   const sendQueuedRef = useRef(false);
 
+  const menuRef = useRef(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
 
   const isGenerating = useAppStore((state) => state.isGenerating);
   const sendMessage = useAppStore((state) => state.sendMessage);
@@ -45,33 +60,21 @@ export default function InputArea() {
   const pendingAttachments = useAppStore((state) => state.pendingAttachments);
   const removeAttachment = useAppStore((state) => state.removeAttachment);
   const consumeAttachments = useAppStore((state) => state.consumeAttachments);
-  const settings = useAppStore((state) => state.settings);
+  const inputText = useAppStore((state) => state.inputText);
+  const setInputText = useAppStore((state) => state.setInputText);
+  const transcriptWidth = useAppStore((state) => state.transcriptWidth);
+  const pendingScreenCapture = useAppStore((state) => state.pendingScreenCapture);
+  const setPendingScreenCapture = useAppStore((state) => state.setPendingScreenCapture);
   const setOcrScreenshot = useAppStore((state) => state.setOcrScreenshot);
   const clipboardToastText = useAppStore((state) => state.clipboardToastText);
   const showClipboardToast = useAppStore((state) => state.showClipboardToast);
-  const inputText = useAppStore((state) => state.inputText);
-  const setInputText = useAppStore((state) => state.setInputText);
   const autoRepairMode = useAppStore((state) => state.autoRepairMode);
   const toggleAutoRepair = useAppStore((state) => state.toggleAutoRepair);
-
-  // Synchronized screen capture in Zustand store
-  const pendingScreenCapture = useAppStore((state) => state.pendingScreenCapture);
-  const setPendingScreenCapture = useAppStore((state) => state.setPendingScreenCapture);
   const bubbleAction = useAppStore((state) => state.bubbleAction);
   const setBubbleAction = useAppStore((state) => state.setBubbleAction);
-
-  const accent = settings.accentColor || '#3b82f6';
   const isElectron = window.electronAPI !== undefined;
 
-  // Auto adjust textarea height based on typing length
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.min(150, textareaRef.current.scrollHeight)}px`;
-    }
-  }, [inputText]);
-
-  // Auto-trigger voice/video panels from bubble quick actions
+  // Quick actions from the floating bubble open the voice or screen-recorder drawer.
   useEffect(() => {
     if (bubbleAction === 'voice') {
       setShowVoicePanel(true);
@@ -84,7 +87,62 @@ export default function InputArea() {
     }
   }, [bubbleAction, setBubbleAction]);
 
+  const handleCaptureScreen = async () => {
+    setMenuOpen(false);
+    if (!isElectron) return;
+    try {
+      const data = await window.electronAPI.captureScreen();
+      setPendingScreenCapture(data);
+    } catch (err) {
+      console.error('Failed screen capture:', err);
+    }
+  };
+
+  const handleCaptureOcr = async () => {
+    setMenuOpen(false);
+    if (!isElectron) return;
+    try {
+      const data = await window.electronAPI.captureScreen();
+      if (data && data.image) setOcrScreenshot(data.image);
+    } catch (err) {
+      console.error('Failed OCR screen capture:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+      textareaRef.current.style.height = `${Math.min(150, textareaRef.current.scrollHeight)}px`;
+    }
+  }, [inputText]);
+
+  // Imperatively ensure folder selection attributes are set on the DOM element across React/browser versions.
+  useEffect(() => {
+    const input = folderInputRef.current;
+    if (!input) return;
+    input.webkitdirectory = true;
+    input.directory = true;
+    input.setAttribute('webkitdirectory', '');
+    input.setAttribute('directory', '');
+    input.setAttribute('mozdirectory', '');
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onDown = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) setMenuOpen(false);
+    };
+    const onKey = (event) => event.key === 'Escape' && setMenuOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
+
   const startCamera = async () => {
+    setMenuOpen(false);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 480, height: 360 },
@@ -95,7 +153,7 @@ export default function InputArea() {
       }
       setShowCameraPreview(true);
     } catch (err) {
-      alert('Camera access failed: ' + err);
+      setUploadError('Camera access failed: ' + err.message);
     }
   };
 
@@ -122,32 +180,28 @@ export default function InputArea() {
     }
   };
 
-  const handleCaptureOcr = async () => {
-    if (!isElectron) return;
-    try {
-      const data = await window.electronAPI.captureScreen();
-      if (data && data.image) {
-        setOcrScreenshot(data.image);
-      }
-    } catch (err) {
-      console.error('Failed OCR screen capture:', err);
-    }
-  };
-
   const hasNewInput = !!inputText.trim() || !!pendingScreenCapture || pendingAttachments.length > 0;
   const showStop = isGenerating && !hasNewInput;
   const hasFailedUpload = pendingAttachments.some((entry) => entry.status === 'error');
 
-  // A notice never lingers: it goes away on its own, and as soon as the failed file is removed.
   useEffect(() => {
     if (uploadError && !hasFailedUpload && !sendQueued) {
-      const timer = setTimeout(() => setUploadError(''), 5000);
+      const timer = setTimeout(() => setUploadError(''), 5500);
       return () => clearTimeout(timer);
     }
   }, [uploadError, hasFailedUpload, sendQueued]);
+
   useEffect(() => {
-    if (!hasFailedUpload)
+    if (uploadNotice) {
+      const timer = setTimeout(() => setUploadNotice(''), 4500);
+      return () => clearTimeout(timer);
+    }
+  }, [uploadNotice]);
+
+  useEffect(() => {
+    if (!hasFailedUpload) {
       setUploadError((current) => (/remove it and send again/i.test(current) ? '' : current));
+    }
   }, [hasFailedUpload]);
 
   const waitForUploads = () =>
@@ -163,16 +217,11 @@ export default function InputArea() {
 
   const handleSend = async () => {
     if (!hasNewInput && !isGenerating) return;
-
-    // Nothing new typed while an answer streams: the button / Enter means "stop".
-    // With a new question typed, sendMessage interrupts the running answer and asks it.
     if (isGenerating && !hasNewInput) {
       stopGeneration();
       return;
     }
-
     if (sendQueuedRef.current) return;
-    // Files still uploading: wait for them and send automatically instead of refusing.
     if (useAppStore.getState().isUploadingAttachments) {
       sendQueuedRef.current = true;
       setSendQueued(true);
@@ -193,11 +242,21 @@ export default function InputArea() {
       return;
     }
     setUploadError('');
+    setUploadNotice('');
     const typed = fresh.inputText.trim();
     const screenCapture = fresh.pendingScreenCapture;
     if (!typed && !screenCapture && !fresh.pendingAttachments.length) return;
     const attachments = consumeAttachments();
-    const content = typed || (attachments.length ? 'Summarize the attached documents.' : '');
+    const onlyImages =
+      attachments.length > 0 &&
+      attachments.every((a) => a.mediaType === 'image' || a.kind === 'image');
+    const content =
+      typed ||
+      (onlyImages
+        ? 'Describe and analyze the attached image.'
+        : attachments.length
+          ? 'Summarize the attached documents.'
+          : '');
     setInputText('');
     const capture = screenCapture ? { ...screenCapture } : undefined;
     setPendingScreenCapture(null);
@@ -212,65 +271,186 @@ export default function InputArea() {
     }
   };
 
-  const handleCaptureScreen = async () => {
-    if (!isElectron) return;
+  const handleUploadFiles = async (fileList, { fromFolder = false, fromPaste = false } = {}) => {
+    const all = Array.from(fileList || []);
+    if (!all.length) return;
+    setUploadError('');
+    setUploadNotice('');
+
+    const hasNestedPaths = fromFolder || all.some((file) => getFileRelativePath(file).includes('/'));
+
+    if (hasNestedPaths) {
+      const valid = [];
+      let skipped = 0;
+      for (const file of all) {
+        if (isHiddenFolderEntry(file)) {
+          skipped++;
+          continue;
+        }
+        if (validateAttachment(file)) {
+          skipped++;
+          continue;
+        }
+        valid.push(file);
+      }
+      if (!valid.length) {
+        setUploadError(
+          'No supported document or image files were found inside that folder (supports PDF, Word, Excel, PowerPoint, CSV, TXT, RTF, JSON, Markdown, HTML, Images).',
+        );
+        return;
+      }
+      const firstRel = getFileRelativePath(valid[0]) || getFileRelativePath(all[0]);
+      const folderName = firstRel.split('/')[0] || 'folder';
+      const available = Math.max(0, MAX_ATTACHMENTS - useAppStore.getState().pendingAttachments.length);
+      if (available <= 0) {
+        setUploadError(`You already have ${MAX_ATTACHMENTS} files attached. Remove one or upload larger folders in Library.`);
+        return;
+      }
+      const batch = valid.slice(0, available);
+      const cappedCount = valid.length - batch.length;
+      try {
+        await stageAttachments(batch);
+        const notes = [];
+        if (skipped > 0) notes.push(`${skipped} unsupported skipped`);
+        if (cappedCount > 0)
+          notes.push(`${cappedCount} more not attached — chat limit is ${MAX_ATTACHMENTS}; use Library for larger folders`);
+        setUploadNotice(
+          `Attached ${batch.length} file${batch.length === 1 ? '' : 's'} from "${folderName}"${
+            notes.length ? ` (${notes.join('; ')})` : ''
+          }.`,
+        );
+      } catch (err) {
+        setUploadError(err.message || 'Folder files could not be uploaded.');
+      }
+      return;
+    }
+
     try {
-      const data = await window.electronAPI.captureScreen();
-      setPendingScreenCapture(data);
+      await stageAttachments(all);
+      if (fromPaste) {
+        const imgCount = all.filter((f) => isImageFile(f)).length;
+        const label =
+          imgCount === all.length
+            ? `image${all.length === 1 ? '' : 's'}`
+            : `file${all.length === 1 ? '' : 's'}`;
+        setUploadNotice(`Pasted ${all.length} ${label} — ready to send.`);
+      }
     } catch (err) {
-      console.error('Failed screen capture:', err);
+      setUploadError(err.message || 'Files could not be uploaded.');
     }
   };
 
-  const handleUploadFile = async (e) => {
-    if (e.target.files && e.target.files.length > 0) {
-      try {
-        setUploadError('');
-        await stageAttachments(e.target.files);
-      } catch (err) {
-        setUploadError(err.message || 'Files could not be uploaded.');
-      }
-    }
-    e.target.value = '';
+  const handleClipboardPaste = async (event) => {
+    const { files, shouldPreventDefault } = extractClipboardFiles(event.clipboardData);
+    if (!shouldPreventDefault || !files.length) return;
+    event.preventDefault();
+    await handleUploadFiles(files, { fromPaste: true });
+    textareaRef.current?.focus();
   };
+
+  // Allow Ctrl+V of screenshots/images/files anywhere on the chat screen (unless typing in another input).
+  useEffect(() => {
+    const onWindowPaste = (event) => {
+      const target = event.target;
+      if (target === textareaRef.current) return;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const { files, shouldPreventDefault } = extractClipboardFiles(event.clipboardData);
+      if (!shouldPreventDefault || !files.length) return;
+      event.preventDefault();
+      handleUploadFiles(files, { fromPaste: true });
+      textareaRef.current?.focus();
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, []);
 
   const handleTranscriptionSuccess = (text) => {
-    setInputText(inputText + (inputText ? ' ' : '') + text);
+    const current = useAppStore.getState().inputText || '';
+    setInputText(current + (current && text ? ' ' : '') + text);
     setShowVoicePanel(false);
   };
 
+  const isHero = variant === 'hero';
+  const composerWidthClass =
+    transcriptWidth === 'wide'
+      ? isHero
+        ? 'max-w-5xl'
+        : 'max-w-[min(1440px,100%)] sm:px-4'
+      : transcriptWidth === 'narrow'
+        ? 'max-w-xl'
+        : isHero
+          ? 'max-w-2xl'
+          : 'max-w-3xl';
+
   return (
-    <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
-      <div className="mx-auto max-w-2xl flex flex-col gap-2">
-        {/* Floating Clipboard Explainer Notification */}
+    <div className={isHero ? 'w-full' : 'shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-4'}>
+      <div className={`mx-auto flex w-full flex-col gap-2 transition-[max-width] duration-200 ease-out ${composerWidthClass}`}>
+        {/* Hidden File & Folder Inputs */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={ATTACHMENT_ACCEPT}
+          onChange={(e) => {
+            const picked = Array.from(e.target.files || []);
+            e.target.value = '';
+            handleUploadFiles(picked, { fromFolder: false });
+          }}
+          className="hidden"
+        />
+        <input
+          ref={folderInputRef}
+          type="file"
+          webkitdirectory=""
+          directory=""
+          multiple
+          onChange={(e) => {
+            const picked = Array.from(e.target.files || []);
+            e.target.value = '';
+            handleUploadFiles(picked, { fromFolder: true });
+          }}
+          className="hidden"
+        />
+
+        {/* Desktop app: text copied anywhere on the PC can be explained in one click */}
         <AnimatePresence>
           {clipboardToastText && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              className="p-3 rounded-2xl border border-white/5 bg-[#121214]/95 backdrop-blur-md shadow-2xl flex items-center justify-between gap-3 text-xs"
+              className="app-popover flex items-center justify-between gap-3 rounded-2xl p-3 text-xs"
             >
-              <div className="flex-1 min-w-0">
-                <span className="text-stone-500 font-bold uppercase tracking-wider text-[9px] block">
+              <div className="min-w-0 flex-1">
+                <span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--app-muted)]">
                   Clipboard Text Detected
                 </span>
-                <p className="text-stone-300 truncate text-[11px] mt-0.5">"{clipboardToastText}"</p>
+                <p className="mt-0.5 truncate text-[11px] text-[var(--app-ink-2)]">"{clipboardToastText}"</p>
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setInputText(`Explain this clipboard content:\n\n${clipboardToastText}`);
                     showClipboardToast(null);
                   }}
-                  className="rounded-xl px-2.5 py-1 text-[10px] font-bold text-black hover:scale-105 active:scale-95 transition-all shadow-md cursor-pointer"
-                  style={{ backgroundColor: accent }}
+                  className="rounded-xl bg-[#4f6ef7] px-2.5 py-1 text-[10.5px] font-semibold keep-white shadow-md transition-all hover:brightness-110 cursor-pointer"
                 >
                   Explain with AI
                 </button>
                 <button
+                  type="button"
                   onClick={() => showClipboardToast(null)}
-                  className="p-1 rounded-lg hover:bg-white/5 text-stone-500 hover:text-stone-300 transition-colors cursor-pointer"
+                  aria-label="Dismiss clipboard suggestion"
+                  className="rounded-lg p-1 text-[var(--app-muted)] hover:bg-[var(--app-surface-hover)] hover:text-[var(--app-ink)] cursor-pointer"
                 >
                   <X size={12} />
                 </button>
@@ -279,7 +459,7 @@ export default function InputArea() {
           )}
         </AnimatePresence>
 
-        {/* Inline Drawer Panels: Voice / Video Screen Recorder */}
+        {/* Voice recorder / screen recorder drawers */}
         <AnimatePresence mode="wait">
           {showVoicePanel && (
             <motion.div
@@ -288,10 +468,25 @@ export default function InputArea() {
               exit={{ height: 0, opacity: 0 }}
               className="overflow-hidden"
             >
-              <VoiceRecorder
-                audioSource={audioSource}
-                onTranscription={handleTranscriptionSuccess}
-              />
+              {isElectron && (
+                <div className="mb-1.5 flex justify-end">
+                  <label className="app-pill inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px]">
+                    <span className="text-[var(--app-muted)]">Listen to</span>
+                    <select
+                      value={audioSource}
+                      onChange={(e) => setAudioSource(e.target.value)}
+                      className="cursor-pointer bg-transparent font-semibold outline-none"
+                      title="Choose Voice recording feed"
+                    >
+                      <option value="mic">Microphone</option>
+                      <option value="system">System audio</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+              <Suspense fallback={null}>
+                <VoiceRecorder audioSource={audioSource} onTranscription={handleTranscriptionSuccess} />
+              </Suspense>
             </motion.div>
           )}
 
@@ -301,93 +496,111 @@ export default function InputArea() {
               animate={{ height: 320, opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               style={{ maxHeight: '40vh' }}
-              className="overflow-y-auto overflow-x-hidden border border-white/5 rounded-2xl bg-[#0c0c0e]/90 backdrop-blur-md shadow-2xl"
+              className="app-popover overflow-y-auto overflow-x-hidden rounded-2xl"
             >
-              <ScreenRecorder onClose={() => setShowVideoPanel(false)} />
+              <Suspense fallback={null}>
+                <ScreenRecorder onClose={() => setShowVideoPanel(false)} />
+              </Suspense>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Main Input Text Area */}
+        {/* Main Floating Pill Composer */}
         <div
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('Files')) event.preventDefault();
           }}
           onDrop={async (event) => {
-            if (!event.dataTransfer.files?.length) return;
+            if (!event.dataTransfer?.items?.length && !event.dataTransfer?.files?.length) return;
             event.preventDefault();
-            setUploadError('');
-            try {
-              await stageAttachments(event.dataTransfer.files);
-            } catch (error) {
-              setUploadError(error.message);
+            const { files, hasDirectory } = await extractFilesFromDataTransfer(event.dataTransfer);
+            if (!files.length) {
+              setUploadError(
+                hasDirectory
+                  ? 'No files were found inside that folder.'
+                  : 'No readable files were detected.',
+              );
+              return;
             }
+            await handleUploadFiles(files, { fromFolder: hasDirectory });
           }}
-          className="rounded-2xl border bg-[#121214]/90 p-2 shadow-2xl transition-colors duration-300"
-          style={{ borderColor: 'rgba(255, 255, 255, 0.05)' }}
+          className="app-composer relative rounded-[26px] px-2.5 py-2 transition-all duration-200"
         >
+          {/* Pending Attachments Tray */}
           {pendingAttachments.length > 0 && (
             <div
-              className="flex max-h-28 flex-wrap gap-2 overflow-y-auto px-2 pt-2 pb-1"
+              className="mb-1.5 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto px-1.5 pt-1"
               aria-live="polite"
             >
               {pendingAttachments.map((entry) => (
                 <div
                   key={entry.clientId}
-                  className="max-w-full flex items-start gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2 text-xs"
+                  className="app-pill flex max-w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs"
                 >
-                  {entry.mediaType === 'image' ||
-                  /^image\//.test(entry.mimeType || '') ||
-                  /\.(png|jpe?g|webp)$/i.test(entry.name) ? (
-                    <ImageIcon size={16} className="mt-0.5 shrink-0 text-stone-400" />
+                  {entry.previewUrl ? (
+                    <img
+                      src={entry.previewUrl}
+                      alt={entry.name}
+                      className="h-9 w-9 shrink-0 rounded-lg object-cover border border-[var(--app-border)]"
+                    />
+                  ) : entry.mediaType === 'image' ||
+                    /^image\//.test(entry.mimeType || '') ||
+                    /\.(png|jpe?g|webp)$/i.test(entry.name) ? (
+                    <ImageIcon size={14} className="shrink-0 text-[var(--app-accent)]" />
                   ) : (
-                    <FileText size={16} className="mt-0.5 shrink-0 text-stone-400" />
+                    <FileText size={14} className="shrink-0 text-[var(--app-accent)]" />
                   )}
-                  <div className="min-w-0 max-w-[240px]">
-                    <div className="truncate text-stone-200" title={entry.name}>
+                  <div className="min-w-0 max-w-[200px]">
+                    <div className="truncate font-medium" title={entry.relativePath || entry.name}>
                       {entry.name}
                     </div>
                     <div
                       className={
-                        entry.error ? 'text-red-300 text-[10px]' : 'text-stone-500 text-[10px]'
+                        entry.error
+                          ? 'text-[10px] text-red-500'
+                          : 'text-[10px] text-[var(--app-muted)] truncate'
                       }
                     >
                       {entry.error ||
                         (entry.status === 'ready'
-                          ? `${formatBytes(entry.size)} · Ready for this message`
+                          ? `${entry.folder || (entry.relativePath?.includes('/') ? entry.relativePath.slice(0, entry.relativePath.lastIndexOf('/')) : '') ? `${entry.folder || entry.relativePath.slice(0, entry.relativePath.lastIndexOf('/'))} · ` : ''}${formatBytes(entry.size)} · Ready`
                           : entry.status === 'queued'
-                            ? 'Waiting to upload'
+                            ? 'Waiting…'
                             : entry.progress >= 99
-                              ? 'Reading document…'
-                              : `Uploading ${entry.progress}%`)}
+                              ? 'Reading…'
+                              : `${entry.progress}%`)}
                     </div>
-                    {entry.warning && (
-                      <div className="text-amber-300 text-[10px]">{entry.warning}</div>
-                    )}
                   </div>
                   <button
                     type="button"
                     onClick={() => removeAttachment(entry.clientId)}
                     aria-label={`Remove ${entry.name}`}
-                    className="shrink-0 rounded p-1 text-stone-400 hover:text-white"
+                    className="shrink-0 rounded-full p-0.5 text-[var(--app-muted)] hover:text-[var(--app-ink)] cursor-pointer"
                   >
-                    <X size={13} />
+                    <X size={12} />
                   </button>
                 </div>
               ))}
             </div>
           )}
+
           {sendQueued && (
-            <p role="status" className="px-3 py-1 text-xs text-stone-400">
-              Uploading your file… the message will be sent as soon as it is ready.
+            <p role="status" className="px-3 py-1 text-xs text-[var(--app-muted)]">
+              Uploading your files… message will send automatically once ready.
+            </p>
+          )}
+          {uploadNotice && !uploadError && !sendQueued && (
+            <p role="status" className="px-3 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+              {uploadNotice}
             </p>
           )}
           {uploadError && !sendQueued && (
-            <p role="alert" className="px-3 py-1 text-xs text-red-300">
+            <p role="alert" className="px-3 py-1 text-[11px] text-red-500">
               {uploadError}
             </p>
           )}
-          {/* Screenshot/Vision Preview */}
+
+          {/* Vision Capture Preview */}
           <AnimatePresence>
             {pendingScreenCapture && (
               <motion.div
@@ -396,21 +609,17 @@ export default function InputArea() {
                 exit={{ opacity: 0, scale: 0.95, height: 0 }}
                 className="px-2 pb-2"
               >
-                <div className="relative inline-block group">
+                <div className="relative inline-block">
                   <img
                     src={pendingScreenCapture.image}
-                    alt="Screen Share Preview"
-                    className="h-16 w-28 rounded-lg object-cover border border-white/10"
+                    alt="Image Preview"
+                    className="h-16 w-28 rounded-xl object-cover border border-[var(--app-border)]"
                   />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg flex items-center justify-center pointer-events-none">
-                    <span className="text-[9px] text-stone-300 font-semibold uppercase tracking-wider">
-                      Vision active
-                    </span>
-                  </div>
                   <button
                     onClick={() => setPendingScreenCapture(null)}
                     type="button"
-                    className="absolute -right-2 -top-2 rounded-full bg-[#09090a] p-1 text-stone-400 hover:text-white border border-white/10 shadow-md cursor-pointer"
+                    aria-label="Remove image preview"
+                    className="absolute -right-2 -top-2 rounded-full bg-[#171c2b] p-1 keep-white shadow-md cursor-pointer"
                   >
                     <X size={10} />
                   </button>
@@ -419,7 +628,7 @@ export default function InputArea() {
             )}
           </AnimatePresence>
 
-          {/* Camera Viewfinder Preview */}
+          {/* Camera Viewfinder */}
           <AnimatePresence>
             {showCameraPreview && (
               <motion.div
@@ -428,7 +637,7 @@ export default function InputArea() {
                 exit={{ opacity: 0, height: 0 }}
                 className="px-2 pb-2 flex flex-col items-center gap-2"
               >
-                <div className="relative border border-white/10 rounded-xl overflow-hidden bg-black max-w-sm w-full shadow-2xl">
+                <div className="relative overflow-hidden rounded-xl border border-[var(--app-border)] bg-black max-w-sm w-full shadow-lg">
                   <video
                     ref={videoRef}
                     autoPlay
@@ -437,15 +646,16 @@ export default function InputArea() {
                   />
                   <div className="absolute bottom-2 left-2 right-2 flex justify-between gap-2">
                     <button
+                      type="button"
                       onClick={capturePhoto}
-                      className="rounded-lg px-2.5 py-1 text-[10px] font-bold text-black shadow-md hover:scale-105 transition-all cursor-pointer"
-                      style={{ backgroundColor: accent }}
+                      className="rounded-lg bg-[#4f6ef7] px-3 py-1 text-[11px] font-semibold keep-white shadow-md cursor-pointer"
                     >
                       Snap Photo
                     </button>
                     <button
+                      type="button"
                       onClick={stopCamera}
-                      className="rounded-lg px-2.5 py-1 text-[10px] font-bold bg-zinc-800 text-white border border-white/5 shadow-md hover:bg-zinc-700 transition-all cursor-pointer"
+                      className="rounded-lg bg-zinc-800 px-3 py-1 text-[11px] font-semibold keep-white shadow-md cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -455,178 +665,245 @@ export default function InputArea() {
             )}
           </AnimatePresence>
 
-          {/* Textbox Input */}
-          <textarea
-            ref={textareaRef}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            rows={1}
-            placeholder={
-              isGenerating
-                ? 'Chanakya is reasoning… type a new question and press Enter to interrupt'
-                : autoRepairMode
-                  ? 'Describe the PC problem to auto-fix — e.g. "bluetooth is off, turn it on"'
-                  : pendingAttachments.length === 1
-                    ? 'Ask about this document…'
-                    : pendingAttachments.length > 1
-                      ? 'Ask about these documents…'
-                      : 'Message Chanakya AI...'
-            }
-            className="max-h-40 min-h-[44px] w-full resize-none bg-transparent px-3 py-2 text-xs text-stone-200 outline-none placeholder:text-stone-600 border-0 focus:ring-0 leading-5"
-          />
-
-          {/* Buttons bar */}
-          <div className="flex items-center justify-between gap-2 px-1 pb-1">
-            <div className="flex flex-wrap items-center gap-1">
-              {/* Auto-Repair mode toggle */}
+          {/* Input Row: [+] File/Folder Menu + Textarea + Send */}
+          <div className="flex items-end gap-2">
+            {/* + Upload Trigger with File & Folder Popup Menu */}
+            <div ref={menuRef} className="relative shrink-0">
               <button
                 type="button"
-                onClick={toggleAutoRepair}
-                title={
-                  autoRepairMode
-                    ? 'Auto-Repair ON — describe a PC problem and it will diagnose & fix automatically'
-                    : 'Turn on Auto-Repair (autonomous diagnose & fix)'
-                }
-                className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-semibold transition-colors cursor-pointer"
-                style={{
-                  color: autoRepairMode ? '#000' : '#78716c',
-                  background: autoRepairMode ? accent : 'transparent',
-                }}
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                aria-label="Upload file or folder"
+                title="Upload file or folder"
+                className={`flex h-9 w-9 items-center justify-center rounded-full border transition-all cursor-pointer ${
+                  menuOpen
+                    ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white rotate-45 shadow-md shadow-indigo-500/25'
+                    : 'app-pill'
+                }`}
               >
-                <Wrench size={14} />
-                {autoRepairMode && <span>Auto-Repair</span>}
+                <Plus size={17} />
               </button>
 
-              {/* File Upload Attachment */}
-              <label
-                role="button"
-                tabIndex={0}
-                aria-label="Attach files to this chat message"
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                className="rounded-lg p-2 text-stone-500 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
-                title="Attach files to this chat message"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept={ATTACHMENT_ACCEPT}
-                  onChange={handleUploadFile}
-                  className="hidden"
-                />
-                <Paperclip size={15} />
-              </label>
-
-              {/* Camera Trigger */}
-              <button
-                onClick={showCameraPreview ? stopCamera : startCamera}
-                title="Use webcam photo"
-                className="rounded-lg p-2 hover:bg-white/5 transition-colors cursor-pointer"
-                style={{ color: showCameraPreview ? accent : '#78716c' }}
-              >
-                <Camera size={15} />
-              </button>
-
-              {/* Screenshot capture */}
-              {isElectron && (
-                <button
-                  onClick={handleCaptureScreen}
-                  title="Snap active desktop window"
-                  className="rounded-lg p-2 text-stone-500 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Monitor size={15} />
-                </button>
-              )}
-
-              {/* Screen OCR / Markup Cropper */}
-              {isElectron && (
-                <button
-                  onClick={handleCaptureOcr}
-                  title="Crop selection & Markup screenshot"
-                  className="rounded-lg p-2 text-stone-500 hover:bg-white/5 hover:text-white transition-colors cursor-pointer"
-                >
-                  <Crop size={15} />
-                </button>
-              )}
-
-              {/* Screen Recorder trigger */}
-              {isElectron && (
-                <button
-                  onClick={() => {
-                    setShowVideoPanel(!showVideoPanel);
-                    setShowVoicePanel(false);
-                  }}
-                  title="Record screen feed video"
-                  className="rounded-lg p-2 hover:bg-white/5 transition-colors cursor-pointer"
-                  style={{ color: showVideoPanel ? accent : '#78716c' }}
-                >
-                  <Video size={15} />
-                </button>
-              )}
-
-              {/* Voice Speech panel trigger */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowVoicePanel(!showVoicePanel);
-                  setShowVideoPanel(false);
-                }}
-                className="relative rounded-lg p-2 hover:bg-white/5 transition-colors cursor-pointer"
-                style={{ color: showVoicePanel ? accent : '#78716c' }}
-                title="Open Voice recorder"
-              >
-                <Mic size={15} />
-              </button>
-
-              {/* Audio recording source selector (mic vs system loopback) */}
-              {isElectron && showVoicePanel && (
-                <div className="relative flex items-center bg-white/[0.03] border border-white/5 rounded-lg px-1 py-0.5">
-                  <select
-                    value={audioSource}
-                    onChange={(e) => setAudioSource(e.target.value)}
-                    className="appearance-none bg-transparent text-[9px] text-stone-400 outline-none pr-3 cursor-pointer"
-                    title="Choose Voice recording feed"
+              <AnimatePresence>
+                {menuOpen && (
+                  <motion.div
+                    role="menu"
+                    aria-label="Upload options"
+                    initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{ duration: 0.14 }}
+                    className="app-popover absolute bottom-full left-0 z-50 mb-2.5 w-60 rounded-2xl p-1.5"
                   >
-                    <option value="mic">Mic</option>
-                    <option value="system">System</option>
-                  </select>
-                  <span className="pointer-events-none absolute right-1 text-[8px] text-stone-500">
-                    ▼
-                  </span>
-                </div>
-              )}
-            </div>
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--app-muted)]">
+                      Add to chat
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        fileInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#4f6ef7]/12 text-[#4f6ef7]">
+                        <FileUp size={15} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold">Upload Files</div>
+                        <div className="text-[10.5px] text-[var(--app-muted)]">
+                          PDF, Word, Excel, PPT, Images
+                        </div>
+                      </div>
+                    </button>
 
-            <div className="flex min-w-0 shrink items-center gap-1">
-              <ModelPicker />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        folderInputRef.current?.click();
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-500">
+                        <FolderUp size={15} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold">Upload Folder</div>
+                        <div className="text-[10.5px] text-[var(--app-muted)]">
+                          Import all docs from a folder
+                        </div>
+                      </div>
+                    </button>
 
-              {/* Send Message Button */}
-              <button
-                onClick={handleSend}
-                aria-label={showStop ? 'Stop generation' : 'Send message'}
-                disabled={!showStop && (hasFailedUpload || sendQueued || !hasNewInput)}
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-black hover:scale-105 active:scale-95 transition-all disabled:opacity-30 disabled:hover:scale-100 disabled:cursor-not-allowed cursor-pointer"
-                style={{ background: accent }}
-              >
-                {showStop ? (
-                  <Square size={11} fill="currentColor" />
-                ) : (
-                  <ArrowUp size={15} strokeWidth={2.5} />
+                    <div className="my-1 border-t border-[var(--app-border)]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={showCameraPreview ? stopCamera : startCamera}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
+                        <Camera size={15} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold">Camera</div>
+                        <div className="text-[10.5px] text-[var(--app-muted)]">
+                          Capture a photo to attach
+                        </div>
+                      </div>
+                    </button>
+
+                    {isElectron && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleCaptureScreen}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
+                            <Monitor size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-semibold">Snap Screen</div>
+                            <div className="text-[10.5px] text-[var(--app-muted)]">
+                              Capture the active desktop window
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleCaptureOcr}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500">
+                            <Crop size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-semibold">Crop &amp; Markup</div>
+                            <div className="text-[10.5px] text-[var(--app-muted)]">
+                              Select part of the screen (OCR)
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setShowVideoPanel((open) => !open);
+                            setShowVoicePanel(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                        >
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500">
+                            <Video size={15} />
+                          </span>
+                          <div className="min-w-0">
+                            <div className="font-semibold">{showVideoPanel ? 'Close Screen Recorder' : 'Record Screen'}</div>
+                            <div className="text-[10.5px] text-[var(--app-muted)]">
+                              Record a screen video to ask about
+                            </div>
+                          </div>
+                        </button>
+                      </>
+                    )}
+                  </motion.div>
                 )}
-              </button>
+              </AnimatePresence>
             </div>
+
+            {/* Auto-Repair mode: describe a PC problem and it is diagnosed & fixed */}
+            <button
+              type="button"
+              onClick={toggleAutoRepair}
+              aria-pressed={autoRepairMode}
+              title={
+                autoRepairMode
+                  ? 'Auto-Repair ON — describe a PC problem and it will diagnose & fix automatically'
+                  : 'Turn on Auto-Repair (autonomous diagnose & fix)'
+              }
+              aria-label="Auto-Repair mode"
+              className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border transition-all cursor-pointer ${
+                autoRepairMode
+                  ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white px-3 text-[11px] font-semibold shadow-md shadow-indigo-500/25'
+                  : 'app-pill w-9'
+              }`}
+            >
+              <Wrench size={15} />
+              {autoRepairMode && <span>Auto-Repair</span>}
+            </button>
+
+            {/* Compact Source Mode Pill (Auto / Chat / Library / Hybrid) */}
+            <SourceModePill />
+
+            {/* Textbox */}
+            <textarea
+              ref={textareaRef}
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onPaste={handleClipboardPaste}
+              rows={1}
+              aria-label="Message input"
+              placeholder={
+                isGenerating
+                  ? 'Chanakya is reasoning… type a new question and press Enter to interrupt'
+                  : autoRepairMode
+                    ? 'Describe the PC problem to auto-fix — e.g. "bluetooth is off, turn it on"'
+                    : pendingAttachments.length === 1
+                      ? 'Ask about this document…'
+                      : pendingAttachments.length > 1
+                        ? 'Ask about these documents…'
+                        : 'Message Chanakya AI...'
+              }
+              className="max-h-36 min-h-[36px] w-full flex-1 resize-none bg-transparent py-2 px-1 text-[13.5px] leading-5 text-[var(--app-ink)] placeholder:text-[var(--app-faint)] border-0 focus:ring-0"
+            />
+
+            {/* Voice Mic Button (Right side beside text field) */}
+            <button
+              type="button"
+              onClick={() => setShowVoicePanel((v) => !v)}
+              aria-label={showVoicePanel ? 'Close voice input' : 'Voice input'}
+              aria-pressed={showVoicePanel}
+              title={showVoicePanel ? 'Close voice input' : 'Voice input'}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
+                showVoicePanel
+                  ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white shadow-md shadow-indigo-500/30'
+                  : 'app-pill'
+              }`}
+            >
+              <Mic size={16} />
+            </button>
+
+            {/* Send / Stop Circular Button */}
+            <button
+              type="button"
+              onClick={handleSend}
+              aria-label={showStop ? 'Stop generation' : 'Send message'}
+              disabled={!showStop && (hasFailedUpload || sendQueued || !hasNewInput)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#4f6ef7] to-[#6366f1] keep-white shadow-md shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition-all disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+            >
+              {showStop ? (
+                <Square size={12} fill="currentColor" />
+              ) : (
+                <ArrowUp size={17} strokeWidth={2.4} />
+              )}
+            </button>
           </div>
         </div>
 
-        <p className="text-center text-[9px] text-stone-700 select-none [@media(max-height:640px)]:hidden">
-          Chanakya AI calculations run 100% offline. Local responses may occasionally vary.
-        </p>
+        {!isHero && (
+          <p className="text-center text-[10.5px] text-[var(--app-faint)] select-none [@media(max-height:640px)]:hidden">
+            Chanakya AI runs 100% locally. Rate answers with 👍 / 👎 to help the AI learn and improve.
+          </p>
+        )}
       </div>
     </div>
   );

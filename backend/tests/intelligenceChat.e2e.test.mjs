@@ -14,6 +14,10 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'intel-chat-e2e-'));
 process.env.APP_DATA_PATH = dataDir;
 process.env.INDICTRANS_SERVICE_URL = 'http://127.0.0.1:1';
 process.env.TOOL_ENGINE_SESSION_SECRET = 'e2e-test-secret-for-signing-proposals-0123456789';
+// These cases pin the legacy two-candidate answer merger (intelligence/answerMerger.js), which still runs whenever the
+// adaptive orchestrator is off. With the orchestrator on, complex questions take its workflows instead — covered by
+// tests/adaptiveOrchestration.e2e.test.mjs.
+process.env.ORCHESTRATOR_ENABLED = 'false';
 
 const INSTALLED = {
   'qwen3.5:9b': { caps: ['completion', 'tools', 'thinking'], family: 'qwen35' },

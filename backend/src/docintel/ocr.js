@@ -170,6 +170,19 @@ export async function terminateOcr() {
   await w?.terminate?.().catch(() => {});
 }
 
+/** Offline OCR for a single PNG/JPEG/WebP image buffer using bundled local tesseract language data. */
+export async function ocrImageBuffer(bytes, { langDir } = {}) {
+  const langs = localOcrLanguages(langDir);
+  if (!langs.length) return { text: '', confidence: 0, available: false };
+  const worker = await getWorker(langs, langDir);
+  const { data } = await worker.recognize(bytes);
+  return {
+    text: String(data?.text || '').trim(),
+    confidence: Math.round(Number(data?.confidence) || 0),
+    available: true,
+  };
+}
+
 /**
  * Factory: returns an `ocr(bytes, pageNumbers, { totalPages })` function for parseDocument.
  * @param {{ langDir: string, pdftoppm?: string|null, recognize?: Function }} options

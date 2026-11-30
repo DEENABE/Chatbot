@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   getConversations,
   deleteConversation,
+  deleteAllConversations,
   updateConversation,
   getFolders,
   createFolder,
@@ -11,8 +12,15 @@ import {
   switchBranch,
   forkConversation,
   setMessageFeedback,
+  setMessageReaction,
   exportConversation,
 } from '../services/historyService.js';
+import {
+  learnFromFeedback,
+  listLearningRules,
+  deleteLearningRule,
+  clearLearningRules,
+} from '../services/feedbackLearningService.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   ValidationError,
@@ -62,6 +70,45 @@ historyRouter.get('/search', async (request, response, next) => {
     const query = optionalString(scalar(request.query.q), 'q', { max: 200 }) || '';
     const results = await searchChats(query, userId);
     response.json({ results });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Delete all conversations for the signed-in user
+historyRouter.delete('/', async (request, response, next) => {
+  try {
+    await deleteAllConversations(request.userId);
+    response.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Self-learning rules derived from live thumbs up / down feedback. Registered before the
+// '/:conversationId' routes so "learning" is never read as a conversation id.
+historyRouter.get('/learning', (request, response, next) => {
+  try {
+    const rules = listLearningRules(request.userId, { limit: 50 });
+    response.json({ rules, totalLessons: rules.length });
+  } catch (error) {
+    next(error);
+  }
+});
+
+historyRouter.delete('/learning/:ruleId', (request, response, next) => {
+  try {
+    deleteLearningRule(messageIdFrom(request.params.ruleId), request.userId);
+    response.json({ ok: true });
+  } catch (error) {
+    clientError(error, response, next);
+  }
+});
+
+historyRouter.delete('/learning', (request, response, next) => {
+  try {
+    clearLearningRules(request.userId);
+    response.json({ ok: true });
   } catch (error) {
     next(error);
   }
@@ -177,15 +224,41 @@ historyRouter.get(
 );
 
 // Thumbs up / down on an answer: { rating: 'up' | 'down' | null, comment? }
+// Also feeds the self-learning service so future answers follow what the user liked.
 historyRouter.put('/messages/:messageId/feedback', (request, response, next) => {
   try {
+    const messageId = messageIdFrom(request.params.messageId);
     const rating = request.body?.rating ?? null;
     const comment = optionalString(request.body?.comment, 'comment', { max: 1000 }) || '';
-    const saved = setMessageFeedback(messageIdFrom(request.params.messageId), request.userId, {
+    const saved = setMessageFeedback(messageId, request.userId, {
       rating,
       comment,
     });
-    response.json({ rating: saved });
+    // Learning is best-effort: a failure here must never lose the rating itself.
+    let learned = { learnedSummary: null, totalLessons: null };
+    try {
+      learned = learnFromFeedback({ userId: request.userId, messageId, rating: saved, comment });
+    } catch (error) {
+      console.warn('[history] feedback learning skipped:', error.message);
+    }
+    response.json({
+      rating: saved,
+      learnedSummary: learned.learnedSummary,
+      totalLessons: learned.totalLessons,
+    });
+  } catch (error) {
+    clientError(error, response, next);
+  }
+});
+
+// Emoji reaction on a message: { emoji: '👍' | '❤️' | … | null }
+historyRouter.put('/messages/:messageId/reaction', (request, response, next) => {
+  try {
+    const emoji = request.body?.emoji ?? null;
+    if (emoji !== null && typeof emoji !== 'string')
+      return response.status(400).json({ error: 'emoji must be a string or null.' });
+    const saved = setMessageReaction(messageIdFrom(request.params.messageId), request.userId, emoji);
+    response.json({ emoji: saved });
   } catch (error) {
     clientError(error, response, next);
   }

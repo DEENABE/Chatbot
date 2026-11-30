@@ -19,14 +19,22 @@
  * no model was bundled: every recording silently went to engine 2.
  */
 
-import { pipeline, env } from '@huggingface/transformers';
 import { blobToPcm16k, encodeWav } from './wav.js';
 import * as apiService from './api.js';
 
-env.allowLocalModels = true;
-env.localModelPath = new URL('models/', window.location.href).href;
-env.allowRemoteModels = true;
-env.useBrowserCache = true;
+let transformersPromise = null;
+function loadTransformers() {
+  if (!transformersPromise) {
+    transformersPromise = import('@huggingface/transformers').then((mod) => {
+      mod.env.allowLocalModels = true;
+      mod.env.localModelPath = new URL('models/', window.location.href).href;
+      mod.env.allowRemoteModels = true;
+      mod.env.useBrowserCache = true;
+      return mod;
+    });
+  }
+  return transformersPromise;
+}
 
 /** Spoken languages offered for voice input: Whisper language name and Windows culture. */
 export const VOICE_LANGUAGES = Object.freeze({
@@ -65,17 +73,18 @@ function loadWhisper(model) {
 
   const loading = (async () => {
     try {
-      return await pipeline('automatic-speech-recognition', model, { device: 'webgpu' });
-    } catch {
+      const { pipeline } = await loadTransformers();
       try {
+        return await pipeline('automatic-speech-recognition', model, { device: 'webgpu' });
+      } catch {
         // WebGPU is not always available; WASM works everywhere, just slower.
         return await pipeline('automatic-speech-recognition', model);
-      } catch (err) {
-        console.warn('Whisper unavailable, falling back to Windows speech:', err?.message);
-        // Retry on the next recording (e.g. once the PC is back online).
-        pipelines.delete(model);
-        return null;
       }
+    } catch (err) {
+      console.warn('Whisper unavailable, falling back to Windows speech:', err?.message);
+      // Retry on the next recording (e.g. once the PC is back online).
+      pipelines.delete(model);
+      return null;
     }
   })();
   pipelines.set(model, loading);

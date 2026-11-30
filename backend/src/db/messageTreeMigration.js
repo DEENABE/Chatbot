@@ -5,6 +5,8 @@
  *   chats.currentLeafId   the last message of the path shown and sent to the model
  *   chats.archivedAt      set when the chat is archived (hidden from the default list)
  *   message_feedback      one thumbs up/down (+ optional comment) per user per message
+ *   message_reactions     one emoji reaction per user per message
+ *   ai_learning_rules     adaptive response preferences & corrections learned from user feedback
  *
  * Additive and idempotent. Existing chats are backfilled once into a single path in creation
  * order, so every old conversation reads exactly as before.
@@ -22,6 +24,8 @@ export function migrateMessageTree(db) {
   const chatColumns = columns('chats');
   if (messageColumns.size && !messageColumns.has('parentId'))
     db.exec('ALTER TABLE messages ADD COLUMN parentId TEXT');
+  if (messageColumns.size && !messageColumns.has('provenance'))
+    db.exec('ALTER TABLE messages ADD COLUMN provenance TEXT');
   if (chatColumns.size && !chatColumns.has('currentLeafId'))
     db.exec('ALTER TABLE chats ADD COLUMN currentLeafId TEXT');
   if (chatColumns.size && !chatColumns.has('archivedAt'))
@@ -38,6 +42,27 @@ export function migrateMessageTree(db) {
       updatedAt TEXT NOT NULL,
       PRIMARY KEY (messageId, userId)
     );
+    CREATE TABLE IF NOT EXISTS message_reactions (
+      messageId TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      emoji TEXT NOT NULL,
+      updatedAt TEXT NOT NULL,
+      PRIMARY KEY (messageId, userId)
+    );
+    CREATE TABLE IF NOT EXISTS ai_learning_rules (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      messageId TEXT REFERENCES messages(id) ON DELETE SET NULL,
+      rating TEXT NOT NULL CHECK (rating IN ('up', 'down')),
+      category TEXT NOT NULL,
+      ruleText TEXT NOT NULL,
+      questionSample TEXT,
+      topicKeywords TEXT,
+      weight REAL NOT NULL DEFAULT 1.0,
+      createdAt TEXT NOT NULL,
+      updatedAt TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_learning_user ON ai_learning_rules(userId, updatedAt DESC);
   `);
   backfillLinearChats(db);
 }

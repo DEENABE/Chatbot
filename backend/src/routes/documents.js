@@ -30,8 +30,19 @@ import {
 } from '../docqa/multiDocQa.js';
 import { originals } from '../docintel/originals.js';
 import { analyzeDocumentSpreadsheet } from '../docintel/spreadsheetIntel.js';
+import { responseCache } from '../optimization/ResponseCache.js';
 
 export const documentsRouter = Router();
+documentsRouter.use((request, response, next) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    response.on('finish', () => {
+      if (request.userId && response.statusCode < 400) {
+        responseCache.invalidateUser(request.userId);
+      }
+    });
+  }
+  next();
+});
 
 documentsRouter.use(requireAuth);
 
@@ -55,6 +66,9 @@ documentsRouter.get('/', async (request, response, next) => {
       workspaceId: request.query.workspaceId,
       conversationId: request.query.conversationId,
     });
+    if (!stored.length) {
+      return response.json({ documents: [] });
+    }
     // Metadata defines document scope. Orphan/legacy vector entries must not
     // accidentally make a conversation attachment visible in Knowledge.
     const ids = new Set(stored.map((doc) => doc.id));

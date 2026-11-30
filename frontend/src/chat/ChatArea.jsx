@@ -1,15 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef } from 'react';
 import { useAppStore } from '../stores/useAppStore.js';
 import Welcome from './Welcome.jsx';
 import MessageList from './MessageList.jsx';
-import MemoryPanel from '../memory/MemoryPanel.jsx';
-import AppPermissionsPanel from '../apps/AppPermissionsPanel.jsx';
-import SystemMonitor from '../dashboard/SystemMonitor.jsx';
-import { FileText, Trash2, UploadCloud, Plus, Tag, Bookmark, AlertCircle } from 'lucide-react';
+import { FileText, Folder, Trash2, UploadCloud } from 'lucide-react';
 import { warnAboutSkippedUploads } from '../utils/uploadFeedback.js';
-import TranslatorPanel from '../translator/TranslatorPanel.jsx';
-import WorkspacePanel from '../workspace/WorkspacePanel.jsx';
-import TaskMonitor from '../tasks/TaskMonitor.jsx';
+import { extractFilesFromDataTransfer, isHiddenFolderEntry } from '../utils/folderDrop.js';
+
+const MemoryPanel = React.lazy(() => import('../memory/MemoryPanel.jsx'));
+const SystemMonitor = React.lazy(() => import('../dashboard/SystemMonitor.jsx'));
+const AppPermissionsPanel = React.lazy(() => import('../apps/AppPermissionsPanel.jsx'));
+const TranslatorPanel = React.lazy(() => import('../translator/TranslatorPanel.jsx'));
+const WorkspacePanel = React.lazy(() => import('../workspace/WorkspacePanel.jsx'));
 
 export default function ChatArea({ activeTab }) {
   const activeChatId = useAppStore((state) => state.activeChatId);
@@ -25,31 +26,46 @@ export default function ChatArea({ activeTab }) {
   const deleteDocument = useAppStore((state) => state.deleteDocument);
   const settings = useAppStore((state) => state.settings);
 
+  const libraryFolderRef = useRef(null);
+
   useEffect(() => {
     if (activeTab === 'documents') {
       fetchDocuments();
     }
   }, [activeTab, fetchDocuments]);
 
-  // Handle document drag & drop
+  useEffect(() => {
+    const input = libraryFolderRef.current;
+    if (!input) return;
+    input.webkitdirectory = true;
+    input.directory = true;
+    input.setAttribute('webkitdirectory', '');
+    input.setAttribute('directory', '');
+    input.setAttribute('mozdirectory', '');
+  }, [activeTab]);
+
+  // Handle document & folder drag & drop (recursively traverses dropped folders)
   const handleDragOver = (e) => {
     e.preventDefault();
   };
 
   const handleDrop = async (e) => {
     e.preventDefault();
-    if (e.dataTransfer.files) {
-      const result = await uploadDocuments(e.dataTransfer.files);
+    const { files } = await extractFilesFromDataTransfer(e.dataTransfer);
+    const usable = files.filter((file) => !isHiddenFolderEntry(file));
+    if (usable.length) {
+      const result = await uploadDocuments(usable);
       warnAboutSkippedUploads(result);
     }
   };
 
   const handleFileChange = async (e) => {
-    if (e.target.files) {
-      const result = await uploadDocuments(e.target.files);
+    const picked = Array.from(e.target.files || []).filter((file) => !isHiddenFolderEntry(file));
+    e.target.value = '';
+    if (picked.length) {
+      const result = await uploadDocuments(picked);
       warnAboutSkippedUploads(result);
     }
-    e.target.value = '';
   };
 
   const accent = settings.accentColor || '#3b82f6';
@@ -76,7 +92,7 @@ export default function ChatArea({ activeTab }) {
             <input type="file" multiple onChange={handleFileChange} className="hidden" />
             <UploadCloud size={28} className="mb-2" style={{ color: accent }} />
             <span className="text-xs font-semibold text-stone-300">
-              Drag & Drop files here, or click to browse
+              Drag & Drop files or folders here, or click to browse
             </span>
             <span className="text-[9px] text-stone-600 mt-1">
               Supports PDF, DOCX, PPTX, XLSX, CSV, TXT, MD, JSON, HTML up to 100MB · ZIP/RAR up to
@@ -90,6 +106,7 @@ export default function ChatArea({ activeTab }) {
             title="Index every supported file in a folder"
           >
             <input
+              ref={libraryFolderRef}
               type="file"
               webkitdirectory=""
               directory=""
@@ -149,15 +166,26 @@ export default function ChatArea({ activeTab }) {
                     <div className="flex items-center gap-2 overflow-hidden mr-2">
                       <FileText size={15} style={{ color: accent }} className="shrink-0" />
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-stone-300">
+                        <div
+                          className="truncate text-xs font-semibold text-stone-300"
+                          title={doc.relativePath || doc.name}
+                        >
                           {doc.name}
                         </div>
-                        <div className="text-[9px] text-stone-600 mt-0.5">
-                          {doc.size ? `${Math.round(doc.size / 1024)} KB` : 'Size N/A'} ·{' '}
-                          {doc.chunks || '0'} chunks
-                          {doc.rows
-                            ? ` · ${doc.rows} rows${doc.sheets > 1 ? ` in ${doc.sheets} sheets` : ''}`
-                            : ''}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[9px] text-stone-600 mt-0.5">
+                          {doc.folder && (
+                            <span className="inline-flex items-center gap-0.5 text-indigo-400/90">
+                              <Folder size={9} />
+                              {doc.folder}
+                            </span>
+                          )}
+                          <span>
+                            {doc.size ? `${Math.round(doc.size / 1024)} KB` : 'Size N/A'} ·{' '}
+                            {doc.chunks || '0'} chunks
+                            {doc.rows
+                              ? ` · ${doc.rows} rows${doc.sheets > 1 ? ` in ${doc.sheets} sheets` : ''}`
+                              : ''}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -179,24 +207,44 @@ export default function ChatArea({ activeTab }) {
   }
 
   if (activeTab === 'memories') {
-    return <MemoryPanel />;
+    return (
+      <Suspense fallback={null}>
+        <MemoryPanel />
+      </Suspense>
+    );
   }
 
-  if (activeTab === 'workspace') return <WorkspacePanel />;
+  if (activeTab === 'workspace') {
+    return (
+      <Suspense fallback={null}>
+        <WorkspacePanel />
+      </Suspense>
+    );
+  }
 
   if (activeTab === 'apps') {
-    return <AppPermissionsPanel />;
+    return (
+      <Suspense fallback={null}>
+        <AppPermissionsPanel />
+      </Suspense>
+    );
   }
 
   if (activeTab === 'diagnostics') {
-    return <SystemMonitor />;
+    return (
+      <Suspense fallback={null}>
+        <SystemMonitor />
+      </Suspense>
+    );
   }
 
   if (activeTab === 'translator') {
-    return <TranslatorPanel />;
+    return (
+      <Suspense fallback={null}>
+        <TranslatorPanel />
+      </Suspense>
+    );
   }
-
-  if (activeTab === 'tasks') return <TaskMonitor />;
 
   // Fallback to chat messaging list
   return activeChatId || activeMessages.length > 0 ? (

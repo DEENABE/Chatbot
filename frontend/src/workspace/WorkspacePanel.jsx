@@ -22,8 +22,19 @@ export default function WorkspacePanel() {
   const [error, setError] = useState('');
   const [showUnsupported, setShowUnsupported] = useState(false);
   const uploadController = useRef(null);
+  const folderImportRef = useRef(null);
   const mounted = useRef(true);
   const refreshEpoch = useRef(0);
+
+  useEffect(() => {
+    const input = folderImportRef.current;
+    if (!input) return;
+    input.webkitdirectory = true;
+    input.directory = true;
+    input.setAttribute('webkitdirectory', '');
+    input.setAttribute('directory', '');
+    input.setAttribute('mozdirectory', '');
+  }, [active?.id]);
   const refresh = useCallback(async (preferredId) => {
     const epoch = ++refreshEpoch.current;
     const result = await apiService.workspaces.get();
@@ -105,6 +116,7 @@ export default function WorkspacePanel() {
       if (mounted.current) {
         if (message) setNotice(message);
         await refresh(typeof preferredId === 'string' ? preferredId : undefined);
+        useAppStore.getState().fetchProfileStats();
       }
     } catch (failure) {
       if (mounted.current)
@@ -118,15 +130,22 @@ export default function WorkspacePanel() {
     }
   };
   const chooseDirectory = async () => {
-    if (!window.workspaceAPI) {
-      setNotice('Enter a local directory path, then save the workspace.');
-      return;
-    }
-    const chosen = await window.workspaceAPI.chooseDirectory();
-    if (chosen?.error) setError(chosen.error);
-    if (!chosen?.cancelled && chosen?.root) {
-      setRoot(chosen.root);
-      if (!name) setName(chosen.root.split(/[\\/]/).filter(Boolean).pop() || 'Workspace');
+    setError('');
+    setNotice('');
+    try {
+      const chosen = window.workspaceAPI
+        ? await window.workspaceAPI.chooseDirectory()
+        : (await apiService.workspaces.chooseDirectory()).data;
+      if (chosen?.error) setError(chosen.error);
+      if (!chosen?.cancelled && chosen?.root) {
+        setRoot(chosen.root);
+        if (!name) setName(chosen.root.split(/[\\/]/).filter(Boolean).pop() || 'Workspace');
+      }
+    } catch (failure) {
+      setError(
+        failure.response?.data?.error ||
+          'Could not open the folder picker. Enter a local directory path manually, then save.',
+      );
     }
   };
   const save = (event) => {
@@ -154,7 +173,10 @@ export default function WorkspacePanel() {
     }
   };
   const importFiles = async (event) => {
-    const files = Array.from(event.target.files || []);
+    const files = Array.from(event.target.files || []).filter((file) => {
+      const rel = String(file.webkitRelativePath || file.name || '').replace(/\\/g, '/');
+      return !/(^|\/)\.[^/]/.test(rel) && !/^(?:thumbs\.db|desktop\.ini)$/i.test(file.name || '');
+    });
     event.target.value = '';
     if (!files.length || !active) return;
     if (files.length > 500) {
@@ -368,6 +390,7 @@ export default function WorkspacePanel() {
               </label>
               <label className={`${buttonClass} cursor-pointer`}>
                 <input
+                  ref={folderImportRef}
                   type="file"
                   multiple
                   webkitdirectory=""

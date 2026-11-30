@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   contextCapForVram,
   parseNvidiaSmi,
+  parseNvidiaSmiLive,
   parseWindowsAdapters,
   getHardwareProfile,
   getCachedHardwareProfile,
@@ -475,5 +476,83 @@ test('a model whose explicit GPU placement failed goes back to Ollama auto offlo
     assert.equal(planFor(profile, qwen3, { modelId: 'other:7b' }).offload, 'gpu');
   } finally {
     resetGpuOffloadFailures();
+  }
+});
+
+test('verified GPU automatically re-enables GPU layer offload even after earlier CPU residency, and parses live GPU metrics', async () => {
+  const cpuResident = await getHardwareProfile({
+    run: smi('NVIDIA GeForce RTX 3050 6GB Laptop GPU, 6144'),
+    env: {},
+    platform: 'win32',
+    ...host,
+    residency: [{ name: 'qwen3:8b', size: qwen3.modelSizeBytes, size_vram: 0 }],
+  });
+  const plan = planFor(cpuResident, qwen3, { modelId: 'qwen3:8b' });
+  assert.equal(plan.offload, 'gpu');
+  assert.equal(plan.options.num_gpu, 37);
+
+  assert.deepEqual(
+    parseNvidiaSmiLive('42, 3072, 6144, 61, NVIDIA GeForce RTX 3050 6GB Laptop GPU\n'),
+    {
+      utilizationPercent: 42,
+      memoryUsedMiB: 3072,
+      memoryTotalMiB: 6144,
+      temperatureC: 61,
+      name: 'NVIDIA GeForce RTX 3050 6GB Laptop GPU',
+    },
+  );
+  assert.equal(parseNvidiaSmiLive(''), null);
+});
+
+test('hybrid VRAM + RAM budget fits 14B (~9 GB) models on 6 GB VRAM + 24 GB RAM while rejecting 27B (~17 GB)', async () => {
+  const profile = await getHardwareProfile({
+    run: smi('NVIDIA GeForce RTX 3050 6GB Laptop GPU, 6144'),
+    env: {},
+    platform: 'win32',
+    ...host,
+    totalMemory: 24 * GiB,
+    freeMemory: 12 * GiB,
+    residency: [],
+  });
+  const fit14b = inferencePlanForHardware(profile, {
+    contextWindow: 8192,
+    modelSizeBytes: Math.round(9.0 * GiB),
+  });
+  const reject27b = inferencePlanForHardware(profile, {
+    contextWindow: 8192,
+    modelSizeBytes: Math.round(17.0 * GiB),
+  });
+  assert.equal(fit14b.modelFitsEstimate, true);
+  assert.equal(reject27b.modelFitsEstimate, false);
+});
+
+test('OLLAMA_KV_CACHE_TYPE=q8_0 reduces KV cache footprint so more layers fit on 6 GB GPU', async () => {
+  const prevKv = process.env.OLLAMA_KV_CACHE_TYPE;
+  const profile = await getHardwareProfile({
+    run: smi('NVIDIA GeForce RTX 3050 6GB Laptop GPU, 6144'),
+    env: {},
+    platform: 'win32',
+    ...host,
+    totalMemory: 24 * GiB,
+    freeMemory: 14 * GiB,
+    residency: [],
+  });
+  const qwen3_14b = {
+    modelSizeBytes: Math.round(9.0 * GiB),
+    layers: 40,
+    kvBytesPerToken: 163840,
+  };
+  try {
+    delete process.env.OLLAMA_KV_CACHE_TYPE;
+    const f16Plan = planFor(profile, qwen3_14b, { gpuContextFloor: 8192 });
+    process.env.OLLAMA_KV_CACHE_TYPE = 'q8_0';
+    const q8Plan = planFor(profile, qwen3_14b, { gpuContextFloor: 8192 });
+    assert.ok(
+      q8Plan.options.num_gpu > f16Plan.options.num_gpu,
+      `expected q8_0 KV cache to fit more GPU layers (${q8Plan.options.num_gpu} vs ${f16Plan.options.num_gpu})`,
+    );
+  } finally {
+    if (prevKv === undefined) delete process.env.OLLAMA_KV_CACHE_TYPE;
+    else process.env.OLLAMA_KV_CACHE_TYPE = prevKv;
   }
 });

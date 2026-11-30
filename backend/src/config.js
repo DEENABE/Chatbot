@@ -96,7 +96,11 @@ export const config = {
   // (llama3 hallucinated content on simple phrases), and that same quality
   // gap is just as relevant to a fluency-polish pass over Indic text.
   translate: {
-    maxChars: Number(process.env.TRANSLATE_MAX_CHARS || 5000),
+    // Long text is split into ~chunkTargetChars pieces before translation, so the cap can be
+    // well above one model window. Documents have their own, larger cap.
+    maxChars: Number(process.env.TRANSLATE_MAX_CHARS || 20_000),
+    docMaxChars: Number(process.env.TRANSLATE_DOC_MAX_CHARS || 250_000),
+    chunkTargetChars: Number(process.env.TRANSLATE_CHUNK_CHARS || 650),
 
     // Where the IndicTrans2 microservice listens. Same loopback-only
     // posture as ollamaUrl (see the OLLAMA_URL check above this object) —

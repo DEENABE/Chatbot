@@ -1,0 +1,190 @@
+/* Scoped visual design tokens for Prompt Generator
+ * Light mode faithfully reproduces the crisp neutral-canvas + pure-white cards
+ * + charcoal primary button + dark sub-sidebar layout from the reference design.
+ * Dark mode adapts every surface, input, border, and preview cleanly to Chanakya Dark.
+ */
+
+.pg-root {
+  --pg-sidebar-bg: #16161a;
+  --pg-sidebar-border: rgba(255, 255, 255, 0.08);
+  --pg-sidebar-title: #f8fafc;
+  --pg-sidebar-link: #a1a1aa;
+  --pg-sidebar-link-hover: #f4f4f5;
+  --pg-sidebar-active-bg: rgba(255, 255, 255, 0.12);
+  --pg-sidebar-active-ink: #ffffff;
+
+  --pg-canvas: #f3f4f6;
+  --pg-card: #ffffff;
+  --pg-card-border: #e4e4e7;
+  --pg-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --pg-ink: #111827;
+  --pg-ink-2: #374151;
+  --pg-muted: #6b7280;
+  --pg-faint: #9ca3af;
+  --pg-input-bg: #ffffff;
+  --pg-input-border: #d4d4d8;
+  --pg-input-focus: #18181b;
+  --pg-preview-bg: #f4f4f5;
+  --pg-preview-border: #e4e4e7;
+  --pg-dropzone-bg: #fafafa;
+  --pg-dropzone-border: #d4d4d8;
+  --pg-pill-bg: #ffffff;
+  --pg-pill-border: #d4d4d8;
+  --pg-pill-hover: #f4f4f5;
+  --pg-pill-active-border: #18181b;
+  --pg-pill-active-bg: #ffffff;
+  --pg-primary-bg: #18181b;
+  --pg-primary-hover: #27272a;
+  --pg-primary-ink: #ffffff;
+  --pg-secondary-bg: #ffffff;
+  --pg-secondary-hover: #f4f4f5;
+  --pg-secondary-border: #d4d4d8;
+  --pg-secondary-ink: #18181b;
+  --pg-bar-fill: #18181b;
+  --pg-row-divider: #e5e7eb;
+}
+
+.theme-dark .pg-root {
+  --pg-sidebar-bg: #0c0e17;
+  --pg-sidebar-border: rgba(255, 255, 255, 0.08);
+  --pg-sidebar-title: #f8fafc;
+  --pg-sidebar-link: #8b94ab;
+  --pg-sidebar-link-hover: #f1f3f9;
+  --pg-sidebar-active-bg: rgba(99, 102, 241, 0.22);
+  --pg-sidebar-active-ink: #ffffff;
+
+  --pg-canvas: transparent;
+  --pg-card: rgba(21, 25, 39, 0.88);
+  --pg-card-border: rgba(255, 255, 255, 0.09);
+  --pg-card-shadow: 0 4px 18px rgba(0, 0, 0, 0.25);
+  --pg-ink: #f1f3f9;
+  --pg-ink-2: #cbd2e1;
+  --pg-muted: #8b94ab;
+  --pg-faint: #646c82;
+  --pg-input-bg: rgba(11, 14, 24, 0.72);
+  --pg-input-border: rgba(255, 255, 255, 0.14);
+  --pg-input-focus: #818cf8;
+  --pg-preview-bg: rgba(11, 13, 22, 0.86);
+  --pg-preview-border: rgba(255, 255, 255, 0.1);
+  --pg-dropzone-bg: rgba(255, 255, 255, 0.025);
+  --pg-dropzone-border: rgba(255, 255, 255, 0.16);
+  --pg-pill-bg: rgba(255, 255, 255, 0.04);
+  --pg-pill-border: rgba(255, 255, 255, 0.14);
+  --pg-pill-hover: rgba(255, 255, 255, 0.09);
+  --pg-pill-active-border: #818cf8;
+  --pg-pill-active-bg: rgba(99, 102, 241, 0.16);
+  --pg-primary-bg: #6366f1;
+  --pg-primary-hover: #4f46e5;
+  --pg-primary-ink: #ffffff;
+  --pg-secondary-bg: rgba(255, 255, 255, 0.05);
+  --pg-secondary-hover: rgba(255, 255, 255, 0.1);
+  --pg-secondary-border: rgba(255, 255, 255, 0.15);
+  --pg-secondary-ink: #f1f3f9;
+  --pg-bar-fill: #818cf8;
+  --pg-row-divider: rgba(255, 255, 255, 0.08);
+}
+
+.pg-sidebar {
+  background: var(--pg-sidebar-bg);
+  border-right: 1px solid var(--pg-sidebar-border);
+}
+
+.pg-canvas {
+  background: var(--pg-canvas);
+  color: var(--pg-ink);
+}
+
+.pg-card {
+  background: var(--pg-card);
+  border: 1px solid var(--pg-card-border);
+  box-shadow: var(--pg-card-shadow);
+  border-radius: 0.75rem;
+}
+
+.pg-input {
+  background: var(--pg-input-bg);
+  border: 1px solid var(--pg-input-border);
+  color: var(--pg-ink);
+  border-radius: 0.5rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pg-input:focus {
+  border-color: var(--pg-input-focus);
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.14);
+}
+
+.pg-input::placeholder {
+  color: var(--pg-faint);
+}
+
+.pg-preview {
+  background: var(--pg-preview-bg);
+  border: 1px solid var(--pg-preview-border);
+  color: var(--pg-ink);
+  border-radius: 0.5rem;
+}
+
+.pg-dropzone {
+  background: var(--pg-dropzone-bg);
+  border: 1.5px dashed var(--pg-dropzone-border);
+  border-radius: 0.625rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pg-dropzone:hover,
+.pg-dropzone-active {
+  border-color: var(--pg-input-focus);
+  background: var(--pg-pill-hover);
+}
+
+.pg-pill {
+  background: var(--pg-pill-bg);
+  border: 1px solid var(--pg-pill-border);
+  color: var(--pg-ink);
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pg-pill:hover {
+  background: var(--pg-pill-hover);
+}
+
+.pg-pill-selected {
+  background: var(--pg-pill-active-bg);
+  border: 2px solid var(--pg-pill-active-border);
+  color: var(--pg-ink);
+  font-weight: 600;
+}
+
+.pg-btn-primary {
+  background: var(--pg-primary-bg);
+  color: var(--pg-primary-ink) !important;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.pg-btn-primary * {
+  color: var(--pg-primary-ink) !important;
+}
+.pg-btn-primary:hover:not(:disabled) {
+  background: var(--pg-primary-hover);
+}
+.pg-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.pg-btn-secondary {
+  background: var(--pg-secondary-bg);
+  color: var(--pg-secondary-ink);
+  border: 1px solid var(--pg-secondary-border);
+  border-radius: 0.5rem;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.pg-btn-secondary:hover:not(:disabled) {
+  background: var(--pg-secondary-hover);
+}
+.pg-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

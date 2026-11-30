@@ -15,8 +15,13 @@
 // it is to their passages (embeddings), and how the previous answer used them. Only when
 // that evidence is inconclusive is the local model asked; any failure there leaves HYBRID,
 // which uses the documents where they help but never refuses a general question.
-import { keywordTokens, searchRows, searchTextChunks } from './structuredStore.js';
-import { mentionsAllFiles, mentionsUploadKind, namedDocuments } from './conversationScope.js';
+import { fuzzyTokenMatch, keywordTokens, searchRows, searchTextChunks } from './structuredStore.js';
+import {
+  documentNameTokens,
+  mentionsAllFiles,
+  mentionsUploadKind,
+  namedDocuments,
+} from './conversationScope.js';
 import { detectFileTask } from '../fileagent/intent.js';
 
 export const QUERY_TYPES = Object.freeze({
@@ -93,12 +98,13 @@ const REQUEST_WORDS = new Set(
   `explain explanation summarize summarise summary summaries describe description overview
   gist outline main key points point topic topics brief briefly short simple simply mean
   means meaning say says said talk talks cover covers covered contain contains written
-  mention mentioned mentions discuss discussed discusses kindly read give provide use using
-  based according note understand more page pages section sections chapter chapters
+  mention mentioned mentions discuss discussed discusses kindly read give given provide
+  provided use using based according note understand more listed shown found included
+  includes present available stored saved named called page pages section sections chapter chapters
   paragraph paragraphs content contents text uploaded attached upload uploads attachment
   attachments pdf pdfs doc docs report reports spreadsheet spreadsheets workbook workbooks
   slide slides deck presentation paper papers image images photo photos picture pictures
-  screenshot screenshots scan scans`
+  screenshot screenshots scan scans library knowledge knowledgebase`
     .split(/\s+/)
     .filter(Boolean),
 );
@@ -174,8 +180,35 @@ export function isBareFileOperation(message) {
 const tokenCovered = (token, words) =>
   words.some(
     (word) =>
-      word.startsWith(token) || (token.length >= 5 && word.length >= 4 && token.startsWith(word)),
+      word === token ||
+      word === `${token}s` ||
+      word === `${token}es` ||
+      word === `${token}ed` ||
+      word === `${token}ing` ||
+      word === `${token}n` ||
+      (token.length >= 5 && word.startsWith(token)) ||
+      (token.length >= 5 && word.length >= 4 && token.startsWith(word)) ||
+      fuzzyTokenMatch(token, word),
   );
+
+// Specific identifiers (IDs like CVE-2026-4410, INV-204, P110, emails) unambiguously point to records.
+const SPECIFIC_IDENTIFIER_RE = /\b[a-z]{1,8}[-_/]?\d{2,10}(?:[-_/]\d{1,10})*\b|[\w.+-]+@[\w.-]+\.[a-z]{2,}/i;
+
+/** True when the question asks broadly about the named/scoped documents without a narrower topic. */
+function isBroadForDocuments(text, documents = []) {
+  const tokens = subjectTokens(text);
+  if (!tokens.length) return true;
+  const named = namedDocuments(documents, text);
+  if (!named.length) return false;
+  const nameWords = named.flatMap((doc) => {
+    const stem = String(doc.name || '')
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu);
+    return [...(stem || []), ...documentNameTokens(doc.name)];
+  });
+  return nameWords.length > 0 && tokens.every((token) => tokenCovered(token, nameWords));
+}
 
 /**
  * Keyword evidence: the largest share of the question's subject keywords that one of the given
@@ -184,27 +217,42 @@ const tokenCovered = (token, words) =>
 export function lexicalEvidence(message, userId, documentIds, deps = {}) {
   const tokens = subjectTokens(message);
   if (!tokens.length || !documentIds.length)
-    return { tokens: tokens.length, coverage: 0, matched: 0, documentIds: [] };
+    return {
+      tokens: tokens.length,
+      coverage: 0,
+      matched: 0,
+      documentIds: [],
+      rowMatch: false,
+      excerpt: null,
+    };
   const chunks = deps.searchTextChunks || searchTextChunks;
   const rows = deps.searchRows || searchRows;
   const query = tokens.join(' ');
-  const hits = [
-    ...chunks(query, userId, 8, documentIds).map((hit) => ({
-      documentId: hit.documentId,
-      text: hit.text,
-    })),
-    ...rows(query, userId, 8, documentIds).map((hit) => ({
-      documentId: hit.documentId,
-      text: `${hit.sheet} ${(hit.columns || []).join(' ')} ${(hit.data || []).join(' ')}`,
-    })),
-  ];
+  const chunkHits = chunks(query, userId, 8, documentIds).map((hit) => ({
+    documentId: hit.documentId,
+    text: hit.text,
+    isRow: false,
+  }));
+  const rowHits = rows(query, userId, 8, documentIds).map((hit) => ({
+    documentId: hit.documentId,
+    text: `${hit.sheet} ${(hit.columns || []).join(' ')} ${(hit.data || []).join(' ')}`,
+    isRow: true,
+  }));
+  const hits = [...chunkHits, ...rowHits];
   // Per document, the subject keywords found across its matching passages and rows:
   // "list P110 to P115" or "Ravi and Priya" name things that sit in different rows.
   const perDocument = new Map();
+  let rowMatch = false;
+  let topExcerpt = null;
   for (const hit of hits) {
     const key = hit.documentId || '';
     const found = perDocument.get(key) || new Set();
-    for (const token of coveredTokens(tokens, hit.text)) found.add(token);
+    const covered = coveredTokens(tokens, hit.text);
+    if (covered.length) {
+      if (hit.isRow) rowMatch = true;
+      if (!topExcerpt) topExcerpt = hit.text;
+      for (const token of covered) found.add(token);
+    }
     perDocument.set(key, found);
   }
   let matched = 0;
@@ -216,7 +264,14 @@ export function lexicalEvidence(message, userId, documentIds, deps = {}) {
     if (documentId) best.push(documentId);
   }
   // documentIds: the uploads that match the question best — which file it is about.
-  return { tokens: tokens.length, coverage: matched / tokens.length, matched, documentIds: best };
+  return {
+    tokens: tokens.length,
+    coverage: matched / tokens.length,
+    matched,
+    documentIds: best,
+    rowMatch,
+    excerpt: topExcerpt,
+  };
 }
 
 const level = (value, strong, weak) =>
@@ -267,12 +322,114 @@ export function classifyQuery({
   previous = null,
   lexical = null,
   similarity = null,
+  scope = 'attachment',
+  explicitKnowledge = false,
 }) {
   const text = String(message || '').trim();
   const outside = wantsOutsideKnowledge(text, documents.length);
-  const broad = subjectTokens(text).length === 0;
+  const named = documents.length ? namedDocuments(documents, text) : [];
+  const broad = isBroadForDocuments(text, named.length ? named : documents);
   const reference = documentReference(text, documents);
   const evidence = evidenceLevel(lexical, similarity);
+
+  if (scope === 'knowledge') {
+    if (!documents.length)
+      return decide(QUERY_TYPES.GENERAL, ANSWER_MODES.GENERAL, 'no-documents', 1);
+    if (!text) return decide(QUERY_TYPES.GENERAL, ANSWER_MODES.GENERAL, 'empty', 0.9);
+    const docIdSet = new Set(documents.map((d) => d.id));
+
+    if (explicitKnowledge) {
+      if (outside)
+        return decide(QUERY_TYPES.HYBRID, ANSWER_MODES.HYBRID, 'library-explicit+outside', 0.85, {
+          broad: broad || subjectTokens(text).length === 0,
+        });
+      return decide(QUERY_TYPES.DOCUMENT, ANSWER_MODES.DOCUMENT, 'library-explicit', 0.9, {
+        broad,
+        strict: false,
+      });
+    }
+
+    if (named.length) {
+      if (outside)
+        return decide(QUERY_TYPES.HYBRID, ANSWER_MODES.HYBRID, 'library-named+outside', 0.85, {
+          broad,
+        });
+      return decide(QUERY_TYPES.DOCUMENT, ANSWER_MODES.DOCUMENT, 'library-named', 0.9, {
+        broad,
+        strict: false,
+      });
+    }
+
+    // Follow-up to an earlier turn in this conversation that answered from Library documents.
+    const previousUsedLibrary =
+      previous?.mode &&
+      previous.mode !== ANSWER_MODES.GENERAL &&
+      Array.isArray(previous.documentIds) &&
+      previous.documentIds.some((id) => docIdSet.has(id));
+    const followUp = previous?.question && previousUsedLibrary ? followUpKind(text) : null;
+    if (followUp) {
+      const before = previous.mode || ANSWER_MODES.DOCUMENT;
+      const extra = { followUp: true, inheritedFrom: before };
+      const ownSubject = followUp !== 'ordinal' && subjectTokens(text).length > 0;
+      if (ownSubject && lexical && evidence === 'weak')
+        return decide(
+          QUERY_TYPES.FOLLOW_UP,
+          ANSWER_MODES.HYBRID,
+          `library-follow-up:${before}+new-subject`,
+          0.5,
+          { ...extra, ambiguous: true },
+        );
+      return decide(QUERY_TYPES.FOLLOW_UP, before, `library-follow-up:${before}`, 0.8, extra);
+    }
+
+    if (broad) return decide(QUERY_TYPES.GENERAL, ANSWER_MODES.GENERAL, 'no-subject-keywords', 0.8);
+    if (!lexical) return decide(QUERY_TYPES.GENERAL, ANSWER_MODES.GENERAL, 'no-evidence', 0.5);
+
+    const limits = thresholds();
+    const matched = lexical.matched || 0;
+    const totalTokens = lexical.tokens || 0;
+    const strongLexical = totalTokens > 0 && lexical.coverage >= limits.strongCoverage;
+    const mediumLexical = totalTokens > 0 && lexical.coverage >= limits.weakCoverage;
+    const strongSemantic = similarity != null && similarity >= limits.strongSimilarity;
+    const veryStrongSemantic = similarity != null && similarity >= 0.8;
+    const hasIdentifier = SPECIFIC_IDENTIFIER_RE.test(text);
+
+    // Implicit background Library auto-routing (user did NOT attach a file, name a file,
+    // use #library / "my library", or continue a Library turn). Be strict so ordinary
+    // general/tech questions ("explain how claude code is working", "how to install ollama")
+    // never hijack into background resumes or guides just because 1 common word or embedding
+    // overlaps.
+    if (
+      (lexical.rowMatch && mediumLexical) ||
+      (matched >= 2 && strongLexical) ||
+      (matched >= 2 && strongSemantic) ||
+      (totalTokens === 1 && matched === 1 && hasIdentifier)
+    ) {
+      return outside
+        ? decide(QUERY_TYPES.HYBRID, ANSWER_MODES.HYBRID, 'library-content+outside', 0.8)
+        : decide(QUERY_TYPES.DOCUMENT, ANSWER_MODES.DOCUMENT, 'library-content-match', 0.85);
+    }
+
+    // Genuine ambiguous candidates for model tie-break (which fails safe to GENERAL on error):
+    //   - 2+ subject tokens matched partially (e.g. 2 of 4 words)
+    //   - Single-word query whose lone subject token occurs in a file AND has solid semantic match
+    //   - Pure paraphrase with zero lexical overlap only when vector similarity is very high (>= 0.80)
+    if (
+      (matched >= 2 && mediumLexical) ||
+      (totalTokens === 1 && matched === 1 && (similarity == null || similarity >= 0.62)) ||
+      (matched === 0 && veryStrongSemantic)
+    ) {
+      return decide(
+        QUERY_TYPES.HYBRID,
+        ANSWER_MODES.HYBRID,
+        matched === 1 ? 'library-single-token-match' : 'library-partial-match',
+        0.52,
+        { ambiguous: true },
+      );
+    }
+
+    return decide(QUERY_TYPES.GENERAL, ANSWER_MODES.GENERAL, 'library-no-content-match', 0.88);
+  }
 
   if (newAttachments) {
     // Files sent with the question are what it is about. Whether a gap may be filled from
@@ -388,31 +545,36 @@ export async function routeQuery({
   documents = [],
   newAttachments = false,
   previous = null,
+  scope = 'attachment',
+  explicitKnowledge = false,
   signal,
   deps = {},
 }) {
-  const base = { message, documents, newAttachments, previous };
+  const base = { message, documents, newAttachments, previous, scope, explicitKnowledge };
   if (!documents.length) return classifyQuery(base);
   const ids = documents.map((doc) => doc.id);
+  const named = namedDocuments(documents, message);
   const lexical = lexicalEvidence(message, userId, ids, deps);
   let decision = classifyQuery({ ...base, lexical });
   let similarity = null;
-  let excerpt = null;
+  let excerpt = lexical.excerpt || null;
+  const semanticDocumentIds = [];
   // Embeddings settle what keywords could not: a paraphrase of the document's content scores
   // high, an unrelated question low.
   const undecided =
     lexical.tokens > 0 &&
-    evidenceLevel(lexical, null) !== 'strong' &&
     (decision.ambiguous ||
       decision.mode === ANSWER_MODES.GENERAL ||
-      (newAttachments && decision.mode === ANSWER_MODES.HYBRID));
+      (newAttachments && decision.mode === ANSWER_MODES.HYBRID) ||
+      (scope === 'knowledge' && decision.basis === 'library-single-token-match'));
   if (undecided && deps.searchChunks) {
     try {
       const hits = await deps.searchChunks(String(message), 3, userId, {
         documentIds: ids,
         signal,
       });
-      for (const hit of hits)
+      const weakSim = thresholds().weakSimilarity;
+      for (const hit of hits) {
         if (
           typeof hit.similarity === 'number' &&
           (similarity == null || hit.similarity > similarity)
@@ -420,17 +582,32 @@ export async function routeQuery({
           similarity = hit.similarity;
           excerpt = hit.text;
         }
+        if (
+          typeof hit.similarity === 'number' &&
+          hit.similarity >= weakSim &&
+          hit.documentId &&
+          !semanticDocumentIds.includes(hit.documentId)
+        ) {
+          semanticDocumentIds.push(hit.documentId);
+        }
+      }
     } catch (error) {
       if (signal?.aborted) throw error;
       // Embeddings unavailable (model not pulled / Ollama offline): keyword evidence decides.
     }
     if (similarity != null) decision = classifyQuery({ ...base, lexical, similarity });
   }
+  const matchedDocumentIds =
+    named.length && !mentionsAllFiles(message)
+      ? named.map((doc) => doc.id)
+      : lexical.coverage >= thresholds().weakCoverage && lexical.documentIds.length
+        ? lexical.documentIds
+        : semanticDocumentIds;
   return {
     ...decision,
     excerpt,
     // Files whose content the question matched; they decide which upload answers it.
-    matchedDocumentIds: lexical.coverage >= thresholds().weakCoverage ? lexical.documentIds : [],
+    matchedDocumentIds,
     signals: {
       keywords: lexical.tokens,
       coverage: Number(lexical.coverage.toFixed(2)),
@@ -446,19 +623,40 @@ Decide what answering the CURRENT message needs:
 - "hybrid": it needs the documents AND outside knowledge (relating document content to the wider world).
 Reply only with JSON: {"route":"document"|"general"|"hybrid"}`;
 
+const LIBRARY_ROUTER_SYSTEM = `You route one chat message. The user did NOT attach any files to this chat; they only have background files stored in their personal Library.
+Decide whether the CURRENT message is truly asking about those background Library files:
+- "general": general knowledge, explanations of software/tools/frameworks/AI (e.g. Claude Code, Ollama, React, Python, Docker), tutorials, coding help, or everyday chat — even if one of those words happens to appear in a resume or guide in the Library.
+- "document": the user is clearly asking for private facts, personal details, records, or internal policies/guides that live inside the listed Library files.
+- "hybrid": the user explicitly compares or combines their Library files with outside knowledge.
+When in doubt, choose "general".
+Reply only with JSON: {"route":"document"|"general"|"hybrid"}`;
+
+const failSafeGeneral = (decision, reason) => ({
+  ...decision,
+  type: QUERY_TYPES.GENERAL,
+  mode: ANSWER_MODES.GENERAL,
+  useDocuments: false,
+  strict: false,
+  ambiguous: false,
+  basis: `${decision.basis}+fallback:${reason}`,
+  confidence: 0.65,
+});
+
 /**
  * Tie-break for inconclusive evidence, asked of the local model that serves this chat.
- * Returns the refined decision, or the original one when the model gives no usable answer.
+ * Returns the refined decision, or fails safe to GENERAL in background Library scope.
  */
 export async function refineWithModel(
   decision,
-  { message, documents = [], previous, completeJSON, signal, timeoutMs },
+  { message, documents = [], previous, scope = 'attachment', completeJSON, signal, timeoutMs },
 ) {
-  if (!decision.ambiguous || !completeJSON || process.env.DOCQA_ROUTER_MODEL === '0')
-    return decision;
+  if (!decision.ambiguous) return decision;
+  if (!completeJSON || process.env.DOCQA_ROUTER_MODEL === '0') {
+    return scope === 'knowledge' ? failSafeGeneral(decision, 'no-model') : decision;
+  }
   const timeout = AbortSignal.timeout(timeoutMs ?? num('DOCQA_ROUTER_TIMEOUT_MS', 20_000));
   const prompt = [
-    `Uploaded documents: ${documents
+    `${scope === 'knowledge' ? 'Background Library files' : 'Uploaded documents'}: ${documents
       .slice(0, 10)
       .map((doc) => doc.name)
       .join(', ')}`,
@@ -474,7 +672,7 @@ export async function refineWithModel(
     .join('\n');
   try {
     const result = await completeJSON({
-      system: ROUTER_SYSTEM,
+      system: scope === 'knowledge' ? LIBRARY_ROUTER_SYSTEM : ROUTER_SYSTEM,
       prompt,
       temperature: 0,
       think: false,
@@ -484,7 +682,7 @@ export async function refineWithModel(
     const mode = Object.values(ANSWER_MODES).find(
       (m) => m === String(result?.route || '').toLowerCase(),
     );
-    if (!mode) return decision;
+    if (!mode) return scope === 'knowledge' ? failSafeGeneral(decision, 'invalid') : decision;
     const type = decision.followUp
       ? QUERY_TYPES.FOLLOW_UP
       : mode === ANSWER_MODES.DOCUMENT
@@ -508,7 +706,7 @@ export async function refineWithModel(
       '[router] model tie-break unavailable:',
       String(error?.message || error).slice(0, 120),
     );
-    return decision;
+    return scope === 'knowledge' ? failSafeGeneral(decision, 'error') : decision;
   }
 }
 
@@ -523,4 +721,59 @@ export function logRoute(decision, { documents = 0, focus = 0 } = {}) {
       (s.keywords != null ? ` · keywords=${s.keywords} coverage=${s.coverage}` : '') +
       (s.similarity != null ? ` similarity=${s.similarity}` : ''),
   );
+}
+
+/**
+ * Layer 3 Post-Retrieval Relevance Self-Check (Enterprise Safety Net):
+ * For implicit background Library routing (not explicitly forced via #library, "my library",
+ * filename mention, follow-up, or user-selected Library/Hybrid mode), verifies that the retrieved
+ * passages genuinely cover the query's core topic before injecting DOCUMENT CONTEXT.
+ * If irrelevant, caller drops the chunks and answers cleanly via General AI.
+ */
+export function verifyRetrievedLibraryRelevance({
+  message,
+  sources = [],
+  broad = false,
+  followUp = false,
+  explicit = false,
+  named = false,
+  minSimilarity = 0.5,
+} = {}) {
+  if (explicit || named || broad || followUp) return { keep: true, reason: null };
+  if (!Array.isArray(sources) || !sources.length) {
+    return { keep: false, reason: 'no-library-match' };
+  }
+  if (sources.some((s) => s?.computed || s?.lookup || s?.isRow)) {
+    return { keep: true, reason: null };
+  }
+  const tokens = subjectTokens(message);
+  if (!tokens.length) return { keep: true, reason: null };
+
+  const combinedText = sources.map((s) => `${s?.filename || ''} ${s?.text || ''}`).join('\n');
+  const matched = coveredTokens(tokens, combinedText).length;
+  const coverage = matched / tokens.length;
+
+  let bestSim = null;
+  for (const s of sources) {
+    const sim =
+      typeof s?.similarity === 'number'
+        ? s.similarity
+        : typeof s?._distance === 'number'
+          ? Math.max(0, 1 - s._distance)
+          : null;
+    if (sim != null && (bestSim == null || sim > bestSim)) bestSim = sim;
+  }
+
+  const keep =
+    (matched >= 2 && coverage >= 0.5) ||
+    (tokens.length === 1 &&
+      matched === 1 &&
+      (SPECIFIC_IDENTIFIER_RE.test(String(message || '')) ||
+        bestSim == null ||
+        bestSim >= Math.max(minSimilarity, 0.55))) ||
+    (bestSim != null && bestSim >= 0.78);
+
+  return keep
+    ? { keep: true, reason: null, matched, coverage, bestSimilarity: bestSim }
+    : { keep: false, reason: 'no-library-match', matched, coverage, bestSimilarity: bestSim };
 }

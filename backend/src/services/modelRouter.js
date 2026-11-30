@@ -10,6 +10,8 @@ import {
   inferencePlanForHardware,
   modelArchitecture,
 } from './gpuProfile.js';
+import { isFeatureEnabled } from '../optimization/config.js';
+import { selectDynamicModelForTask } from '../optimization/ModelRoutingPolicy.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const TAG = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
@@ -64,12 +66,22 @@ export function normalizeDiscoveredModel(item, detail = {}) {
   };
 }
 
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 5 * 60_000;
 // A failed /api/show (Ollama busy loading a model, 8 s timeout) must not hide an installed model for a full
 // cache period, so a partial result is re-queried soon.
 const PARTIAL_CACHE_TTL_MS = 5_000;
 // Last successful /api/show result per model id. Used only when the digest of the installed build is unchanged.
 const lastVerified = new Map();
+
+/** Non-blocking synchronous lookup of already-discovered model metadata (size, layers, kvBytesPerToken). */
+export function getCachedModelMeta(modelId) {
+  if (!modelId || typeof modelId !== 'string') return null;
+  const match = (list) =>
+    (Array.isArray(list) ? list : []).find(
+      (item) => item?.id === modelId || item?.id === `${modelId}:latest`,
+    ) || null;
+  return match(cached?.models) || lastVerified.get(modelId) || lastVerified.get(`${modelId}:latest`) || null;
+}
 
 /** Seed the "same build, verified earlier" memory, e.g. from the persisted registry snapshot after a restart. */
 export function rememberVerifiedModels(models = []) {
@@ -268,6 +280,10 @@ export function selectModelRoute({
   hasImages = false,
   requestedModel,
   agentId,
+  intent = null,
+  complexity = null,
+  willMerge = false,
+  isTeaching = false,
   totalMemory = os.totalmem(),
   freeMemory = os.freemem(),
   hardware,
@@ -306,10 +322,31 @@ export function selectModelRoute({
     agent &&
     agent.id !== 'general-chat' &&
     fitting.some((item) => Number.isFinite(hintRank(agent, item)));
+  // Phase 3: Complexity- and intent-aware dynamic model tier selection when no explicit user pin
+  // or specialist agent hint (Document -> Gemma, Repair -> Phi, App Automation -> Ministral) overrides it.
+  // Always verified against fitting local installed models.
+  const keepSpecialistHint =
+    specialistHinted && !['os-control', 'software-install'].includes(agent?.id);
+  const dynamicPick =
+    isFeatureEnabled('modelRouter') &&
+    !keepSpecialistHint &&
+    (intent || complexity)
+      ? selectDynamicModelForTask({
+          models: fitting,
+          intent: intent || 'GENERAL_QA',
+          complexity: complexity || 'NORMAL',
+          hasTools: route === 'windows',
+          hasImages,
+          willMerge,
+          isTeaching,
+          agentId: agent?.id || null,
+        })
+      : null;
   const defaultPin =
-    route === 'general' && !hasImages && !specialistHinted
+    dynamicPick?.model ||
+    (route === 'general' && !hasImages && !specialistHinted
       ? fitting.find((item) => defaultChatRank(item) === 0)?.id || ''
-      : '';
+      : '');
   const routePin =
     preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] ||
     requestedModel ||
@@ -324,7 +361,14 @@ export function selectModelRoute({
   for (const tag of pins) {
     selected = fitting.find((item) => matches(item, tag));
     if (selected) {
-      source = tag === agentPin ? 'pinned-agent' : tag === defaultPin ? 'default' : 'pinned';
+      source =
+        tag === agentPin
+          ? 'pinned-agent'
+          : tag === defaultPin
+            ? dynamicPick
+              ? `auto-tier:${dynamicPick.tier}`
+              : 'default'
+            : 'pinned';
       break;
     }
   }

@@ -24,6 +24,9 @@ import { coveredTokens, subjectTokens } from './queryRouter.js';
 import { expandQueryTerms } from './ragflowProfiles.js';
 import { decomposeMultiHopQuestion } from './kotaemonReasoning.js';
 import { rerankPassages } from './surfsenseGraph.js';
+import { estimateTokens } from '../lib/chunking/index.js';
+import { getOptimizationConfig, isFeatureEnabled } from '../optimization/config.js';
+import { compressRetrievedSources } from '../optimization/ContextCompressor.js';
 
 const CONTEXT_BUDGET = Number(process.env.DOCQA_CONTEXT_CHARS || 7_000);
 const SMALL_TABLE_CHARS = 5_000;
@@ -112,11 +115,26 @@ export async function retrieveDocumentContext({
   // Text used for passage search when the question itself is elliptical ("what about the
   // second point?" searches together with the question it follows).
   searchText,
+  // Phase 2 dynamic RAG budget overrides (optional; defaults preserve existing behavior)
+  topK = null,
+  vectorTopK = null,
+  lexicalTopK = null,
+  contextBudgetChars = null,
+  maxContextTokens = null,
+  compress = isFeatureEnabled('contextCompressor'),
 }) {
   const question = String(message || '').trim();
   if (!question) return [];
+  const optCfg = getOptimizationConfig();
+  const useHybridOpt = isFeatureEnabled('hybridRag');
+  const effectiveBudgetChars =
+    Number.isFinite(Number(contextBudgetChars)) && Number(contextBudgetChars) > 0
+      ? Math.max(1200, Math.round(Number(contextBudgetChars)))
+      : CONTEXT_BUDGET;
+  // When ContextCompressor will run afterward, give raw selection extra headroom so
+  // multi-section passages are not truncated mid-sentence before extractive compression.
+  let budget = compress ? Math.max(effectiveBudgetChars * 2, 12_000) : effectiveBudgetChars;
   const sources = [];
-  let budget = CONTEXT_BUDGET;
   const push = (source) => {
     if (budget <= 0) return false;
     const text = source.text.length > budget ? source.text.slice(0, budget) + '\n…' : source.text;
@@ -242,8 +260,17 @@ export async function retrieveDocumentContext({
   const expanded = expandQueryTerms(passageQuery);
   const decomposition = decomposeMultiHopQuestion(passageQuery);
 
+  const effectiveVectorK =
+    useHybridOpt && Number.isFinite(Number(vectorTopK)) && Number(vectorTopK) > 0
+      ? Math.max(4, Math.min(20, Math.round(Number(vectorTopK))))
+      : Math.max(config.ragTopK, 6) + 2;
+  const effectiveLexicalK =
+    useHybridOpt && Number.isFinite(Number(lexicalTopK)) && Number(lexicalTopK) > 0
+      ? Math.max(4, Math.min(20, Math.round(Number(lexicalTopK))))
+      : 8;
+
   let [vectorHits, keywordHits] = await Promise.all([
-    searchChunks(passageQuery, Math.max(config.ragTopK, 6) + 2, userId, {
+    searchChunks(passageQuery, effectiveVectorK, userId, {
       documentIds: scopedIds,
       signal,
     }).catch((error) => {
@@ -251,7 +278,7 @@ export async function retrieveDocumentContext({
       console.error('[docqa] vector search failed:', error.message);
       return [];
     }),
-    Promise.resolve(searchTextChunks(passageQuery, userId, 8, scopedIds)),
+    Promise.resolve(searchTextChunks(passageQuery, userId, effectiveLexicalK, scopedIds)),
   ]);
 
   // RAGFlow synonym expansion fallback when direct lexical search finds few hits
@@ -390,19 +417,28 @@ export async function retrieveDocumentContext({
     coveredDocs.add(table.documentId);
   }
 
+  const effectiveTopK =
+    useHybridOpt && Number.isFinite(Number(topK)) && Number(topK) > 0
+      ? Math.max(1, Math.min(10, Math.round(Number(topK))))
+      : Math.max(config.ragTopK, 5);
+  const maxParentTokens = optCfg.rag.maxParentExpandTokens;
+
   let added = 0;
   const seenParentIds = new Set();
   for (const { hit } of ranked) {
-    if (added >= Math.max(config.ragTopK, 5)) break;
+    if (added >= effectiveTopK) break;
     if (coveredDocs.has(hit.documentId)) continue;
     if (hit.parentChunkId && hit.parentText) {
       if (seenParentIds.has(hit.parentChunkId)) continue;
       seenParentIds.add(hit.parentChunkId);
     }
-    const displayText =
-      hit.parentText && hit.parentText.length <= CONTEXT_BUDGET * 0.65
-        ? hit.parentText
-        : hit.text;
+    const parentFits =
+      hit.parentText &&
+      (useHybridOpt
+        ? (broad || estimateTokens(hit.parentText) <= maxParentTokens) &&
+          hit.parentText.length <= effectiveBudgetChars * 0.65
+        : hit.parentText.length <= CONTEXT_BUDGET * 0.65);
+    const displayText = parentFits ? hit.parentText : hit.text;
     const sectionHierarchy =
       Array.isArray(hit.parentSectionHierarchy) && hit.parentSectionHierarchy.length
         ? hit.parentSectionHierarchy
@@ -430,5 +466,24 @@ export async function retrieveDocumentContext({
       break;
     added++;
   }
-  return sources;
+
+  let finalSources = sources;
+  if (compress && finalSources.length > 0) {
+    const targetTokens =
+      Number.isFinite(Number(maxContextTokens)) && Number(maxContextTokens) > 0
+        ? Math.round(Number(maxContextTokens))
+        : Math.round(effectiveBudgetChars / 3.8);
+    const compressed = compressRetrievedSources(finalSources, passageQuery, {
+      maxTotalTokens: targetTokens,
+      broad,
+    });
+    finalSources = compressed.sources;
+  }
+
+  // Non-enumerable telemetry metadata so array serialization/assertions remain 100% unchanged.
+  Object.defineProperty(finalSources, 'retrievedCandidateCount', {
+    value: fused.size,
+    enumerable: false,
+  });
+  return finalSources;
 }

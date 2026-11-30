@@ -4,6 +4,7 @@ import {
   registerUser,
   loginUser,
   getUserById,
+  getUserProfileStats,
   updateUserProfile,
   changePassword,
   deleteAccount,
@@ -82,7 +83,11 @@ authRouter.post('/register', ipAuthLimiter, registerLimiter, async (request, res
       min: 0,
       max: MAX_DISPLAY_NAME,
     });
-    const user = await registerUser(username, displayName, password);
+    const department =
+      request.body?.department === ''
+        ? ''
+        : optionalString(request.body?.department, 'Department', { min: 0, max: 120 });
+    const user = await registerUser(username, displayName, password, department);
     const { token, expiresAt } = createSession(user.id);
     response.status(201).json({ user, token, expiresAt });
   } catch (error) {
@@ -130,6 +135,19 @@ authRouter.get('/me', requireAuth, async (request, response, next) => {
       return response.status(401).json({ error: 'User not found.' });
     }
     response.json({ user });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Live per-user workspace stats & refreshed profile snapshot
+authRouter.get('/profile-stats', requireAuth, async (request, response, next) => {
+  try {
+    const summary = await getUserProfileStats(request.userId);
+    if (!summary) {
+      return response.status(401).json({ error: 'User not found.' });
+    }
+    response.json(summary);
   } catch (error) {
     next(error);
   }

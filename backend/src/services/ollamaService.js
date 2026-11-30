@@ -239,7 +239,7 @@ async function readChatStream(body, model, watchdog, { onToken, onToolCall }) {
     }
     if (event.error) throw new Error(event.error);
     if (event.done === true) completed = true;
-    if (event.done)
+    if (event.done) {
       metrics = Object.fromEntries(
         [
           'total_duration',
@@ -252,6 +252,10 @@ async function readChatStream(body, model, watchdog, { onToken, onToolCall }) {
           .filter((key) => Number.isFinite(event[key]))
           .map((key) => [key, event[key]]),
       );
+      if (typeof event.done_reason === 'string' && event.done_reason) {
+        metrics.done_reason = event.done_reason;
+      }
+    }
     const message = event.message;
     if (message) {
       if (message.content) {

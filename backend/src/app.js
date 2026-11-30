@@ -18,12 +18,14 @@ import { statsRouter } from './routes/stats.js';
 import { agentRouter } from './routes/agent.js';
 import { repairRouter } from './routes/repair.js';
 import { orchestrateRouter } from './routes/orchestrate.js';
+import { orchestrationRouter } from './routes/orchestration.js';
 import { blackboardRouter } from './routes/blackboards.js';
 import { tasksRouter } from './routes/tasks.js';
 import { backupRouter } from './routes/backups.js';
 import { rpcRouter } from './routes/rpc.js';
 import { routingRouter } from './routes/routing.js';
 import { translateRouter } from './routes/translate.js';
+import { promptsRouter } from './routes/prompts.js';
 import { fileAgentRouter } from './routes/fileAgent.js';
 import { createDocIntelRouter } from './routes/docintel.js';
 import {
@@ -149,12 +151,14 @@ app.use('/api/stats', statsRouter);
 app.use('/api/agent', askLimiter, agentRouter);
 app.use('/api/repair', askLimiter, repairRouter);
 app.use('/api/orchestrate', askLimiter, orchestrateRouter);
+app.use('/api/orchestration', orchestrationRouter); // adaptive multi-model diagnostics (read-only)
 app.use('/api/blackboards', blackboardRouter); // own limiter inside; must not share askLimiter
 app.use('/api/tasks', tasksRouter); // task monitor poll; own limiter inside
 app.use('/api/backups', backupRouter); // OPS-02 backup and staged restore; own limiter inside
 app.use('/api/rpc', askLimiter, rpcRouter);
 app.use('/api/routing', routingRouter);
 app.use('/api/translate', translateRouter);
+app.use('/api/prompts', promptsRouter);
 app.use('/api/file-agent', fileAgentRouter);
 // Document Intelligence Agent: exact search/range/filter/aggregate with source references,
 // plus conversion/generation jobs (see src/docintel/). The local model is resolved only

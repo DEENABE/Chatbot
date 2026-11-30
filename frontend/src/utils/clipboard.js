@@ -8,19 +8,18 @@
  * clipboard, so it is asked first; the web API and the old execCommand path
  * cover a plain browser tab.
  */
+import { hideReferences } from '../../../backend/src/docintel/references.js';
 
 /**
  * Turn a Markdown answer into the text a person expects to paste: no **, #,
- * ``` fences or [Source n] tags, links reduced to their text.
+ * ``` fences, reference tags ([Source n], [p.3]) or "_Source: …_" lines, links reduced to their text.
  *
  * @param {string} markdown
  * @returns {string}
  */
 export function markdownToPlainText(markdown) {
-  return String(markdown ?? '')
-    .replace(/\r\n/g, '\n')
+  return hideReferences(String(markdown ?? '').replace(/\r\n/g, '\n'))
     .replace(/^```[^\n]*\n?/gm, '')
-    .replace(/\[Source \d+\]/g, '')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\(([^)\s]+)[^)]*\)/g, (_, text, url) =>
       text === url ? url : `${text} (${url})`,

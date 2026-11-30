@@ -288,7 +288,8 @@ function blocksToMarkdown(title, blocks) {
   for (const b of blocks) {
     if (b.type === 'heading') out.push(`${'#'.repeat((b.level || 1) + 1)} ${b.text}`);
     else if (b.type === 'paragraph') out.push(b.italic ? `_${b.text}_` : b.text);
-    else if (b.type === 'bullets') out.push(b.items.map((i) => `- ${i}`).join('\n'));
+    else if (b.type === 'bullets')
+      out.push(b.items.map((i, n) => `${b.ordered ? `${n + 1}.` : '-'} ${i}`).join('\n'));
     else if (b.type === 'table') out.push(toMarkdownTable(b, 1e9));
   }
   return out.join('\n\n') + '\n';

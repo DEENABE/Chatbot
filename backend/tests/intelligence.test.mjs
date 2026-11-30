@@ -194,6 +194,46 @@ test('teaching modes: quiz hides answers, exercises hide solutions, lessons chec
   assert.ok(!JSON.stringify(publicPlan(plan)).match(/qwen|gemma|model/i), 'no model names leave the server');
 });
 
+test('technical teaching assistant: detects LLM topics, ask types, structured template and concept distinctions', () => {
+  const cls = classifyQuery({
+    message: 'What is the difference between quantization and compression in LLMs?',
+  });
+  assert.equal(cls.category, C.TEACHING);
+  assert.equal(cls.teaching, true);
+
+  const plan = planTurn({
+    message: 'How does quantization work in LLMs? Give the formula and a numerical example.',
+  });
+  assert.equal(plan.classification.category, C.TEACHING);
+  assert.equal(plan.teaching.subject, 'ai and machine learning');
+  assert.equal(plan.teaching.isTechnical, true);
+  assert.equal(plan.teaching.isLlmTopic, true);
+  assert.equal(plan.teaching.askType, 'formula');
+  assert.match(plan.guidance, /primary technical teaching assistant/i);
+  assert.match(plan.guidance, /Never invent mathematical formulas/i);
+  assert.match(plan.guidance, /Small numerical example/i);
+  assert.match(plan.guidance, /Practical LLM\/application example/i);
+  assert.match(
+    plan.guidance,
+    /model architecture, training, inference, quantization, compression, retrieval, and fine-tuning/i,
+  );
+  // Technical lessons must not be capped by the simple "few sentences" rule.
+  assert.doesNotMatch(plan.guidance, /a few sentences/i);
+
+  // Follow-up confusion simplifies instead of adding jargon
+  const confused = planTurn({
+    message: 'puriyala, konjam simple ah sollunga',
+    history: [
+      { role: 'user', content: 'How does self-attention work in transformers?' },
+      { role: 'assistant', content: 'Self-attention computes Q, K, V dot products...' },
+    ],
+  });
+  assert.equal(confused.teaching.level, 'beginner');
+  assert.equal(confused.teaching.reExplain, true);
+  assert.match(confused.guidance, /rather than adding more terminology/i);
+  assert.match(confused.guidance, /do not repeat explanations already covered/i);
+});
+
 // ---- model roles ---------------------------------------------------------------------------------------------
 const MODELS = [
   { id: 'qwen3.5:9b', capabilities: ['completion', 'thinking', 'tools'], size: 6.6e9 },
@@ -438,5 +478,62 @@ test('fast mode: one alternate draft, then the primary writes the final answer w
     }),
     MergeUnavailableError,
   );
+  roles.resetModelHealth();
+});
+
+test('panel mode: collects 3 independent model drafts, runs analytical judge hot in VRAM, then final intelligent synthesis', async () => {
+  roles.resetModelHealth();
+  const synthPrimary = { id: 'qwen3:14b', capabilities: ['completion', 'tools', 'thinking'], size: 9.3e9 };
+  const panelGemma = { id: 'gemma4:e4b', capabilities: ['completion', 'vision'], size: 4.6e9 };
+  const panelQwen35 = { id: 'qwen3.5:9b', capabilities: ['completion', 'tools', 'thinking'], size: 6.1e9 };
+  const panelReasoner = { id: 'deepseek-r1:14b', capabilities: ['completion', 'thinking'], size: 9.0e9 };
+
+  const ordered = roles.resolvePanelModels({
+    installed: [synthPrimary, panelReasoner, panelQwen35, panelGemma],
+    primaryId: 'qwen3:14b',
+    alternateId: 'qwen3.5:9b',
+    judgeId: 'deepseek-r1:14b',
+    configuredTags: ['gemma4:e4b', 'qwen3.5:9b', 'deepseek-r1:14b'],
+    maxCandidates: 3,
+  });
+  assert.deepEqual(
+    ordered.map((m) => m.id),
+    ['gemma4:e4b', 'qwen3.5:9b', 'deepseek-r1:14b'],
+    'judge model runs last among 3 panel drafts so review incurs zero extra VRAM reload',
+  );
+
+  const { chat, calls } = fakeChat([
+    'Gemma4 perspective: LoRA freezes base weights and trains low-rank adapters.',
+    'Qwen3.5 perspective: QLoRA adds 4-bit NF4 quantization with paged optimizers.',
+    'DeepSeek-R1 perspective: Memory scales with rank r and sequence length; full fine-tuning needs optimizer states.',
+    '<think>comparing all 3 drafts</think>All 3 agree; combine LoRA intuition, NF4 quantization math, and VRAM trade-offs.',
+    'FINAL SYNTHESIZED ANSWER: Comprehensive analysis of LoRA vs QLoRA vs full fine-tuning.',
+  ]);
+  const tokens = [];
+  const result = await mergeAnswers({
+    messages: baseMessages,
+    question: 'Compare LoRA, QLoRA, and full fine-tuning with VRAM math and trade-offs.',
+    primary: synthPrimary,
+    alternate: panelQwen35,
+    panelCandidates: ordered,
+    judge: panelReasoner,
+    chat,
+    onToken: (t) => tokens.push(t),
+    limits: { ...(await import('../src/intelligence/answerMerger.js')).mergeLimits(), mode: 'panel' },
+  });
+
+  assert.deepEqual(
+    calls.map((c) => c.model),
+    ['gemma4:e4b', 'qwen3.5:9b', 'deepseek-r1:14b', 'deepseek-r1:14b', 'qwen3:14b'],
+    '3 independent drafts -> analytical judge -> final intelligent synthesizer',
+  );
+  assert.equal(result.strategy, 'panel-merged');
+  assert.equal(result.panelCount, 3);
+  assert.equal(result.judged, true);
+  assert.equal(tokens.join(''), 'FINAL SYNTHESIZED ANSWER: Comprehensive analysis of LoRA vs QLoRA vs full fine-tuning.');
+  const synthesisPrompt = calls[4].messages.at(-1).content;
+  assert.match(synthesisPrompt, /<draft_1>[\s\S]*<draft_2>[\s\S]*<draft_3>/);
+  assert.match(synthesisPrompt, /<review_notes>/);
+  assert.match(synthesisPrompt, /final intelligent analyzer and synthesizer/i);
   roles.resetModelHealth();
 });

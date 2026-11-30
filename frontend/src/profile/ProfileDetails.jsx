@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -22,6 +22,8 @@ import UserAvatar from '../components/UserAvatar.jsx';
 
 export default function ProfileDetails({ onClose }) {
   const user = useAppStore((state) => state.user);
+  const profileStats = useAppStore((state) => state.profileStats);
+  const fetchProfileStats = useAppStore((state) => state.fetchProfileStats);
   const conversations = useAppStore((state) => state.conversations);
   const folders = useAppStore((state) => state.folders);
   const documents = useAppStore((state) => state.documents);
@@ -31,6 +33,36 @@ export default function ProfileDetails({ onClose }) {
   const deleteAccount = useAppStore((state) => state.deleteAccount);
 
   const accent = settings.accentColor || '#3b82f6';
+  const isAdmin = String(user?.role || '').trim().toLowerCase() === 'admin';
+  const roleLabel = isAdmin ? 'Admin' : 'User';
+  const departmentLabel = String(user?.department || '').trim() || 'Not set';
+
+  // Live-update profile info and per-user workspace stats while Profile is open
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    fetchProfileStats();
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchProfileStats();
+      }
+    }, 4000);
+    const onFocus = () => fetchProfileStats();
+    const onVisibility = () => {
+      if (!document.hidden) fetchProfileStats();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user?.id, fetchProfileStats]);
+
+  const liveChats = profileStats?.updatedAt ? profileStats.chats : conversations.length;
+  const liveFolders = profileStats?.updatedAt ? profileStats.folders : folders.length;
+  const liveDocs = profileStats?.updatedAt ? profileStats.docs : documents.length;
+  const liveFacts = profileStats?.updatedAt ? profileStats.facts : memories.length;
 
   const [showPwForm, setShowPwForm] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -136,12 +168,18 @@ export default function ProfileDetails({ onClose }) {
                 {user?.displayName || user?.username}
               </h4>
               <p className="text-[10px] text-stone-500 font-mono truncate">
-                @{user?.username || 'admin'}
+                @{user?.username || 'user'}
               </p>
             </div>
-            <div className="flex items-center gap-1 text-[7px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
+            <div
+              className={`flex items-center gap-1 text-[7px] uppercase tracking-widest font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${
+                isAdmin
+                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+              }`}
+            >
               <Award size={8} />
-              {user?.role || 'User'}
+              {roleLabel}
             </div>
           </div>
 
@@ -152,15 +190,15 @@ export default function ProfileDetails({ onClose }) {
                 Role
               </div>
               <div className="text-[11px] text-stone-300 font-medium truncate">
-                {user?.role || 'Employee'}
+                {roleLabel}
               </div>
             </div>
             <div className="flex-1 rounded-lg bg-white/[0.02] border border-white/[0.04] px-3 py-2">
               <div className="text-[8px] uppercase tracking-wider text-stone-600 font-bold mb-0.5">
                 Dept
               </div>
-              <div className="text-[11px] text-stone-300 font-medium truncate">
-                {user?.department || 'Chanakya AI Core'}
+              <div className="text-[11px] text-stone-300 font-medium truncate" title={departmentLabel}>
+                {departmentLabel}
               </div>
             </div>
           </div>
@@ -168,9 +206,15 @@ export default function ProfileDetails({ onClose }) {
 
         {/* Workspace Stats */}
         <div className="px-5 pb-4">
-          <span className="text-[8px] uppercase font-bold text-stone-600 tracking-widest block mb-2">
-            Workspace Stats
-          </span>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[8px] uppercase font-bold text-stone-600 tracking-widest">
+              Workspace Stats
+            </span>
+            <span className="inline-flex items-center gap-1 text-[8px] uppercase tracking-wider text-emerald-400/80 font-semibold">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              Live
+            </span>
+          </div>
 
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             <div className="flex items-center justify-between p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
@@ -178,8 +222,8 @@ export default function ProfileDetails({ onClose }) {
                 <Folder size={11} />
                 <span>Chats</span>
               </div>
-              <span className="font-bold text-white font-mono text-[10px]">
-                {conversations.length}
+              <span className="font-bold text-white font-mono text-[10px] tabular-nums">
+                {liveChats}
               </span>
             </div>
 
@@ -188,7 +232,9 @@ export default function ProfileDetails({ onClose }) {
                 <Folder size={11} style={{ color: accent }} />
                 <span>Folders</span>
               </div>
-              <span className="font-bold text-white font-mono text-[10px]">{folders.length}</span>
+              <span className="font-bold text-white font-mono text-[10px] tabular-nums">
+                {liveFolders}
+              </span>
             </div>
 
             <div className="flex items-center justify-between p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
@@ -196,7 +242,9 @@ export default function ProfileDetails({ onClose }) {
                 <FileText size={11} />
                 <span>Docs</span>
               </div>
-              <span className="font-bold text-white font-mono text-[10px]">{documents.length}</span>
+              <span className="font-bold text-white font-mono text-[10px] tabular-nums">
+                {liveDocs}
+              </span>
             </div>
 
             <div className="flex items-center justify-between p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
@@ -204,7 +252,9 @@ export default function ProfileDetails({ onClose }) {
                 <Brain size={11} />
                 <span>Facts</span>
               </div>
-              <span className="font-bold text-white font-mono text-[10px]">{memories.length}</span>
+              <span className="font-bold text-white font-mono text-[10px] tabular-nums">
+                {liveFacts}
+              </span>
             </div>
           </div>
 

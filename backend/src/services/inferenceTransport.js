@@ -5,6 +5,7 @@ import {
   inferencePlanForHardware,
   noteGpuOffloadFailure,
 } from './gpuProfile.js';
+import { getCachedModelMeta } from './modelRouter.js';
 import { modelRuntime } from './modelRuntime.js';
 
 /**
@@ -129,17 +130,25 @@ function logOffload(model, plan) {
 function plannedBody(body, hardware, runtime, requiredContext, cpu = false) {
   const requested = body.options || {};
   const sameModel = !runtime?.model || body.model === runtime.model;
+  const cachedMeta = !sameModel || !runtime?.modelLayers ? getCachedModelMeta(body.model) : null;
+  const modelSizeBytes =
+    (sameModel && runtime?.memory?.modelDiskBytes) || cachedMeta?.size || 0;
+  const modelLayers = (sameModel && runtime?.modelLayers) || cachedMeta?.layers || 0;
+  const kvBytesPerToken =
+    (sameModel && runtime?.kvBytesPerToken) || cachedMeta?.kvBytesPerToken || 0;
+  const modelContextWindow =
+    (sameModel && runtime?.modelContextWindow) || cachedMeta?.contextWindow || 32768;
   const contextWindow = positive(requested.num_ctx)
     ? requested.num_ctx
     : runtime?.options?.num_ctx || 8192;
   const plan = inferencePlanForHardware(hardware, {
     contextWindow,
-    modelSizeBytes: sameModel ? runtime?.memory?.modelDiskBytes || 0 : 0,
-    modelContextWindow: sameModel ? runtime?.modelContextWindow || 32768 : 32768,
+    modelSizeBytes,
+    modelContextWindow,
     requiredContext,
     modelId: body.model,
-    modelLayers: sameModel ? runtime?.modelLayers || 0 : 0,
-    kvBytesPerToken: sameModel ? runtime?.kvBytesPerToken || 0 : 0,
+    modelLayers,
+    kvBytesPerToken,
     // The caller already sized its prompt for this context: fit layers around it rather than shrinking it here.
     gpuContextFloor: contextWindow,
   });

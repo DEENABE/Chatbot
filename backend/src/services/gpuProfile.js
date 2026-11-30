@@ -1,4 +1,5 @@
 import os from 'node:os';
+import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 
@@ -48,6 +49,97 @@ export function parseNvidiaSmi(output) {
   if (!/^\d+(?:\.\d+)?$/.test(memory)) return null;
   const vramMiB = Number(memory);
   return name && vramMiB > 0 && vramMiB <= 1024 * 1024 ? { name, vramMiB } : null;
+}
+
+/** Parses live `nvidia-smi` CSV row: utilization.gpu, memory.used, memory.total, temperature.gpu, name. */
+export function parseNvidiaSmiLive(output) {
+  const line = String(output || '')
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .find(Boolean);
+  if (!line) return null;
+  const parts = line.split(',').map((item) => item.trim());
+  if (parts.length < 4) return null;
+  const num = (v) => (/^\d+(?:\.\d+)?$/.test(String(v || '')) ? Number(v) : null);
+  const utilizationPercent = num(parts[0]);
+  const memoryUsedMiB = num(parts[1]);
+  const memoryTotalMiB = num(parts[2]);
+  const temperatureC = num(parts[3]);
+  const name = parts.slice(4).join(', ').trim() || null;
+  if (utilizationPercent === null && memoryUsedMiB === null && temperatureC === null) return null;
+  return {
+    utilizationPercent:
+      utilizationPercent !== null ? Math.max(0, Math.min(100, Math.round(utilizationPercent))) : null,
+    memoryUsedMiB: memoryUsedMiB !== null ? Math.round(memoryUsedMiB) : null,
+    memoryTotalMiB: memoryTotalMiB !== null ? Math.round(memoryTotalMiB) : null,
+    temperatureC: temperatureC !== null ? Math.round(temperatureC) : null,
+    name,
+  };
+}
+
+function nvidiaSmiCommands(platform, env) {
+  const cmds = ['nvidia-smi'];
+  if (platform === 'win32') {
+    const sysRoot = env.SystemRoot || 'C:\\Windows';
+    const progFiles = env.ProgramFiles || 'C:\\Program Files';
+    for (const candidate of [
+      path.join(sysRoot, 'System32', 'nvidia-smi.exe'),
+      path.join(progFiles, 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe'),
+    ]) {
+      if (fs.existsSync(candidate)) cmds.push(candidate);
+    }
+  }
+  return cmds;
+}
+
+let cachedLiveGpu = null;
+let liveGpuPending = null;
+const LIVE_GPU_TTL_MS = 2000;
+
+/** Non-blocking cached live NVIDIA GPU telemetry (returns null cleanly on CPU-only hosts). */
+export async function readLiveGpuMetrics({
+  run = runCommand,
+  env = process.env,
+  platform = process.platform,
+  now = Date.now,
+} = {}) {
+  if (String(env.GPU_PROFILE || '').toLowerCase() === 'off') return null;
+  const adapters = cachedAdapters?.gpus || [];
+  if (cachedAdapters && !adapters.some((g) => g.vendor === 'nvidia')) return null;
+  if (run === runCommand && cachedLiveGpu && now() < cachedLiveGpu.expiresAt) {
+    return cachedLiveGpu.value;
+  }
+  const probe = async () => {
+    const args = [
+      '--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu,name',
+      '--format=csv,noheader,nounits',
+    ];
+    const commands = run === runCommand ? nvidiaSmiCommands(platform, env) : ['nvidia-smi'];
+    for (const cmd of commands) {
+      const res = await run(cmd, args, {
+        encoding: 'utf8',
+        timeout: 2000,
+        maxBuffer: 32 * 1024,
+        windowsHide: true,
+        shell: false,
+      }).catch(() => ({ status: 1, stdout: '' }));
+      if (res?.status === 0) {
+        const parsed = parseNvidiaSmiLive(res.stdout);
+        if (parsed) return parsed;
+      }
+    }
+    return null;
+  };
+  if (run !== runCommand) return probe();
+  liveGpuPending ||= probe()
+    .then((value) => {
+      cachedLiveGpu = { value, expiresAt: now() + LIVE_GPU_TTL_MS };
+      return value;
+    })
+    .finally(() => {
+      liveGpuPending = null;
+    });
+  return liveGpuPending;
 }
 
 export function parseWindowsAdapters(output) {
@@ -201,15 +293,21 @@ export function getCachedHardwareProfile(options = {}) {
 async function detectAdapters({ run, env, platform }) {
   if (String(env.GPU_PROFILE || '').toLowerCase() === 'off') return [];
   const nvidia = Promise.resolve()
-    .then(() =>
-      run('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], {
-        encoding: 'utf8',
-        timeout: PROBE_TIMEOUT_MS,
-        maxBuffer: 64 * 1024,
-        windowsHide: true,
-        shell: false,
-      }),
-    )
+    .then(async () => {
+      const args = ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'];
+      const cmds = run === runCommand ? nvidiaSmiCommands(platform, env) : ['nvidia-smi'];
+      for (const cmd of cmds) {
+        const result = await run(cmd, args, {
+          encoding: 'utf8',
+          timeout: PROBE_TIMEOUT_MS,
+          maxBuffer: 64 * 1024,
+          windowsHide: true,
+          shell: false,
+        });
+        if (result?.status === 0 && String(result.stdout || '').trim()) return result;
+      }
+      return { status: 1, stdout: '' };
+    })
     .then((result) => {
       if (result?.status !== 0) return [];
       return String(result.stdout || '')
@@ -520,22 +618,28 @@ export function inferencePlanForHardware(
   const requested = Math.max(512, Math.floor(positive(contextWindow) || 8192));
   const supported = Math.max(512, Math.floor(positive(modelContextWindow) || 32768));
   let chosen = Math.min(requested, supported, maxContext);
-  // Explicit layer placement only with verified VRAM (nvidia-smi) and a known model shape. AMD/Intel adapters without
-  // a memory probe, and models whose explicit placement already failed, keep Ollama's own automatic offload.
+  // Explicit layer placement with verified VRAM (nvidia-smi) and a known model shape. Even if Ollama
+  // previously placed the model on CPU, automatically compute GPU offload layers unless GPU offload
+  // explicitly failed for this model or a runtime-fallback CPU retry is active.
+  const kvType = String(process.env.OLLAMA_KV_CACHE_TYPE || '').trim().toLowerCase();
+  const kvCacheScale = kvType === 'q4_0' ? 0.3 : kvType === 'q8_0' ? 0.55 : 1;
+  const effectiveKvBytesPerToken = positive(kvBytesPerToken)
+    ? Math.max(1, Math.round(kvBytesPerToken * kvCacheScale))
+    : 0;
   const offloadPlan =
     vramBytes > 0 &&
     !profile?.detectionDisabled &&
-    acceleration.mode !== 'cpu' &&
+    acceleration.source !== 'runtime-fallback' &&
     positive(estimate) &&
     Number.isSafeInteger(modelLayers) &&
     modelLayers > 0 &&
-    positive(kvBytesPerToken) &&
+    positive(effectiveKvBytesPerToken) &&
     !(typeof modelId === 'string' && offloadFailures.has(modelId))
       ? gpuOffloadPlan({
           vramBytes,
           modelSizeBytes: estimate,
           modelLayers,
-          kvBytesPerToken,
+          kvBytesPerToken: effectiveKvBytesPerToken,
           context: chosen,
           floor: Math.max(
             positive(requiredContext),
@@ -551,7 +655,13 @@ export function inferencePlanForHardware(
         acceleration.mode === 'cpu'
       ? 'cpu'
       : 'auto';
-  const modelBudgetBytes = Math.max(cpuModelBudgetBytes, gpuModelBudgetBytes);
+  // When a verified discrete GPU is available (not disabled or CPU-forced), partial layer offload splits
+  // model weights across verified GPU VRAM and usable host RAM (e.g., 14B models on 6 GB VRAM + 24 GB RAM).
+  const hybridModelBudgetBytes =
+    vramBytes > 0 && !profile?.detectionDisabled && acceleration.mode !== 'cpu'
+      ? Math.floor(gpuModelBudgetBytes + cpuModelBudgetBytes)
+      : 0;
+  const modelBudgetBytes = Math.max(cpuModelBudgetBytes, gpuModelBudgetBytes, hybridModelBudgetBytes);
   return {
     options: {
       num_ctx: chosen,

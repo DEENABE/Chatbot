@@ -107,10 +107,13 @@ export async function loadParsedDocuments(
   { signal, status, parse = parseDocument } = {},
 ) {
   const docs = [];
+  // Upload time per id, so the router can prefer the newest of several uploads of one file.
+  const uploadedAt = new Map();
   for (const id of documentIds || []) {
     signal?.throwIfAborted?.();
     const meta = getDocument(id, userId);
     if (!meta || meta.kind === 'image' || !formatOf(meta.name)) continue;
+    uploadedAt.set(id, meta.uploadedAt || meta.createdAt || null);
     const original = await originals.get(userId, id);
     if (!original) {
       docs.push(documentFromIndex(userId, meta));
@@ -149,16 +152,24 @@ export async function loadParsedDocuments(
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     docs.push(doc);
   }
+  for (const doc of docs) doc.uploadedAt ??= uploadedAt.get(doc.id) ?? null;
   return docs;
 }
 
 /**
  * Dependencies for the agent. `routing` is the chat route's model routing; for
  * REST jobs it is resolved lazily (only summaries/explanations/new prose need the model).
+ * Also exposes `extractChat` for 2-model Document Intelligence (complementary reader/note-taker
+ * + primary synthesizer, controlled by DOCINTEL_MULTI_MODEL=auto|always|off).
  */
 export async function docintelDeps({ routing, resolveRouting, signal, keepAlive } = {}) {
   const { fileAgentDeps, outputStore } = await import('../fileagent/runtime.js');
+  const { discoverModels } = await import('../services/modelRouter.js');
+  const { resolveRoleFromModels } = await import('../intelligence/modelRoles.js');
+  const { streamChat } = await import('../services/ollamaService.js');
   let base = routing ? fileAgentDeps({ routing, signal, keepAlive }) : null;
+  let activeRouting = routing || null;
+  let resolvedExtractor = undefined;
   const lazy = async () => {
     if (base) return base;
     let r;
@@ -171,14 +182,60 @@ export async function docintelDeps({ routing, resolveRouting, signal, keepAlive 
         { status: 503 },
       );
     }
+    activeRouting = r;
     base = fileAgentDeps({ routing: r, signal, keepAlive });
     return base;
+  };
+  const resolveExtractorModel = async () => {
+    if (resolvedExtractor !== undefined) return resolvedExtractor;
+    if (String(process.env.DOCINTEL_MULTI_MODEL || 'auto').toLowerCase() === 'off') {
+      resolvedExtractor = null;
+      return null;
+    }
+    await lazy();
+    const primaryId = activeRouting?.model || base?.model || '';
+    try {
+      const installed = await discoverModels();
+      // Pair complementary families: gemma4:e4b ↔ qwen3.5:9b (or qwen3:8b).
+      const candidateId =
+        resolveRoleFromModels('alternate', installed, { exclude: [primaryId] }) ||
+        resolveRoleFromModels('chat', installed, { exclude: [primaryId] });
+      const descriptor = candidateId ? installed.find((m) => m.id === candidateId) || { id: candidateId } : null;
+      resolvedExtractor = descriptor;
+    } catch {
+      resolvedExtractor = null;
+    }
+    return resolvedExtractor;
+  };
+  const extractChat = async (messages, { numPredict = 450, timeoutMs = 90_000 } = {}) => {
+    const ext = await resolveExtractorModel();
+    if (!ext?.id) return null;
+    const baseOpts = activeRouting?.options || {};
+    const numCtx = Math.min(4096, Number(baseOpts.num_ctx) || 4096);
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const mergedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const supportsThink = Array.isArray(ext.capabilities) && ext.capabilities.includes('thinking');
+    const res = await streamChat({
+      model: ext.id,
+      messages,
+      signal: mergedSignal,
+      keepAlive: '30s',
+      options: { ...baseOpts, num_ctx: numCtx, num_predict: numPredict, temperature: 0.15 },
+      ...(supportsThink ? { think: false } : {}),
+      onToken: () => {},
+    });
+    const text = String(res?.text || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^[\s\S]*?<\/think>/i, '')
+      .trim();
+    return text || null;
   };
   return {
     loadDocuments: loadParsedDocuments,
     outputs: outputStore,
     results,
     chat: async (messages, options) => (await lazy()).chat(messages, options),
+    extractChat,
     completeJSON: async (args) => (await lazy()).completeJSON(args),
   };
 }

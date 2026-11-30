@@ -117,6 +117,81 @@ export async function resolveRole(role, { exclude = [], discover = discoverModel
   }
 }
 
+/**
+ * Resolve an ordered panel of distinct installed local models (default up to 3) for High/Very-High
+ * complexity multi-model ensemble answering.
+ *
+ * Ordering strategy for small GPUs (6 GB VRAM):
+ *   1. Fast/independent non-judge panel models run first (e.g. gemma4:e4b, qwen3.5:9b)
+ *   2. The reasoning/judge model runs last among candidates (e.g. deepseek-r1:14b) so it is
+ *      already resident in VRAM for the immediate comparative analysis pass (zero reload!).
+ *   3. The final intelligent synthesizer (`primaryId`, e.g. qwen3:14b) is excluded from drafts
+ *      when enough distinct panel models are installed, so it loads once at the end and stays hot.
+ */
+export function resolvePanelModels({
+  installed = [],
+  primaryId = '',
+  alternateId = '',
+  judgeId = '',
+  configuredTags = null,
+  maxCandidates = 3,
+} = {}) {
+  const CODER_RE = /coder|codellama|starcoder|codestral|codegemma|devstral/i;
+  const eligible = (Array.isArray(installed) ? installed : []).filter(
+    (item) =>
+      item?.id &&
+      !isRemoteModel(item) &&
+      Array.isArray(item.capabilities) &&
+      item.capabilities.includes('completion') &&
+      isModelHealthy(item.id),
+  );
+  if (!eligible.length) return [];
+
+  const envList =
+    configuredTags ??
+    String(process.env.ANSWER_MERGE_PANEL || '')
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+
+  const picked = [];
+  const seen = new Set(primaryId ? [primaryId] : []);
+  const addMatch = (tag) => {
+    if (!tag || picked.length >= maxCandidates) return;
+    const found = eligible.find((item) => matchesTag(item.id, tag) && !seen.has(item.id));
+    if (found) {
+      seen.add(found.id);
+      picked.push(found);
+    }
+  };
+
+  for (const tag of envList) addMatch(tag);
+  if (alternateId) addMatch(alternateId);
+  if (judgeId) addMatch(judgeId);
+
+  // Top up with remaining distinct non-coder completion models (smallest first) until maxCandidates is reached.
+  if (picked.length < maxCandidates) {
+    const rest = eligible
+      .filter((item) => !seen.has(item.id) && !CODER_RE.test(`${item.id} ${item.family || ''}`))
+      .sort((a, b) => (a.size || Number.MAX_SAFE_INTEGER) - (b.size || Number.MAX_SAFE_INTEGER));
+    for (const item of rest) {
+      if (picked.length >= maxCandidates) break;
+      seen.add(item.id);
+      picked.push(item);
+    }
+  }
+
+  // Place the judge/reasoning model last among panel candidates so it stays hot in VRAM for the review pass.
+  if (judgeId) {
+    const judgeIdx = picked.findIndex((item) => item.id === judgeId);
+    if (judgeIdx !== -1 && judgeIdx !== picked.length - 1) {
+      const [judgeModel] = picked.splice(judgeIdx, 1);
+      picked.push(judgeModel);
+    }
+  }
+  return picked;
+}
+
 /** Status of every role for Settings / diagnostics: configured tag, the installed match, health, residency. */
 export async function roleStatus({ discover = discoverModels, loaded = listLoadedModels } = {}) {
   let models = [];

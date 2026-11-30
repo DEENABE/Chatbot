@@ -7,189 +7,307 @@ import { randomUUID } from 'node:crypto';
 import { zip } from './writers.js';
 import { electronHtmlToPdf } from './electronPdf.js';
 import { CHART_CONTENT_TYPE, CHART_REL_TYPE, CHART_URI, chartXml } from '../docintel/charts.js';
+import {
+  parseRichBlocks,
+  normalizeDocumentBlocks,
+  stripDuplicateTitleHeading,
+} from '../lib/documentFormatter.js';
+import { stripInlineRefs } from '../lib/cleanReferences.js';
+import { diagramToSvg, normalizeDiagramBlock } from '../lib/diagramRenderer.js';
 
 /**
- * Word (.docx) and PDF generation from a small block model:
- *   { type: 'heading', level: 1-3, text } | { type: 'paragraph', text }
- *   { type: 'bullets', items: string[] } | { type: 'table', columns, rows }
- * DOCX is written directly (no dependency). PDF is printed by the Chromium
- * engine of Microsoft Edge (installed on Windows 10/11) so Tamil and other
- * complex scripts are shaped correctly.
+ * Word (.docx) and PDF generation from a rich block model:
+ *   { type: 'heading', level: 1-3, text } | { type: 'paragraph', text, italic? }
+ *   { type: 'bullets', items } | { type: 'numbered', items }
+ *   { type: 'callout', text } | { type: 'kv', pairs: [{ key, value }] }
+ *   { type: 'table', columns, rows } | { type: 'code', text }
+ *   { type: 'divider' } | { type: 'pagebreak' } | { type: 'chart', ... }
  */
 
 // ---------- Markdown → blocks ----------
 export function markdownToBlocks(markdown) {
-  const blocks = [];
-  const lines = String(markdown || '')
-    .replace(/\r/g, '')
-    .split('\n');
-  let para = [];
-  let bullets = null;
-  const flushPara = () => {
-    if (para.length) blocks.push({ type: 'paragraph', text: para.join(' ').trim() });
-    para = [];
-  };
-  const flushBullets = () => {
-    if (bullets?.length) blocks.push({ type: 'bullets', items: bullets });
-    bullets = null;
-  };
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
-    if (!trimmed) {
-      flushPara();
-      flushBullets();
-      continue;
-    }
-    const heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
-    if (heading) {
-      flushPara();
-      flushBullets();
-      blocks.push({
-        type: 'heading',
-        level: Math.min(3, heading[1].length),
-        text: heading[2].trim(),
-      });
-      continue;
-    }
-    const boldHeading = trimmed.match(/^\*\*([^*]{2,80})\*\*:?$/);
-    if (boldHeading) {
-      flushPara();
-      flushBullets();
-      blocks.push({ type: 'heading', level: 3, text: boldHeading[1].trim() });
-      continue;
-    }
-    if (/^\|.*\|$/.test(trimmed) && /^\|?\s*:?-{2,}/.test(lines[i + 1]?.trim() || '')) {
-      flushPara();
-      flushBullets();
-      const split = (l) =>
-        l
-          .trim()
-          .replace(/^\||\|$/g, '')
-          .split(/(?<!\\)\|/)
-          .map((c) => c.replace(/\\\|/g, '|').trim());
-      const columns = split(trimmed);
-      const rows = [];
-      i += 2;
-      while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) rows.push(split(lines[i++]));
-      i--;
-      blocks.push({ type: 'table', columns, rows });
-      continue;
-    }
-    const bullet = trimmed.match(/^(?:[-*•]|\d+[.)])\s+(.*)$/);
-    if (bullet) {
-      flushPara();
-      (bullets ||= []).push(bullet[1]);
-      continue;
-    }
-    if (/^_.*_$/.test(trimmed) || /^---+$/.test(trimmed)) {
-      flushPara();
-      flushBullets();
-      if (!/^---+$/.test(trimmed))
-        blocks.push({ type: 'paragraph', text: trimmed.slice(1, -1), italic: true });
-      continue;
-    }
-    flushBullets();
-    para.push(trimmed);
-  }
-  flushPara();
-  flushBullets();
-  return blocks;
+  return parseRichBlocks(markdown, { stripChatUi: false });
 }
 
-/** Inline **bold** segments → [{text, bold}] (links and code shown as plain text). */
-function runs(text) {
+/** Inline **bold**, *italic*, `code` segments → [{text, bold?, italic?, code?}]. */
+export function inlineRuns(text) {
+  const clean = String(text ?? '').replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, '$1');
   const out = [];
-  const clean = String(text ?? '')
-    .replace(/\[([^\]]+)\]\((?:[^)]+)\)/g, '$1')
-    .replace(/`([^`]+)`/g, '$1');
-  const re = /\*\*([^*]+)\*\*/g;
+  const re = /\*\*([^*]+)\*\*|`([^`]+)`|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
   let last = 0;
   for (const m of clean.matchAll(re)) {
     if (m.index > last) out.push({ text: clean.slice(last, m.index) });
-    out.push({ text: m[1], bold: true });
+    if (m[1] !== undefined) out.push({ text: m[1], bold: true });
+    else if (m[2] !== undefined) out.push({ text: m[2], code: true });
+    else if (m[3] !== undefined) out.push({ text: m[3], italic: true });
     last = m.index + m[0].length;
   }
   if (last < clean.length) out.push({ text: clean.slice(last) });
-  return out.map((r) => ({ ...r, text: r.text.replace(/(^|\s)\*([^*]+)\*(?=\s|$)/g, '$1$2') }));
+  return out.length ? out : [{ text: '' }];
 }
+
+const isNumericCell = (v) =>
+  typeof v === 'number' ||
+  (typeof v === 'string' && /^[-(]?[₹$€£]?\s*\d[\d,]*(?:\.\d+)?%?\s*\)?$/.test(v.trim()));
 
 // ---------- DOCX ----------
 const xml = (s) =>
   String(s ?? '')
     // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]/g, '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\uFFFD]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
 const FONT =
-  '<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Nirmala UI" w:eastAsia="Calibri"/>';
-const runXml = ({ text, bold }, extra = '') =>
-  `<w:r><w:rPr>${FONT}${bold ? '<w:b/><w:bCs/>' : ''}${extra}</w:rPr><w:t xml:space="preserve">${xml(text)}</w:t></w:r>`;
-const paraXml = (text, { style, extra = '', italic = false } = {}) =>
-  `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}${runs(text)
-    .map((r) => runXml(r, `${italic ? '<w:i/>' : ''}${extra}`))
-    .join('')}</w:p>`;
+  '<w:rFonts w:ascii="Segoe UI" w:hAnsi="Segoe UI" w:cs="Nirmala UI" w:eastAsia="Segoe UI"/>';
+const CODE_FONT =
+  '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas" w:eastAsia="Consolas"/>';
 
-function tableXml(block) {
-  const cols = block.columns.length || 1;
-  const width = Math.floor(9000 / cols);
-  const cell = (text, header) =>
-    `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${header ? '<w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>' : ''}</w:tcPr><w:p><w:pPr><w:spacing w:before="20" w:after="20"/></w:pPr>${runXml({ text: String(text ?? ''), bold: header }, '<w:sz w:val="18"/><w:szCs w:val="18"/>')}</w:p></w:tc>`;
-  const row = (cells, header) =>
-    `<w:tr>${header ? '<w:trPr><w:tblHeader/></w:trPr>' : ''}${Array.from({ length: cols }, (_, i) => cell(cells[i], header)).join('')}</w:tr>`;
-  const border =
-    '<w:top w:val="single" w:sz="4" w:color="A6A6A6"/><w:left w:val="single" w:sz="4" w:color="A6A6A6"/><w:bottom w:val="single" w:sz="4" w:color="A6A6A6"/><w:right w:val="single" w:sz="4" w:color="A6A6A6"/><w:insideH w:val="single" w:sz="4" w:color="A6A6A6"/><w:insideV w:val="single" w:sz="4" w:color="A6A6A6"/>';
+const runXml = ({ text, bold, italic, code }, extra = '') => {
+  const font = code ? CODE_FONT : FONT;
+  const codeShd = code ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/><w:sz w:val="19"/><w:szCs w:val="19"/>' : '';
+  return `<w:r><w:rPr>${font}${bold ? '<w:b/><w:bCs/>' : ''}${italic ? '<w:i/><w:iCs/>' : ''}${codeShd}${extra}</w:rPr><w:t xml:space="preserve">${xml(text)}</w:t></w:r>`;
+};
+
+const paraXml = (text, { style, extra = '', italic = false, pPrExtra = '' } = {}) => {
+  const pPr = style || pPrExtra ? `<w:pPr>${style ? `<w:pStyle w:val="${style}"/>` : ''}${pPrExtra}</w:pPr>` : '';
+  return `<w:p>${pPr}${inlineRuns(text)
+    .map((r) => runXml({ ...r, italic: r.italic || italic }, extra))
+    .join('')}</w:p>`;
+};
+
+function calloutXml(text) {
   return (
-    `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${border}</w:tblBorders></w:tblPr>` +
-    `<w:tblGrid>${Array.from({ length: cols }, () => `<w:gridCol w:w="${width}"/>`).join('')}</w:tblGrid>` +
+    `<w:p><w:pPr><w:pBdr><w:left w:val="single" w:sz="24" w:space="12" w:color="2F5496"/></w:pBdr>` +
+    `<w:shd w:val="clear" w:color="auto" w:fill="F0F4FA"/>` +
+    `<w:ind w:left="240" w:right="180"/><w:spacing w:before="140" w:after="160" w:line="288" w:lineRule="auto"/></w:pPr>` +
+    inlineRuns(text).map((r) => runXml(r, '<w:color w:val="1F2937"/>')).join('') +
+    '</w:p>'
+  );
+}
+
+function codeBlockXml(text) {
+  const lines = String(text || '').split('\n');
+  const inner = lines
+    .map(
+      (line) =>
+        `<w:p><w:pPr><w:spacing w:before="10" w:after="10" w:line="240" w:lineRule="auto"/></w:pPr>` +
+        `<w:r><w:rPr>${CODE_FONT}<w:sz w:val="18"/><w:szCs w:val="18"/><w:color w:val="1F2328"/></w:rPr><w:t xml:space="preserve">${xml(line || ' ')}</w:t></w:r></w:p>`,
+    )
+    .join('');
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/>` +
+    `<w:tblBorders><w:top w:val="single" w:sz="4" w:color="D0D7DE"/><w:left w:val="single" w:sz="12" w:color="64748B"/><w:bottom w:val="single" w:sz="4" w:color="D0D7DE"/><w:right w:val="single" w:sz="4" w:color="D0D7DE"/></w:tblBorders>` +
+    `<w:tblCellMar><w:top w:w="100" w:type="dxa"/><w:left w:w="140" w:type="dxa"/><w:bottom w:w="100" w:type="dxa"/><w:right w:w="140" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+    `<w:tblGrid><w:gridCol w:w="9638"/></w:tblGrid>` +
+    `<w:tr><w:tc><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="F6F8FA"/></w:tcPr>${inner}</w:tc></w:tr></w:tbl><w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>`
+  );
+}
+
+function kvTableXml(pairs) {
+  const rows = pairs
+    .map(
+      ({ key, value }) =>
+        `<w:tr><w:tc><w:tcPr><w:tcW w:w="2800" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="F0F4FA"/></w:tcPr>` +
+        `<w:p><w:pPr><w:spacing w:before="30" w:after="30"/></w:pPr>${runXml({ text: key, bold: true }, '<w:sz w:val="20"/><w:szCs w:val="20"/><w:color w:val="1F3864"/>')}</w:p></w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="6838" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/></w:tcPr>` +
+        `<w:p><w:pPr><w:spacing w:before="30" w:after="30"/></w:pPr>${inlineRuns(value).map((r) => runXml(r, '<w:sz w:val="20"/><w:szCs w:val="20"/>')).join('')}</w:p></w:tc></w:tr>`,
+    )
+    .join('');
+  const border =
+    '<w:top w:val="single" w:sz="4" w:color="D0D7DE"/><w:left w:val="single" w:sz="4" w:color="D0D7DE"/><w:bottom w:val="single" w:sz="4" w:color="D0D7DE"/><w:right w:val="single" w:sz="4" w:color="D0D7DE"/><w:insideH w:val="single" w:sz="4" w:color="E2E8F0"/><w:insideV w:val="single" w:sz="4" w:color="E2E8F0"/>';
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${border}</w:tblBorders>` +
+    `<w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+    `<w:tblGrid><w:gridCol w:w="2800"/><w:gridCol w:w="6838"/></w:tblGrid>${rows}</w:tbl><w:p><w:pPr><w:spacing w:after="80"/></w:pPr></w:p>`
+  );
+}
+
+function diagramXml(rawBlock) {
+  const d = normalizeDiagramBlock(rawBlock);
+  if (!d) return '';
+  const border =
+    '<w:top w:val="single" w:sz="6" w:color="1F3864"/><w:left w:val="single" w:sz="6" w:color="1F3864"/><w:bottom w:val="single" w:sz="6" w:color="1F3864"/><w:right w:val="single" w:sz="6" w:color="1F3864"/><w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="single" w:sz="4" w:color="CBD5E1"/>';
+  const headerRow =
+    `<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:tcW w:w="9638" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1F3864"/></w:tcPr>` +
+    `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/></w:pPr>${runXml(
+      { text: `${d.title} (${d.kind.toUpperCase()} DIAGRAM)`, bold: true },
+      '<w:color w:val="FFFFFF"/><w:sz w:val="20"/>',
+    )}</w:p></w:tc></w:tr>`;
+  const stageRows = d.nodes
+    .map((n, i) => {
+      const fill = i % 2 === 0 ? 'EEF2FF' : 'F8FAFC';
+      const badge = n.badge || `Stage ${i + 1}`;
+      const arrow = i < d.nodes.length - 1 ? '  ↓' : d.kind === 'cycle' ? '  ↻' : '';
+      return (
+        `<w:tr><w:trPr><w:cantSplit/></w:trPr>` +
+        `<w:tc><w:tcPr><w:tcW w:w="2200" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="DDE5FA"/><w:vAlign w:val="center"/></w:tcPr>` +
+        `<w:p><w:pPr><w:spacing w:before="30" w:after="30"/></w:pPr>${runXml(
+          { text: `${badge}${arrow}`, bold: true },
+          '<w:color w:val="1F3864"/><w:sz w:val="18"/>',
+        )}</w:p></w:tc>` +
+        `<w:tc><w:tcPr><w:tcW w:w="7438" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:vAlign w:val="center"/></w:tcPr>` +
+        `<w:p><w:pPr><w:spacing w:before="30" w:after="20"/></w:pPr>${runXml(
+          { text: n.label, bold: true },
+          '<w:color w:val="0F172A"/><w:sz w:val="19"/>',
+        )}${
+          n.sublabel
+            ? runXml({ text: ` — ${n.sublabel}` }, '<w:color w:val="475569"/><w:sz w:val="18"/>')
+            : ''
+        }</w:p></w:tc></w:tr>`
+      );
+    })
+    .join('');
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${border}</w:tblBorders>` +
+    `<w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:left w:w="120" w:type="dxa"/><w:bottom w:w="70" w:type="dxa"/><w:right w:w="120" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+    `<w:tblGrid><w:gridCol w:w="2200"/><w:gridCol w:w="7438"/></w:tblGrid>${headerRow}${stageRows}</w:tbl>` +
+    `<w:p><w:pPr><w:spacing w:after="120"/></w:pPr></w:p>`
+  );
+}
+
+/**
+ * Computes content-weighted proportional column shares (summing to 1) so wide
+ * text columns (Address, Text, Description) get 2x-3x more width than short
+ * columns (Name, Phone, ID) instead of squashing every column to equal width.
+ */
+export function computeColumnShares(columns, rows = [], formatCell = (v) => String(v ?? '')) {
+  const cols = columns.length || 1;
+  if (cols === 1) return { shares: [1], avgRowChars: 0 };
+  const sample = (rows || []).slice(0, 60);
+  let avgRowChars = 0;
+  const weights = columns.map((col, ci) => {
+    const headerLen = String(col ?? '').trim().length;
+    const lens = sample
+      .map((r) => String(formatCell(r?.[ci]) ?? '').trim().length)
+      .filter((n) => n > 0)
+      .sort((a, b) => a - b);
+    const p75 = lens.length ? lens[Math.min(lens.length - 1, Math.floor(lens.length * 0.75))] : 0;
+    avgRowChars += p75;
+    const effective = Math.max(headerLen + 2, p75);
+    return Math.min(48, Math.max(5, Math.pow(effective, 0.72)));
+  });
+  const total = weights.reduce((a, b) => a + b, 0) || cols;
+  const minShare = Math.min(0.065, 0.75 / cols);
+  let shares = weights.map((w) => Math.max(minShare, w / total));
+  const sum = shares.reduce((a, b) => a + b, 0);
+  shares = shares.map((s) => s / sum);
+  return { shares, avgRowChars };
+}
+
+export function isWideTableBlocks(blocks, formatCell = (v) => String(v ?? '')) {
+  let maxCols = 0;
+  let maxRowChars = 0;
+  for (const b of blocks || []) {
+    if (b?.type === 'table' && Array.isArray(b.columns)) {
+      maxCols = Math.max(maxCols, b.columns.length);
+      if (b.columns.length >= 4) {
+        const { avgRowChars } = computeColumnShares(b.columns, b.rows, formatCell);
+        maxRowChars = Math.max(maxRowChars, avgRowChars);
+      }
+    }
+  }
+  return { landscape: maxCols >= 6 || maxRowChars > 130, maxCols, maxRowChars };
+}
+
+function tableXml(block, { totalWidth = 9638, compact = false } = {}) {
+  const cols = block.columns.length || 1;
+  const { shares } = computeColumnShares(block.columns, block.rows);
+  const widths = shares.map((s) => Math.max(500, Math.round(totalWidth * s)));
+  const diff = totalWidth - widths.reduce((a, b) => a + b, 0);
+  widths[widths.length - 1] = Math.max(500, widths[widths.length - 1] + diff);
+  const isDense = compact || cols >= 6;
+  const bodySz = cols >= 12 ? '12' : cols >= 9 ? '14' : cols >= 6 ? '15' : '18';
+  const headSz = cols >= 12 ? '13' : cols >= 9 ? '15' : cols >= 6 ? '16' : '19';
+  const padV = isDense ? 36 : 75;
+  const padH = isDense ? 55 : 110;
+  const pSpacing = isDense
+    ? '<w:spacing w:before="15" w:after="15" w:line="216" w:lineRule="auto"/>'
+    : '<w:spacing w:before="30" w:after="30" w:line="240" w:lineRule="auto"/>';
+  const numericCols = block.columns.map((_, ci) => {
+    const sample = (block.rows || []).slice(0, 20).map((r) => r?.[ci]).filter((v) => v !== '' && v !== null && v !== undefined);
+    return sample.length > 0 && sample.every(isNumericCell);
+  });
+  const cell = (text, header, colIdx, zebra) => {
+    const align = !header && numericCols[colIdx] ? '<w:jc w:val="right"/>' : '';
+    const fill = header ? '1F3864' : zebra ? 'F7F9FC' : 'FFFFFF';
+    const textColor = header ? '<w:color w:val="FFFFFF"/>' : '<w:color w:val="1F2328"/>';
+    const sz = header ? headSz : bodySz;
+    const vAlign = header ? 'center' : 'top';
+    return (
+      `<w:tc><w:tcPr><w:tcW w:w="${widths[colIdx]}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${fill}"/><w:vAlign w:val="${vAlign}"/></w:tcPr>` +
+      `<w:p><w:pPr>${align}${pSpacing}</w:pPr>` +
+      `${runXml({ text: String(text ?? ''), bold: header }, `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>${textColor}`)}</w:p></w:tc>`
+    );
+  };
+  const row = (cells, header, rowIdx = 0) =>
+    `<w:tr><w:trPr>${header ? '<w:tblHeader/>' : ''}<w:cantSplit/></w:trPr>` +
+    `${Array.from({ length: cols }, (_, i) => cell(cells[i], header, i, !header && rowIdx % 2 === 1)).join('')}</w:tr>`;
+  const border =
+    '<w:top w:val="single" w:sz="6" w:color="1F3864"/><w:left w:val="single" w:sz="4" w:color="D0D7DE"/><w:bottom w:val="single" w:sz="6" w:color="1F3864"/><w:right w:val="single" w:sz="4" w:color="D0D7DE"/><w:insideH w:val="single" w:sz="4" w:color="E2E8F0"/><w:insideV w:val="single" w:sz="4" w:color="E2E8F0"/>';
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="${totalWidth}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblBorders>${border}</w:tblBorders>` +
+    `<w:tblCellMar><w:top w:w="${padV}" w:type="dxa"/><w:left w:w="${padH}" w:type="dxa"/><w:bottom w:w="${padV}" w:type="dxa"/><w:right w:w="${padH}" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+    `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>` +
     row(block.columns, true) +
-    block.rows.map((r) => row(r, false)).join('') +
-    '</w:tbl><w:p/>'
+    (block.rows || []).map((r, ri) => row(r, false, ri)).join('') +
+    '</w:tbl><w:p><w:pPr><w:spacing w:after="100"/></w:pPr></w:p>'
   );
 }
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:docDefaults><w:rPrDefault><w:rPr>${FONT}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-IN" w:bidi="ta-IN"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:docDefaults><w:rPrDefault><w:rPr>${FONT}<w:sz w:val="21"/><w:szCs w:val="21"/><w:color w:val="1F2328"/><w:lang w:val="en-IN" w:bidi="ta-IN"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="288" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3864"/><w:sz w:val="40"/><w:szCs w:val="40"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="2F5496"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="2F5496"/><w:sz w:val="26"/><w:szCs w:val="26"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3864"/><w:sz w:val="23"/><w:szCs w:val="23"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing w:after="60"/><w:ind w:left="720" w:hanging="360"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="0" w:after="240"/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="8" w:color="2F5496"/></w:pBdr></w:pPr><w:rPr><w:b/><w:color w:val="1F3864"/><w:sz w:val="42"/><w:szCs w:val="42"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="280" w:after="120"/><w:pBdr><w:bottom w:val="single" w:sz="4" w:space="4" w:color="D0D7DE"/></w:pBdr><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="1F3864"/><w:sz w:val="30"/><w:szCs w:val="30"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="220" w:after="90"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="2F5496"/><w:sz w:val="25"/><w:szCs w:val="25"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="160" w:after="60"/><w:outlineLvl w:val="2"/></w:pPr><w:rPr><w:b/><w:color w:val="334E68"/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing w:before="20" w:after="80" w:line="276" w:lineRule="auto"/><w:ind w:left="540" w:hanging="270"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="ListNumber"><w:name w:val="List Number"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="2"/></w:numPr><w:spacing w:before="20" w:after="80" w:line="276" w:lineRule="auto"/><w:ind w:left="540" w:hanging="270"/></w:pPr></w:style>
 </w:styles>`;
 
 const NUMBERING = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="540" w:hanging="270"/></w:pPr><w:rPr><w:color w:val="2F5496"/></w:rPr></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="540" w:hanging="270"/></w:pPr><w:rPr><w:b/><w:color w:val="2F5496"/></w:rPr></w:lvl></w:abstractNum>
 <w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>
+<w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>
 </w:numbering>`;
 
-/**
- * @param {{title?: string, blocks: object[], header?: string, pageNumbers?: boolean}} doc
- * Optional `header` text and `pageNumbers` ("Page X of Y" footer) add a header/footer part.
- * Extra block types: { type: 'pagebreak' }, { type: 'chart', title, labels, values } (written as a table).
- */
-/**
- * `nativeCharts`: chart blocks become real Word charts (DrawingML chart parts holding the
- * calculated numbers) followed by their data table. Without it a chart is written as a table.
- */
 export function toDocx({ title, blocks, header, pageNumbers = false, nativeCharts = false }) {
+  const cleanTitle = stripInlineRefs(title || '');
+  const cleanHeader = stripInlineRefs(header || '');
+  const cleanBlocks = stripDuplicateTitleHeading(normalizeDocumentBlocks(blocks), cleanTitle);
+  const layout = isWideTableBlocks(cleanBlocks);
+  const tableWidth = layout.landscape ? 15704 : 9638; // A4 landscape (10mm margins) vs portrait (20mm margins)
   const body = [];
   const charts = [];
-  if (title) body.push(paraXml(title, { style: 'Title' }));
-  for (const b of blocks) {
-    if (b.type === 'heading') body.push(paraXml(b.text, { style: `Heading${b.level || 1}` }));
-    else if (b.type === 'paragraph') body.push(paraXml(b.text, { italic: b.italic }));
-    // Code: one paragraph per line so indentation and line breaks survive.
-    else if (b.type === 'code')
-      for (const line of String(b.text).split('\n')) body.push(paraXml(line || ' '));
+  if (cleanTitle) body.push(paraXml(cleanTitle, { style: 'Title' }));
+  for (const b of cleanBlocks) {
+    if (b.type === 'heading') body.push(paraXml(b.text, { style: `Heading${Math.min(3, Math.max(1, b.level || 1))}` }));
+    else if (b.type === 'paragraph')
+      body.push(
+        paraXml(b.text, {
+          italic: b.italic,
+          extra: b.italic ? '<w:color w:val="57606A"/>' : '',
+        }),
+      );
+    else if (b.type === 'callout') body.push(calloutXml(b.text));
+    else if (b.type === 'kv' && b.pairs?.length) body.push(kvTableXml(b.pairs));
+    else if (b.type === 'code') body.push(codeBlockXml(b.text));
     else if (b.type === 'bullets')
       for (const item of b.items) body.push(paraXml(item, { style: 'ListBullet' }));
-    else if (b.type === 'table') body.push(tableXml(b));
+    else if (b.type === 'numbered')
+      for (const item of b.items) body.push(paraXml(item, { style: 'ListNumber' }));
+    else if (b.type === 'table') body.push(tableXml(b, { totalWidth: tableWidth, compact: layout.landscape }));
+    else if (b.type === 'diagram') body.push(diagramXml(b));
+    else if (b.type === 'divider')
+      body.push(
+        '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr><w:spacing w:before="120" w:after="160"/></w:pPr></w:p>',
+      );
     else if (b.type === 'pagebreak') body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
     else if (b.type === 'chart') {
       let part = null;
@@ -197,7 +315,7 @@ export function toDocx({ title, blocks, header, pageNumbers = false, nativeChart
         try {
           part = chartXml(b);
         } catch {
-          part = null; // no numeric data: only the data table is written
+          part = null;
         }
       if (part) {
         const n = charts.length + 1;
@@ -224,15 +342,21 @@ export function toDocx({ title, blocks, header, pageNumbers = false, nativeChart
       );
     }
   }
-  const withHeader = typeof header === 'string' && header.trim();
+  const withHeader = typeof cleanHeader === 'string' && cleanHeader.trim();
   const refs =
     (withHeader ? '<w:headerReference w:type="default" r:id="rIdHdr1"/>' : '') +
     (pageNumbers ? '<w:footerReference w:type="default" r:id="rIdFtr1"/>' : '');
+  const pgSz = layout.landscape
+    ? '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+    : '<w:pgSz w:w="11906" w:h="16838"/>';
+  const pgMar = layout.landscape
+    ? '<w:pgMar w:top="567" w:right="567" w:bottom="567" w:left="567" w:header="360" w:footer="360" w:gutter="0"/>'
+    : '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>';
   const document =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>' +
     body.join('') +
-    `<w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr>` +
+    `<w:sectPr>${refs}${pgSz}${pgMar}</w:sectPr>` +
     '</w:body></w:document>';
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   const fld = (instr) =>
@@ -241,12 +365,12 @@ export function toDocx({ title, blocks, header, pageNumbers = false, nativeChart
   if (withHeader)
     extraParts.push({
       name: 'word/header1.xml',
-      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${runXml({ text: header.trim() }, '<w:color w:val="666666"/><w:sz w:val="16"/>')}</w:p></w:hdr>`,
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr ${W}><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${runXml({ text: cleanHeader.trim() }, '<w:color w:val="64748B"/><w:sz w:val="16"/>')}</w:p></w:hdr>`,
     });
   if (pageNumbers)
     extraParts.push({
       name: 'word/footer1.xml',
-      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W}><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">Page </w:t></w:r>${fld('PAGE')}<w:r><w:t xml:space="preserve"> of </w:t></w:r>${fld('NUMPAGES')}</w:p></w:ftr>`,
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr ${W}><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr>${FONT}<w:color w:val="64748B"/><w:sz w:val="16"/></w:rPr><w:t xml:space="preserve">Page </w:t></w:r>${fld('PAGE')}<w:r><w:rPr>${FONT}<w:color w:val="64748B"/><w:sz w:val="16"/></w:rPr><w:t xml:space="preserve"> of </w:t></w:r>${fld('NUMPAGES')}</w:p></w:ftr>`,
     });
   return zip([
     {
@@ -302,51 +426,122 @@ export function toDocx({ title, blocks, header, pageNumbers = false, nativeChart
   ]);
 }
 
-// ---------- HTML (for PDF) ----------
+// ---------- HTML (for PDF & web export) ----------
 const html = (s) =>
   String(s ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-const inlineHtml = (text) =>
-  runs(text)
-    .map((r) => (r.bold ? `<b>${html(r.text)}</b>` : html(r.text)))
+
+export const inlineHtml = (text) =>
+  inlineRuns(text)
+    .map((r) => {
+      const escaped = html(r.text);
+      if (r.code) return `<code>${escaped}</code>`;
+      if (r.bold && r.italic) return `<b><i>${escaped}</i></b>`;
+      if (r.bold) return `<b>${escaped}</b>`;
+      if (r.italic) return `<i>${escaped}</i>`;
+      return escaped;
+    })
     .join('');
 
+export const DOCUMENT_HTML_CSS = `
+@page { size: A4; margin: 18mm 16mm 20mm; }
+* { box-sizing: border-box; }
+body { font-family: "Segoe UI", "Nirmala UI", "Latha", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Kannada", "Noto Sans Telugu", "Noto Sans Malayalam", -apple-system, BlinkMacSystemFont, Arial, sans-serif; font-size: 10.5pt; line-height: 1.58; color: #1e293b; max-width: 820px; margin: 0 auto; }
+h1.title { font-size: 21pt; font-weight: 700; color: #1f3864; margin: 0 0 14pt; padding-bottom: 8pt; border-bottom: 2.5px solid #2f5496; letter-spacing: -0.01em; }
+h2 { font-size: 14.5pt; font-weight: 700; color: #1f3864; margin: 18pt 0 7pt; padding-bottom: 3pt; border-bottom: 1px solid #e2e8f0; break-after: avoid; page-break-after: avoid; }
+h3 { font-size: 12pt; font-weight: 600; color: #2f5496; margin: 14pt 0 5pt; break-after: avoid; page-break-after: avoid; }
+h4, h5, h6 { font-size: 10.8pt; font-weight: 600; color: #334e68; margin: 11pt 0 4pt; break-after: avoid; page-break-after: avoid; }
+p { margin: 0 0 8.5pt; }
+p.note { color: #64748b; font-style: italic; font-size: 9.5pt; }
+ul, ol { margin: 0 0 10pt 0; padding-left: 20pt; }
+li { margin: 0 0 4pt; }
+li::marker { color: #2f5496; font-weight: 600; }
+blockquote.callout { margin: 10pt 0 12pt; padding: 9pt 12pt; background: #f0f4fa; border-left: 3.5px solid #2f5496; border-radius: 0 4pt 4pt 0; color: #1e293b; break-inside: avoid; }
+table { border-collapse: collapse; width: 100%; margin: 8pt 0 14pt; font-size: 9pt; page-break-inside: auto; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; page-break-inside: avoid; }
+th { background: #1f3864; color: #ffffff; font-weight: 600; text-align: left; border: 1px solid #1f3864; padding: 5.5pt 7pt; }
+td { border: 1px solid #d0d7de; padding: 5pt 7pt; vertical-align: top; color: #1e293b; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr:nth-child(even) td { background: #f7f9fc; }
+table.kv-table { border: 1px solid #d0d7de; }
+table.kv-table td.kv-key { width: 30%; background: #f0f4fa; font-weight: 600; color: #1f3864; border-right: 1px solid #d0d7de; }
+table.kv-table td.kv-val { background: #ffffff; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 9pt; background: #f1f5f9; padding: 1pt 3.5pt; border-radius: 3pt; color: #0f172a; }
+pre.code { font-family: Consolas, "Courier New", monospace; font-size: 8.8pt; background: #f6f8fa; border: 1px solid #d0d7de; border-left: 3px solid #64748b; border-radius: 4pt; padding: 8pt 10pt; white-space: pre-wrap; word-break: break-word; margin: 6pt 0 12pt; break-inside: avoid; }
+hr.divider { border: 0; border-top: 1px solid #cbd5e1; margin: 14pt 0; }
+figure { margin: 10pt 0 14pt; break-inside: avoid; page-break-inside: avoid; }
+figure.diagram-figure { margin: 12pt 0 16pt; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+figure.diagram-figure svg { max-width: 100%; height: auto; }
+.pb { page-break-after: always; break-after: page; }
+`;
+
+export function renderHtmlTable(columns, rows, formatCell = (v) => String(v ?? '')) {
+  const { shares } = computeColumnShares(columns, rows, formatCell);
+  const colgroup = `<colgroup>${shares
+    .map((s) => `<col style="width:${(s * 100).toFixed(2)}%"/>`)
+    .join('')}</colgroup>`;
+  const numericCols = columns.map((_, ci) => {
+    const sample = (rows || []).slice(0, 20).map((r) => r?.[ci]).filter((v) => v !== '' && v !== null && v !== undefined);
+    return sample.length > 0 && sample.every(isNumericCell);
+  });
+  const head = columns
+    .map((c, i) => `<th${numericCols[i] ? ' class="num"' : ''}>${html(c)}</th>`)
+    .join('');
+  const body = (rows || [])
+    .map(
+      (r) =>
+        `<tr>${columns
+          .map((_, i) => `<td${numericCols[i] ? ' class="num"' : ''}>${html(formatCell(r?.[i]))}</td>`)
+          .join('')}</tr>`,
+    )
+    .join('');
+  return `<table>${colgroup}<thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
 export function toHtml({ title, blocks }) {
+  const cleanTitle = stripInlineRefs(title || '');
+  const cleanBlocks = normalizeDocumentBlocks(blocks);
   const body = [];
-  if (title) body.push(`<h1 class="title">${html(title)}</h1>`);
-  for (const b of blocks) {
+  if (cleanTitle) body.push(`<h1 class="title">${html(cleanTitle)}</h1>`);
+  for (const b of cleanBlocks) {
     if (b.type === 'heading')
-      body.push(`<h${(b.level || 1) + 1}>${inlineHtml(b.text)}</h${(b.level || 1) + 1}>`);
+      body.push(`<h${Math.min(6, (b.level || 1) + 1)}>${inlineHtml(b.text)}</h${Math.min(6, (b.level || 1) + 1)}>`);
     else if (b.type === 'paragraph')
       body.push(`<p${b.italic ? ' class="note"' : ''}>${inlineHtml(b.text)}</p>`);
-    else if (b.type === 'bullets')
-      body.push(`<ul>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ul>`);
-    else if (b.type === 'table')
+    else if (b.type === 'callout')
+      body.push(`<blockquote class="callout">${inlineHtml(b.text)}</blockquote>`);
+    else if (b.type === 'kv' && b.pairs?.length)
       body.push(
-        `<table><thead><tr>${b.columns.map((c) => `<th>${html(c)}</th>`).join('')}</tr></thead><tbody>${b.rows
-          .map((r) => `<tr>${b.columns.map((_, i) => `<td>${html(r[i])}</td>`).join('')}</tr>`)
+        `<table class="kv-table"><tbody>${b.pairs
+          .map(({ key, value }) => `<tr><td class="kv-key">${html(key)}</td><td class="kv-val">${inlineHtml(value)}</td></tr>`)
           .join('')}</tbody></table>`,
       );
+    else if (b.type === 'bullets')
+      body.push(`<ul>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ul>`);
+    else if (b.type === 'numbered')
+      body.push(`<ol>${b.items.map((i) => `<li>${inlineHtml(i)}</li>`).join('')}</ol>`);
+    else if (b.type === 'code') body.push(`<pre class="code">${html(b.text)}</pre>`);
+    else if (b.type === 'divider') body.push('<hr class="divider"/>');
+    else if (b.type === 'pagebreak') body.push('<div class="pb"></div>');
+    else if (b.type === 'table') body.push(renderHtmlTable(b.columns, b.rows));
+    else if (b.type === 'diagram') {
+      const svg = diagramToSvg(b);
+      if (svg) body.push(`<figure class="diagram-figure">${svg}</figure>`);
+    }
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${html(title || 'Report')}</title><style>
-@page { size: A4; margin: 18mm 16mm; }
-body { font-family: "Segoe UI", "Nirmala UI", "Latha", "Noto Sans Tamil", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #1f2328; }
-h1.title { font-size: 22pt; color: #1f3864; margin: 0 0 12pt; border-bottom: 2px solid #2f5496; padding-bottom: 6pt; }
-h2 { font-size: 15pt; color: #2f5496; margin: 16pt 0 6pt; } h3 { font-size: 12.5pt; color: #2f5496; margin: 12pt 0 4pt; } h4 { font-size: 11pt; color: #1f3864; margin: 10pt 0 4pt; }
-p { margin: 0 0 7pt; } p.note { color: #57606a; font-style: italic; } ul { margin: 0 0 8pt 18pt; padding: 0; } li { margin: 0 0 3pt; }
-table { border-collapse: collapse; width: 100%; margin: 6pt 0 12pt; font-size: 8.5pt; page-break-inside: auto; }
-thead { display: table-header-group; } tr { page-break-inside: avoid; }
-th { background: #d9e2f3; text-align: left; } th, td { border: 1px solid #a6a6a6; padding: 3pt 5pt; vertical-align: top; }
-tbody tr:nth-child(even) td { background: #f6f8fa; }
-</style></head><body>${body.join('\n')}</body></html>`;
+  const layout = isWideTableBlocks(cleanBlocks);
+  const wideCss = layout.landscape
+    ? `\n@page { size: A4 landscape; margin: 10mm 8mm 12mm; }\ntable:not(.kv-table) { table-layout: fixed; width: 100%; font-size: ${layout.maxCols >= 12 ? '6pt' : layout.maxCols >= 9 ? '7pt' : '7.5pt'}; line-height: 1.25; }\ntable:not(.kv-table) th, table:not(.kv-table) td { padding: 2.5pt 4pt; vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; }`
+    : `\ntable:not(.kv-table) { table-layout: fixed; width: 100%; }\ntable:not(.kv-table) th, table:not(.kv-table) td { vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; }`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${html(cleanTitle || 'Report')}</title><style>${DOCUMENT_HTML_CSS}${wideCss}</style></head><body>${body.join('\n')}</body></html>`;
 }
 
 // ---------- PDF via Edge/Chrome headless ----------
 let registryBrowsers;
-/** Edge/Chrome registered under Windows "App Paths" (finds installs on any drive). */
 function registryBrowserPaths() {
   if (registryBrowsers !== undefined) return registryBrowsers;
   registryBrowsers = [];
@@ -369,41 +564,95 @@ function registryBrowserPaths() {
   return registryBrowsers;
 }
 
-export function findBrowser(env = process.env, exists = fsSync.existsSync) {
-  if (env.CHANAKYA_PDF_BROWSER && exists(env.CHANAKYA_PDF_BROWSER)) return env.CHANAKYA_PDF_BROWSER;
+export function findBrowsers(env = process.env, exists = fsSync.existsSync) {
+  const list = [];
+  if (env.CHANAKYA_PDF_BROWSER && exists(env.CHANAKYA_PDF_BROWSER))
+    list.push(env.CHANAKYA_PDF_BROWSER);
   const roots = [
-    env['ProgramFiles(x86)'],
     env.ProgramFiles,
+    env['ProgramFiles(x86)'],
     env.ProgramW6432,
     env.LOCALAPPDATA,
-    ...(process.platform === 'win32' ? ['C:\\Program Files (x86)', 'C:\\Program Files'] : []),
+    ...(process.platform === 'win32' ? ['C:\\Program Files', 'C:\\Program Files (x86)'] : []),
   ].filter(Boolean);
+  // Prefer Chrome first when installed (fewer corporate Edge startup delays), then Edge, then Brave.
   const candidates = [...new Set(roots)].flatMap((r) => [
-    path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
     path.join(r, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(r, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
     path.join(r, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
   ]);
   if (process.platform !== 'win32')
-    candidates.push('/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/microsoft-edge');
-  const found = candidates.find((c) => exists(c));
-  if (found) return found;
-  if (env !== process.env) return null; // tests pass their own env
-  return registryBrowserPaths().find((c) => exists(c)) || null;
+    candidates.push(
+      '/usr/bin/google-chrome',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/usr/bin/microsoft-edge',
+    );
+  for (const c of candidates) if (exists(c)) list.push(c);
+  if (env === process.env) {
+    for (const c of registryBrowserPaths()) if (exists(c)) list.push(c);
+  }
+  const seen = new Set();
+  return list.filter((p) => {
+    const key = p.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
-/**
- * HTML → PDF. Tries Edge/Chrome first, then the app's own built-in Chromium
- * (Electron), so a PDF can be made even when no browser is installed.
- * Returns null only when every engine failed.
- */
+export function findBrowser(env = process.env, exists = fsSync.existsSync) {
+  return findBrowsers(env, exists)[0] || null;
+}
+
+function killProcessTree(child) {
+  if (!child) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    try {
+      child.unref?.();
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  try {
+    if (process.platform === 'win32' && Number.isSafeInteger(child.pid)) {
+      execFileSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 3000,
+      });
+      child.unref?.();
+      return;
+    }
+  } catch {
+    /* fall through to child.kill() */
+  }
+  try {
+    child.kill('SIGKILL');
+  } catch {
+    /* already exited */
+  }
+  try {
+    child.unref?.();
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function htmlToPdf(htmlText, { electron = true, ...options } = {}) {
   const viaBrowser = await browserHtmlToPdf(htmlText, options).catch(() => null);
   if (viaBrowser || !electron) return viaBrowser;
   return electronHtmlToPdf(htmlText, { timeoutMs: options.timeoutMs }).catch(() => null);
 }
 
-async function browserHtmlToPdf(htmlText, { browser = findBrowser(), timeoutMs = 90_000, spawnImpl = spawn } = {}) {
+async function runSingleBrowserPdf(
+  browser,
+  htmlText,
+  { timeoutMs = 25_000, spawnImpl = spawn, signal, headlessFlag = '--headless=new' } = {},
+) {
   if (!browser) return null;
+  if (signal?.aborted) return null;
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'chanakya-pdf-'));
   const input = path.join(dir, 'report.html');
   const output = path.join(dir, 'report.pdf');
@@ -413,15 +662,22 @@ async function browserHtmlToPdf(htmlText, { browser = findBrowser(), timeoutMs =
     const complete = async () => {
       const pdf = await fs.readFile(output).catch(() => null);
       return pdf &&
+        pdf.length > 100 &&
         pdf.subarray(0, 5).toString('latin1') === '%PDF-' &&
-        pdf.subarray(-1024).toString('latin1').includes('%%EOF')
+        pdf.subarray(-2048).toString('latin1').includes('%%EOF')
         ? pdf
         : null;
     };
     const headlessShell = /headless[_-]shell/i.test(path.basename(browser));
     const args = [
-      ...(headlessShell ? [] : ['--headless=new']),
+      ...(headlessShell ? [] : [headlessFlag]),
+      // `--no-sandbox` prevents Windows Edge/Chrome headless from hanging indefinitely inside
+      // restricted desktop/enterprise sessions when printing local static HTML.
+      // Avoid `--disable-software-rasterizer` / `--run-all-compositor-stages-before-draw`:
+      // on Windows Microsoft Edge they stall headless PDF printing indefinitely.
+      '--no-sandbox',
       '--disable-gpu',
+      '--disable-crash-reporter',
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-extensions',
@@ -431,8 +687,6 @@ async function browserHtmlToPdf(htmlText, { browser = findBrowser(), timeoutMs =
       '--disable-default-apps',
       '--disable-dev-shm-usage',
       '--no-pdf-header-footer',
-      // Chromium refuses to start as root without this (Linux containers only).
-      ...(process.platform === 'linux' && process.getuid?.() === 0 ? ['--no-sandbox'] : []),
       `--user-data-dir=${profile}`,
       `--print-to-pdf=${output}`,
       `file:///${input.replace(/\\/g, '/').replace(/^\/+/, '')}`,
@@ -445,19 +699,17 @@ async function browserHtmlToPdf(htmlText, { browser = findBrowser(), timeoutMs =
         done = true;
         clearTimeout(timer);
         clearInterval(poll);
+        signal?.removeEventListener?.('abort', onAbort);
         const result = await complete();
-        try {
-          child?.kill();
-        } catch {
-          /* already exited */
-        }
+        killProcessTree(child);
         resolve(result);
       };
-      // Some browser builds keep running after printing; the finished file is the signal.
+      const onAbort = () => finish();
       const poll = setInterval(async () => {
         if (!done && (await complete())) finish();
-      }, 300);
+      }, 200);
       const timer = setTimeout(finish, timeoutMs);
+      signal?.addEventListener?.('abort', onAbort, { once: true });
       try {
         child = spawnImpl(browser, args, { windowsHide: true, stdio: 'ignore', shell: false });
       } catch {
@@ -472,7 +724,28 @@ async function browserHtmlToPdf(htmlText, { browser = findBrowser(), timeoutMs =
   }
 }
 
-/** Report blocks for tables: an overview line, then each table (capped for documents). */
+async function browserHtmlToPdf(
+  htmlText,
+  { browser, timeoutMs = 25_000, spawnImpl = spawn, signal } = {},
+) {
+  // Explicit `browser: null` (e.g. unit tests verifying missing-browser fallback) returns null.
+  if (browser === null) return null;
+  const browsers = browser ? [browser] : findBrowsers();
+  if (!browsers.length) return null;
+  const perAttemptMs = Math.max(8_000, Math.min(timeoutMs, 35_000));
+  for (const candidate of browsers) {
+    if (signal?.aborted) return null;
+    const pdf = await runSingleBrowserPdf(candidate, htmlText, {
+      timeoutMs: perAttemptMs,
+      spawnImpl,
+      signal,
+      headlessFlag: '--headless=new',
+    });
+    if (pdf) return pdf;
+  }
+  return null;
+}
+
 export function tableReportBlocks(tables, { maxRows = 500 } = {}) {
   const blocks = [];
   for (const t of tables) {

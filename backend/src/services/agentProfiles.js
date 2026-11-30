@@ -30,7 +30,7 @@ export const AGENT_PROFILES = Object.freeze({
     routes: Object.freeze(['general']),
     requires: Object.freeze(['completion']),
     hints: Object.freeze(['gemma']),
-    recommended: 'Gemma 4 E2B',
+    recommended: 'Qwen3 14B / Gemma 4 E4B',
   }),
   'windows-repair': Object.freeze({
     id: 'windows-repair',
@@ -39,7 +39,7 @@ export const AGENT_PROFILES = Object.freeze({
     routes: Object.freeze(['general', 'windows']),
     requires: Object.freeze(['completion']),
     hints: Object.freeze(['phi']),
-    recommended: 'Phi-4 Mini 3.8B',
+    recommended: 'Qwen3 14B / Phi-4 Mini',
   }),
   'os-control': Object.freeze({
     id: 'os-control',
@@ -48,7 +48,7 @@ export const AGENT_PROFILES = Object.freeze({
     routes: Object.freeze(['windows']),
     requires: Object.freeze(['completion', 'tools']),
     hints: Object.freeze(['qwen']),
-    recommended: 'Qwen3.5 4B / 9B',
+    recommended: 'Qwen3 14B / Qwen3.5 9B',
   }),
   'app-automation': Object.freeze({
     id: 'app-automation',
@@ -57,7 +57,7 @@ export const AGENT_PROFILES = Object.freeze({
     routes: Object.freeze(['windows']),
     requires: Object.freeze(['completion', 'tools']),
     hints: Object.freeze(['ministral', 'mistral']),
-    recommended: 'Ministral 3 3B',
+    recommended: 'Qwen3 14B / Qwen3.5 9B',
   }),
   'software-install': Object.freeze({
     id: 'software-install',

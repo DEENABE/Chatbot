@@ -14,7 +14,18 @@
  */
 import { ANSWER_MODES, QUERY_TYPES as DOC_TYPES } from '../docqa/queryRouter.js';
 import { computeDeterministic } from './deterministic.js';
-import { TEACHING_REQUEST } from './teaching.js';
+import {
+  LLM_CONCEPT_DISTINCTION,
+  TEACHING_REACTION,
+  TEACHING_REQUEST,
+  isLlmTopic,
+  isTechnicalTeachingQuery,
+} from './teaching.js';
+import {
+  COMPLEXITY_LEVELS,
+  estimateQueryComplexity,
+} from '../optimization/QueryComplexityEstimator.js';
+import { isFeatureEnabled } from '../optimization/config.js';
 
 export const QUERY_CATEGORIES = Object.freeze({
   GENERAL: 'GENERAL_QUERY',
@@ -62,7 +73,10 @@ const REASONING =
 
 const words = (text) => (String(text).match(/[\p{L}\p{N}']+/gu) || []).length;
 
-export function estimateComplexity(message) {
+export function estimateComplexity(message, context = {}) {
+  if (isFeatureEnabled('complexityEstimator')) {
+    return estimateQueryComplexity({ message, ...context }).legacyLevel;
+  }
   const text = String(message || '');
   const count = words(text);
   const questions = (text.match(/\?/g) || []).length;
@@ -116,10 +130,22 @@ export function classifyQuery({
   intentHint = null,
 } = {}) {
   const text = String(message || '').trim();
-  const complexity = estimateComplexity(text);
+  const detailedComplexity = isFeatureEnabled('complexityEstimator')
+    ? estimateQueryComplexity({ message: text, history, hasAttachments })
+    : null;
+  const complexity = detailedComplexity ? detailedComplexity.legacyLevel : estimateComplexity(text);
   const followable = hasHistory(history);
   const base = {
     complexity,
+    complexityTier:
+      detailedComplexity?.level ||
+      (complexity === COMPLEXITY.SIMPLE
+        ? COMPLEXITY_LEVELS.SIMPLE
+        : complexity === COMPLEXITY.COMPLEX
+          ? COMPLEXITY_LEVELS.COMPLEX
+          : COMPLEXITY_LEVELS.NORMAL),
+    complexityScore: detailedComplexity?.score ?? null,
+    isHighRisk: detailedComplexity?.isHighRisk ?? false,
     needsHistory: followable,
     needsMemory: false,
     needsDocuments: false,
@@ -159,14 +185,15 @@ export function classifyQuery({
     return out({ category: C.CONVERSION, confidence: 0.75, basis: 'keyword:format-conversion' });
 
   const shortMessage = words(text) <= 8;
-  if (followable && ((shortMessage && FOLLOW_UP.test(text)) || BACK_REFERENCE.test(text)))
+  const teachingFollowUp = followable && lastTurnWasTeaching(history, text) && TEACHING_REACTION.test(text);
+  if (followable && ((shortMessage && FOLLOW_UP.test(text)) || BACK_REFERENCE.test(text) || teachingFollowUp))
     return out({
       category: C.FOLLOW_UP,
-      confidence: BACK_REFERENCE.test(text) ? 0.85 : 0.75,
-      basis: 'keyword:follow-up',
+      confidence: BACK_REFERENCE.test(text) ? 0.85 : 0.78,
+      basis: teachingFollowUp ? 'keyword:teaching-reaction' : 'keyword:follow-up',
       needsHistory: true,
-      // A follow-up of a lesson keeps teaching ("explain the second point again", "simpler").
-      teaching: TEACHING_REQUEST.test(text) || lastTurnWasTeaching(history, text),
+      // A follow-up of a lesson keeps teaching ("explain the second point again", "simpler", "puriyala").
+      teaching: TEACHING_REQUEST.test(text) || teachingFollowUp || lastTurnWasTeaching(history, text),
     });
 
   if (CODE_FENCE.test(text) || STACK_TRACE.test(text) || CODING.test(text)) {
@@ -183,8 +210,13 @@ export function classifyQuery({
     return out({ category: C.KNOWLEDGE, confidence: 0.8, basis: 'keyword:personal-knowledge', needsMemory: true });
   if (SUMMARIZATION.test(text))
     return out({ category: C.SUMMARIZATION, confidence: 0.7, basis: 'keyword:summarize', needsHistory: followable });
-  if (TEACHING_REQUEST.test(text))
-    return out({ category: C.TEACHING, confidence: 0.75, basis: 'keyword:teaching', teaching: true });
+  if (TEACHING_REQUEST.test(text) || isTechnicalTeachingQuery(text))
+    return out({
+      category: C.TEACHING,
+      confidence: TEACHING_REQUEST.test(text) ? 0.75 : 0.78,
+      basis: TEACHING_REQUEST.test(text) ? 'keyword:teaching' : 'keyword:technical-teaching',
+      teaching: true,
+    });
   const hinted = fromIntentHint(intentHint);
   if (hinted) return out(hinted);
   // A question about a concept ("what is recursion?") is general; answered plainly, not as a lesson.
@@ -211,7 +243,8 @@ function lastTurnWasTeaching(history, message = '') {
   const last = [...(Array.isArray(history) ? history : [])]
     .reverse()
     .find((h) => h?.role === 'user' && String(h.content || '').trim() !== String(message).trim());
-  return !!last && TEACHING_REQUEST.test(String(last.content || ''));
+  const prev = String(last?.content || '');
+  return !!last && (TEACHING_REQUEST.test(prev) || isTechnicalTeachingQuery(prev));
 }
 
 /**
@@ -225,10 +258,19 @@ function lastTurnWasTeaching(history, message = '') {
  */
 export function answerStrategy(classification, { thinking = true } = {}) {
   const setting = String(process.env.ANSWER_MERGE || 'auto').toLowerCase();
+  if (setting === 'off' || thinking === false) return 'single';
   const eligible = [C.GENERAL, C.TEACHING, C.KNOWLEDGE, C.FOLLOW_UP].includes(classification.category);
-  if (setting === 'off' || !eligible || thinking === false) return 'single';
-  if (setting === 'always') return 'merge';
-  return classification.complexity === COMPLEXITY.COMPLEX ? 'merge' : 'single';
+  if (eligible) {
+    if (setting === 'always') return 'merge';
+    return classification.complexity === COMPLEXITY.COMPLEX ? 'merge' : 'single';
+  }
+  const docEligible = [C.DOCUMENT, C.HYBRID].includes(classification.category);
+  const docSetting = String(process.env.DOC_ANSWER_MERGE || 'off').toLowerCase();
+  if (docEligible && docSetting !== 'off') {
+    if (docSetting === 'always') return 'merge';
+    return classification.complexity === COMPLEXITY.COMPLEX ? 'merge' : 'single';
+  }
+  return 'single';
 }
 
 /** Prompt guidance for answer length and shape by complexity. */
@@ -242,7 +284,7 @@ export function lengthGuidance(classification) {
   return 'Answer with the detail the question needs, no more. Before finishing, check the answer for errors and unsupported claims.';
 }
 
-export function categoryGuidance(classification) {
+export function categoryGuidance(classification, message = '') {
   switch (classification.category) {
     case C.CODING:
       return 'CODING: Give working, complete code in fenced blocks with the language named, then a short explanation of how it works and how to run it. Point out assumptions and edge cases.';
@@ -257,6 +299,9 @@ export function categoryGuidance(classification) {
         ? ''
         : 'CONVERSION: Convert exactly as asked and keep every value; do not drop or invent data.';
     default:
+      if (classification.complexity !== COMPLEXITY.SIMPLE && message && isLlmTopic(message)) {
+        return `${LLM_CONCEPT_DISTINCTION} Never invent mathematical formulas; prefer correctness and clarity over maximum detail.`;
+      }
       return '';
   }
 }

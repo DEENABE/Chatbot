@@ -1,35 +1,53 @@
-import React, { Suspense, useRef } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
+import AppNavbar from './AppNavbar.jsx';
+import ErrorBoundary from './ErrorBoundary.jsx';
 
 const LoginScreen = React.lazy(() => import('./LoginScreen.jsx'));
 const Sidebar = React.lazy(() => import('../sidebar/Sidebar.jsx'));
-const Topbar = React.lazy(() => import('./Topbar.jsx'));
 const ChatArea = React.lazy(() => import('../chat/ChatArea.jsx'));
 const InputArea = React.lazy(() => import('../chat/InputArea.jsx'));
+const TranslatorPanel = React.lazy(() => import('../translator/TranslatorPanel.jsx'));
+const PromptGeneratorPanel = React.lazy(() => import('../prompts/PromptGeneratorPanel.jsx'));
 const HistoryPanel = React.lazy(() => import('../history/HistoryPanel.jsx'));
 const WorkspaceHub = React.lazy(() => import('../workspace/WorkspaceHub.jsx'));
 const CodingPanel = React.lazy(() => import('../coding/CodingPanel.jsx'));
 const SettingsPanel = React.lazy(() => import('../settings/SettingsPanel.jsx'));
 
-const SECTION_LABELS = {
-  chat: 'Chat',
-  coding: 'Code',
-  workspace: 'Workspace',
-  history: 'History',
-  settings: 'Settings',
-};
-
 export default function MainLayout() {
   const user = useAppStore((state) => state.user);
   const isAuthLoading = useAppStore((state) => state.isAuthLoading);
   const settings = useAppStore((state) => state.settings);
-  // chat | workspace | history | settings (see stores/useNavStore.js)
+  const activeChatId = useAppStore((state) => state.activeChatId);
+  const activeMessages = useAppStore((state) => state.activeMessages);
+  // chat | coding | translator | workspace | history | settings (see stores/useNavStore.js)
   const activeTab = useNavStore((state) => state.tab);
   const resizeRef = useRef(null);
   // Full-screen fills the display edge to edge; only the windowed layout gets
   // rounded corners and drag-resize handles.
   const isFull = useAppStore((state) => state.windowMode) === 'full';
+
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 760 : true,
+  );
+
+  const isDark = settings.theme === 'dark';
+  const themeClass = isDark ? 'theme-dark' : 'theme-light';
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    }
+  }, [isDark]);
+
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 700) setSidebarOpen(false);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   if (!user) {
     // The session token lives in the Electron main process, not localStorage,
@@ -39,21 +57,25 @@ export default function MainLayout() {
     // "app just restarted, session's fine" case — wait for that check first.
     if (isAuthLoading) {
       return (
-        <div className="text-white text-center p-10 text-xs font-mono uppercase tracking-widest animate-pulse">
+        <div
+          className={`${themeClass} app-canvas flex h-screen w-screen items-center justify-center text-xs font-mono uppercase tracking-widest animate-pulse`}
+        >
           Checking session...
         </div>
       );
     }
     return (
-      <Suspense
-        fallback={
-          <div className="text-white text-center p-10 text-xs font-mono uppercase tracking-widest animate-pulse">
-            Checking credentials...
-          </div>
-        }
-      >
-        <LoginScreen />
-      </Suspense>
+      <div className={`${themeClass} app-canvas h-screen w-screen overflow-hidden`}>
+        <Suspense
+          fallback={
+            <div className="flex h-full w-full items-center justify-center text-xs font-mono uppercase tracking-widest animate-pulse">
+              Checking credentials...
+            </div>
+          }
+        >
+          <LoginScreen />
+        </Suspense>
+      </div>
     );
   }
 
@@ -62,14 +84,11 @@ export default function MainLayout() {
     e.preventDefault();
     if (!window.electronAPI) return;
 
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-
     resizeRef.current = {
       startX: e.screenX,
       startY: e.screenY,
-      startW: w,
-      startH: h,
+      startW: window.innerWidth,
+      startH: window.innerHeight,
     };
 
     const handleMouseMove = (moveEvent) => {
@@ -102,48 +121,75 @@ export default function MainLayout() {
     window.addEventListener('mouseup', handleMouseUp);
   };
 
-  const accent = settings.accentColor || '#3b82f6';
-  const glassBg = settings.transparency
-    ? `rgba(${settings.theme === 'dark' ? '14, 14, 16' : '240, 240, 243'}, ${settings.windowOpacity})`
-    : settings.theme === 'dark'
-      ? '#0c0c0e'
-      : '#ffffff';
+  const accent = settings.accentColor || '#4f6ef7';
+  // Appearance › Transparency: the small floating desktop window becomes see-through and blurred.
+  // Full screen (and the browser) always use the solid canvas.
+  const useGlass = Boolean(settings.transparency && !isFull && window.electronAPI);
+  const glassStyle = useGlass
+    ? {
+        background: `rgba(${isDark ? '13, 16, 27' : '226, 233, 245'}, ${settings.windowOpacity})`,
+        backdropFilter: 'blur(16px)',
+        WebkitBackdropFilter: 'blur(16px)',
+      }
+    : undefined;
+
+  // On an empty chat the composer sits inside the Welcome screen; once chatting it docks below.
+  const isEmptyChat = activeTab === 'chat' && !activeChatId && activeMessages.length === 0;
 
   return (
     <div
-      className={`w-screen h-screen flex flex-col overflow-hidden relative select-none ${isFull ? '' : 'rounded-2xl border'}`}
-      style={{
-        background: glassBg,
-        borderColor: `${accent}20`,
-        color: settings.theme === 'dark' ? '#f5f5f7' : '#1c1c1e',
-        backdropFilter: settings.transparency ? 'blur(16px)' : 'none',
-        WebkitBackdropFilter: settings.transparency ? 'blur(16px)' : 'none',
-      }}
+      className={`${themeClass} flex h-screen w-screen overflow-hidden relative select-none ${isFull ? '' : 'rounded-2xl border'}`}
+      style={{ borderColor: `${accent}26`, ...glassStyle }}
     >
-      <div className="flex flex-1 overflow-hidden relative">
-        <Suspense
-          fallback={<div className="w-64 border-r border-white/5 animate-pulse bg-[#0c0c0e]/50" />}
-        >
-          <Sidebar />
-        </Suspense>
+      <Suspense fallback={<div className="app-sidebar w-64 shrink-0 animate-pulse" />}>
+        <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+      </Suspense>
 
-        <div className="min-w-0 flex-1 flex flex-col overflow-hidden relative">
-          <Suspense
-            fallback={<div className="h-14 border-b border-white/5 animate-pulse bg-zinc-900/50" />}
-          >
-            <Topbar section={SECTION_LABELS[activeTab]} />
-          </Suspense>
+      <main
+        className={`${useGlass ? '' : 'app-canvas'} min-w-0 flex-1 flex flex-col overflow-hidden relative`}
+      >
+        {/* One navbar on every page (Chat, Coding, Translator, Workspace, History, Settings) */}
+        <AppNavbar
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        />
 
-          <div className="flex-1 overflow-hidden relative">
+        {activeTab === 'chat' ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden relative">
+            <div className="relative flex-1 overflow-hidden">
+              <ErrorBoundary variant="inline">
+                <Suspense
+                  fallback={
+                    <div className="flex h-full items-center justify-center text-xs uppercase tracking-widest text-[var(--app-muted)] animate-pulse">
+                      Loading chat…
+                    </div>
+                  }
+                >
+                  <ChatArea activeTab="chat" />
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+            {!isEmptyChat && (
+              <Suspense fallback={<div className="h-20" />}>
+                <InputArea />
+              </Suspense>
+            )}
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-hidden relative">
             <Suspense
               fallback={
-                <div className="w-full h-full flex flex-col items-center justify-center text-xs text-stone-500 uppercase tracking-widest animate-pulse">
+                <div className="flex h-full w-full items-center justify-center text-xs uppercase tracking-widest text-[var(--app-muted)] animate-pulse">
                   <span>Synchronizing workspace...</span>
                 </div>
               }
             >
-              {activeTab === 'coding' ? (
+              {activeTab === 'prompts' ? (
+                <PromptGeneratorPanel />
+              ) : activeTab === 'coding' ? (
                 <CodingPanel />
+              ) : activeTab === 'translator' ? (
+                <TranslatorPanel />
               ) : activeTab === 'workspace' ? (
                 <WorkspaceHub />
               ) : activeTab === 'history' ? (
@@ -155,29 +201,17 @@ export default function MainLayout() {
               )}
             </Suspense>
           </div>
-
-          {activeTab === 'chat' && (
-            <Suspense fallback={<div className="h-20 animate-pulse bg-zinc-900/30" />}>
-              <InputArea />
-            </Suspense>
-          )}
-        </div>
-      </div>
+        )}
+      </main>
 
       {/* Resize corner and edge drag handles — windowed layout only */}
-      {!isFull && (
+      {!isFull && window.electronAPI && (
         <>
           <div
             onMouseDown={(e) => startResize(e, 'se')}
             className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-50 flex items-end justify-end p-0.5 pointer-events-auto"
           >
-            <svg
-              width="8"
-              height="8"
-              viewBox="0 0 8 8"
-              className="opacity-45"
-              style={{ fill: accent }}
-            >
+            <svg width="8" height="8" viewBox="0 0 8 8" className="opacity-45" style={{ fill: accent }}>
               <path d="M6 0l2 2-6 6h-2v-2z" />
             </svg>
           </div>

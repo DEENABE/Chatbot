@@ -3,7 +3,18 @@ import React, { useState } from 'react';
 // Inline SVG chart for a chat answer (data from a ```chart block, see chatCharts.js).
 // Colours follow the dark chat theme; text uses currentColor so it stays readable.
 
-const PALETTE = ['#60a5fa', '#f59e0b', '#34d399', '#f472b6', '#a78bfa', '#f87171'];
+const PALETTE = [
+  '#60a5fa',
+  '#f59e0b',
+  '#34d399',
+  '#f472b6',
+  '#a78bfa',
+  '#f87171',
+  '#22d3ee',
+  '#a3e635',
+  '#fb923c',
+  '#e879f9',
+];
 const W = 640;
 const H = 300;
 const PAD = { left: 56, right: 16, top: 16, bottom: 56 };
@@ -55,7 +66,7 @@ function CartesianChart({ chart }) {
   const plotH = H - PAD.top - PAD.bottom;
   const y = (v) => PAD.top + plotH - ((v - lo) / (hi - lo)) * plotH;
   const slot = plotW / labels.length;
-  const isLine = chartType === 'line' || chartType === 'area';
+  const isLine = chartType === 'line' || chartType === 'area' || chartType === 'scatter';
   const xCenter = (i) => PAD.left + slot * i + slot / 2;
   const every = Math.max(1, Math.ceil(labels.length / 14));
   const rotate = labels.length > 8 || labels.some((l) => l.length > 8);
@@ -91,9 +102,9 @@ function CartesianChart({ chart }) {
                     fillOpacity="0.2"
                   />
                 )}
-                <path d={path} fill="none" stroke={color} strokeWidth="2" />
+                {chartType !== 'scatter' && <path d={path} fill="none" stroke={color} strokeWidth="2" />}
                 {pts.map(([px, py], i) => (
-                  <circle key={i} cx={px} cy={py} r="3" fill={color} />
+                  <circle key={i} cx={px} cy={py} r={chartType === 'scatter' ? 4 : 3} fill={color} />
                 ))}
               </g>
             );

@@ -1,5 +1,6 @@
 import { asksForFormat, messagePath } from '../fileagent/intent.js';
 import { findColumnMentions, requestedOutput, wantedFormat } from './router.js';
+import { isSpreadsheetEditMessage } from './editParser.js';
 import { normKey } from './values.js';
 
 /**
@@ -36,11 +37,26 @@ const RX = {
   COUNT: /\b(?:count|how many|number of|ethana|evlo per)\b|எத்தனை/i,
   CALCULATE: /\b(?:sum|total|average|avg|mean|median|min(?:imum)?|max(?:imum)?|calculate|percent(?:age)?|ratio|mothama?)\b|கணக்கிடு|மொத்த/i,
   EXTRACT: /\b(?:extract|pull out|get all|list all|collect)\b|பிரித்தெடு/i,
-  TRANSFORM: /\b(?:clean|rename|replace|transform|reshape|fill (?:empty|blank|missing)|remove (?:duplicates|blank|empty)|dedupe|trim)\b/i,
+  TRANSFORM: /\b(?:edit|modify|update|revise|rewrite|clean|rename|replace|transform|reshape|fill (?:empty|blank|missing)|(?:remove|delete|drop) (?:duplicates|blank|empty|columns?|cols?|rows?|records?|points?|bullets?|items?|sections?|paragraphs?)|(?:add|create|insert|append) (?:a |an |new |this |that )?(?:columns?|cols?|rows?|records?|points?|bullets?|items?|sections?|paragraphs?|notes?)|dedupe|trim)\b|திருத்து|நீக்கு|சேர்/i,
   READ: /\b(?:read|open|show|display|list|what(?:'s| is) in|columns|sheets|structure)\b|காட்டு/i,
   PROJECT: /\b(?:project|folder|directory|repo(?:sitory)?|codebase|source code)\b/i,
   PROJECT_ACTION: /\b(?:analy[sz]e|analy[sz]is|report|architecture|scan|summar(?:y|ise|ize)|overview|structure|document(?:ation)?|inventory|audit|explain|map)\b/i,
 };
+
+// "analyze which model is best", "analyse what drives the trend", "which model is best": analysis as
+// reasoning about the content. That is a question to answer from the documents, not a profile of their
+// tables (row counts, totals, data quality).
+const OPEN_ANALYSIS =
+  /\banaly[sz](?:e|is|ing)\b(?:\s+[\p{L}\p{N}'-]+){0,4}?\s+(?:which|what|who|whom|whose|why|how|whether|if|where|when)\b|\b(?:which|what|who)\b[^.?!\n]{0,60}\b(?:best|better|worst|leading|recommended|winner|strongest|fastest|cheapest)\b|\bshould (?:i|we) (?:use|choose|pick|buy)\b/iu;
+
+/**
+ * A request for the table profile ("Analyze this", "data insights", "statistics"). With no file asked for,
+ * "analyze which … is best" is a question instead; with a file ("… as a PDF report") the report still runs.
+ */
+export function wantsDataAnalysis(message, output = null) {
+  const t = String(message || '');
+  return RX.ANALYZE.test(t) && !(OPEN_ANALYSIS.test(t) && !output);
+}
 
 /** Intent name for a message (used for routing logs, status lines and tests). */
 export function classifyFileIntent(message, { documents = 0 } = {}) {
@@ -50,13 +66,14 @@ export function classifyFileIntent(message, { documents = 0 } = {}) {
   if (RX.SPLIT.test(t)) return 'SPLIT';
   if (RX.VALIDATE.test(t)) return 'VALIDATE';
   const out = requestedOutput(t) || (RX.PRESENTATION.test(t) ? 'pptx' : null);
-  if (RX.GENERATE.test(t) || (out && (RX.REPORT.test(t) || RX.ANALYZE.test(t) || RX.SUMMARIZE.test(t)))) {
+  const analyze = wantsDataAnalysis(t, out);
+  if (RX.GENERATE.test(t) || (out && (RX.REPORT.test(t) || analyze || RX.SUMMARIZE.test(t)))) {
     if (out === 'pptx' || RX.PRESENTATION.test(t)) return 'GENERATE_PRESENTATION';
     if (out === 'xlsx' && !RX.REPORT.test(t)) return 'GENERATE_SPREADSHEET';
-    if (RX.REPORT.test(t) || RX.ANALYZE.test(t)) return 'GENERATE_REPORT';
+    if (RX.REPORT.test(t) || analyze) return 'GENERATE_REPORT';
     if (out) return 'GENERATE_DOCUMENT';
   }
-  if (RX.ANALYZE.test(t)) return 'ANALYZE';
+  if (analyze) return 'ANALYZE';
   if (RX.SUMMARIZE.test(t)) return 'SUMMARIZE';
   if (RX.CONVERT.test(t) && wantedFormat(t)) return 'CONVERT';
   if (RX.EXPORT.test(t) || (asksForFormat(t) && wantedFormat(t))) return 'EXPORT';
@@ -76,6 +93,7 @@ export function classifyFileIntent(message, { documents = 0 } = {}) {
 const DETERMINISTIC = new Set([
   'COMPARE', 'MERGE', 'SPLIT', 'VALIDATE', 'CONVERT', 'EXPORT', 'ANALYZE', 'CALCULATE', 'COUNT',
   'GENERATE_REPORT', 'GENERATE_DOCUMENT', 'GENERATE_SPREADSHEET', 'GENERATE_PRESENTATION',
+  'TRANSFORM_DATA',
 ]);
 /**
  * An instruction with an exact, file-based answer ("compare these files", "calculate total
@@ -99,7 +117,7 @@ export function wantsDatasetMerge(message) {
 
 /** Existing agent actions → intent names. */
 export const ACTION_INTENT = Object.freeze({
-  range: 'FILTER', lookup: 'READ', filter: 'FILTER', aggregate: 'CALCULATE', group: 'GROUP',
+  range: 'FILTER', row_range: 'FILTER', lookup: 'READ', filter: 'FILTER', aggregate: 'CALCULATE', group: 'GROUP',
   duplicates: 'VALIDATE', search: 'SEARCH', inspect: 'READ', pages: 'EXTRACT_DATA',
   summarize: 'SUMMARIZE', explain: 'QA', compare: 'COMPARE', convert: 'CONVERT',
   generate: 'GENERATE_REPORT', edit: 'TRANSFORM_DATA', export: 'EXPORT', analyze: 'ANALYZE',
@@ -153,7 +171,10 @@ export function routeIntelligence(message, docs) {
   }
   if (tabular.length && RX.VALIDATE.test(text) && !RX.COMPARE.test(text))
     return { action: 'validate', output, documents: ids(tabular), intent: 'VALIDATE', language };
-  const analyze = RX.ANALYZE.test(text) || (RX.SUMMARIZE.test(text) && output && ['xlsx', 'pptx'].includes(output));
+  // Explicit spreadsheet or document edits stay with the edit router instead of analyze/report.
+  if (isSpreadsheetEditMessage(text)) return null;
+  const analyze =
+    wantsDataAnalysis(text, output) || (RX.SUMMARIZE.test(text) && output && ['xlsx', 'pptx'].includes(output));
   const report = RX.GENERATE.test(text) && (RX.REPORT.test(text) || output) && !RX.COMPARE.test(text);
   // Analysis of data: "Analyze this", "data insights", "Excel summary", "analysis report as PPT".
   if (tabular.length && analyze && !RX.COMPARE.test(text))

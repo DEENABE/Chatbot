@@ -19,8 +19,8 @@ export default function Topbar({ section = 'Chat' }) {
   const isModelsLoading = useAppStore((state) => state.isModelsLoading);
 
   const windowMode = useAppStore((state) => state.windowMode);
-  const selectedAgentProfile = useAppStore((state) => state.selectedAgentProfile);
-  const selectAgentProfile = useAppStore((state) => state.selectAgentProfile);
+  const transcriptWidth = useAppStore((state) => state.transcriptWidth);
+  const setTranscriptWidth = useAppStore((state) => state.setTranscriptWidth);
 
   const settings = useAppStore((state) => state.settings);
 
@@ -173,22 +173,21 @@ export default function Topbar({ section = 'Chat' }) {
           )}
         </div>
 
-        {/* Agent Persona dropdown */}
+        {/* Transcript Width dropdown */}
         <div className={`relative items-center ${tab === 'coding' ? 'hidden' : 'flex'}`}>
           <select
-            value={selectedAgentProfile}
-            onChange={(e) => selectAgentProfile(e.target.value)}
+            value={transcriptWidth}
+            onChange={(e) => setTranscriptWidth(e.target.value)}
             className="w-[6.75rem] appearance-none truncate rounded-xl border border-white/10 bg-[#09090a]/80 py-1.5 pl-2.5 pr-7 text-xs text-stone-200 outline-none cursor-pointer sm:w-auto sm:pl-3 sm:pr-8"
             style={{
               borderColor: 'rgba(255,255,255,0.08)',
-              focusBorderColor: accent,
             }}
-            title="Choose active agent"
+            title="Transcript width: Wide, Normal, or Narrow"
+            aria-label="Transcript width"
           >
-            <option value="default">Chanakya Core</option>
-            <option value="coder">Coder Agent</option>
-            <option value="writer">Writer Agent</option>
-            <option value="analyst">Analyst Agent</option>
+            <option value="wide">Wide</option>
+            <option value="normal">Normal</option>
+            <option value="narrow">Narrow</option>
           </select>
           <ChevronDown
             size={11}

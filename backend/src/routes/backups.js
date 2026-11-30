@@ -82,12 +82,20 @@ export function createBackupRouter() {
 
   router.delete(
     '/restore',
-    handle((_request, response) => response.json({ cancelled: cancelRestore() })),
+    handle((request, response) => {
+      if (!canRestore(request.userId))
+        return response.status(403).json({ error: 'Only an Admin account can cancel a backup restore.' });
+      return response.json({ cancelled: cancelRestore() });
+    }),
   );
+
+  const isSafeBackupId = (id) => typeof id === 'string' && /^[a-zA-Z0-9._-]{1,120}$/.test(id) && !id.includes('..');
 
   router.post(
     '/:id/verify',
     handle((request, response) => {
+      if (!isSafeBackupId(request.params.id))
+        return response.status(400).json({ error: 'Invalid backup identifier.' });
       const result = verifyBackup(request.params.id);
       if (!result) return response.status(404).json({ error: 'Backup not found.' });
       response.json(result);
@@ -97,6 +105,8 @@ export function createBackupRouter() {
   router.post(
     '/:id/restore',
     handle(async (request, response) => {
+      if (!isSafeBackupId(request.params.id))
+        return response.status(400).json({ error: 'Invalid backup identifier.' });
       if (!canRestore(request.userId))
         return response.status(403).json({ error: 'Only an Admin account can restore a backup.' });
       await confirmPassword(request.userId, request.body?.password);
@@ -113,6 +123,10 @@ export function createBackupRouter() {
   router.delete(
     '/:id',
     handle((request, response) => {
+      if (!isSafeBackupId(request.params.id))
+        return response.status(400).json({ error: 'Invalid backup identifier.' });
+      if (!canRestore(request.userId))
+        return response.status(403).json({ error: 'Only an Admin account can delete a backup.' });
       if (!deleteBackup(request.params.id))
         return response.status(404).json({ error: 'Backup not found.' });
       response.json({ deleted: true });

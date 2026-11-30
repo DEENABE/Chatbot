@@ -121,7 +121,7 @@ export function analysisSpec(collection, { title, sourceFiles = [], tablesByLabe
   return {
     type: 'report',
     title: title || (many ? 'Consolidated data analysis' : `${base(collection.analyses[0]?.file || collection.analyses[0]?.table)} — analysis`),
-    subtitle: `Source: ${sourceFiles.join(', ')}`.slice(0, 300),
+    subtitle: '',
     sections,
     tables,
     charts,
@@ -140,7 +140,7 @@ export function comparisonSpec(c, { title } = {}) {
     summary.push([`${t.tableA}${t.tableA !== t.tableB ? ` ↔ ${t.tableB}` : ''}`, t.rowsA, t.rowsB, t.counts.added, t.counts.removed, t.counts.changed, t.columnsAdded.join(', '), t.columnsRemoved.join(', ')]);
     if (t.mode === 'key' && t.changes.length) {
       const name = `Changes - ${t.tableA}`.slice(0, 80);
-      tables.push({ name, columns: [t.key, 'Column', 'Before', 'After', 'Row (old)', 'Row (new)'], rows: t.changes.map((x) => [x.key, x.column, x.before, x.after, x.rowA, x.rowB]) });
+      tables.push({ name, columns: [t.key, 'Column', 'Before', 'After'], rows: t.changes.map((x) => [x.key, x.column, x.before, x.after]) });
       sections.push({ heading: `Changed cells — ${t.tableA}`, level: 2, table: name });
     }
     const addedKeys = t.mode === 'key' ? t.added : t.addedRows;
@@ -169,11 +169,11 @@ export function comparisonSpec(c, { title } = {}) {
     const name = 'Text differences';
     tables.push({
       name,
-      columns: ['Change', 'Where (old)', 'Old text', 'Where (new)', 'New text'],
+      columns: ['Change', 'Old text', 'New text'],
       rows: [
-        ...c.text.changed.map((x) => ['changed', x.before.where, x.before.text, x.after.where, x.after.text]),
-        ...c.text.added.map((x) => ['added', '', '', x.where, x.text]),
-        ...c.text.removed.map((x) => ['removed', x.where, x.text, '', '']),
+        ...c.text.changed.map((x) => ['changed', x.before.text, x.after.text]),
+        ...c.text.added.map((x) => ['added', '', x.text]),
+        ...c.text.removed.map((x) => ['removed', x.text, '']),
       ],
     });
     sections.push({ heading: 'Text differences', text: `${c.text.counts.changed} changed, ${c.text.counts.added} added, ${c.text.counts.removed} removed; ${c.text.same} unchanged.`, table: name });

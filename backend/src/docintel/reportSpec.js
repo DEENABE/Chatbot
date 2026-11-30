@@ -138,14 +138,12 @@ export function specToBlocks(spec) {
       if (t.note) blocks.push({ type: 'paragraph', italic: true, text: t.note });
     }
   }
-  if (spec.sourceFiles.length)
-    blocks.push({ type: 'paragraph', italic: true, text: `Sources: ${spec.sourceFiles.join(', ')}` });
   return blocks;
 }
 
 /** Spec → slides. Appendix tables and long data stay out of the deck (they belong in Excel). */
 export function specToDeck(spec, { nativeCharts = true } = {}) {
-  const slides = [{ kind: 'title', title: spec.title, subtitle: spec.subtitle || (spec.sourceFiles.length ? `Source: ${spec.sourceFiles.slice(0, 4).join(', ')}${spec.sourceFiles.length > 4 ? ` +${spec.sourceFiles.length - 4} more` : ''}` : '') }];
+  const slides = [{ kind: 'title', title: spec.title, subtitle: spec.subtitle || '' }];
   if (spec.metrics.length) slides.push({ kind: 'stats', title: 'Key figures', stats: spec.metrics.slice(0, 8).map((m) => ({ label: m.label, value: formatNumber(m.value) })) });
   for (const s of spec.sections) {
     const title = s.heading || spec.title;
@@ -162,7 +160,6 @@ export function specToDeck(spec, { nativeCharts = true } = {}) {
       if (!t.appendix) slides.push({ kind: 'table', title: t.name, columns: t.columns, rows: t.rows.slice(0, 48) });
     }
   }
-  if (spec.sourceFiles.length) slides.push({ kind: 'bullets', title: 'Sources', bullets: spec.sourceFiles.slice(0, 40) });
   return { title: spec.title, slides };
 }
 
@@ -181,11 +178,13 @@ function sheetName(name, used) {
   return n;
 }
 const cellOut = (v) => (v === null || v === undefined ? null : v instanceof Date || typeof v === 'number' || typeof v === 'boolean' ? v : String(v).slice(0, 32_767));
-const HEADER = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E2F3' } };
+const HEADER = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3864' } };
 
 function styleHeader(ws, n) {
   const row = ws.getRow(1);
-  row.font = { bold: true };
+  row.height = 24;
+  row.font = { name: 'Segoe UI', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
+  row.alignment = { vertical: 'middle', wrapText: true };
   for (let i = 1; i <= n; i++) row.getCell(i).fill = HEADER;
 }
 
@@ -231,17 +230,15 @@ export async function writeSpecWorkbook(spec, { nativeCharts = true } = {}) {
     tableSheets.set(t.name, { ws, rows: t.rows.length, columns: t.columns });
     expectSheets.push({ name: ws.name, rows: t.rows.length });
   }
-  // Summary: title, sources, key figures (formulas where the source column is known), facts.
+  // Summary: title, key figures (formulas where the source column is known), facts.
   summary.getCell('A1').value = spec.title;
-  summary.getCell('A1').font = { bold: true, size: 14 };
-  let r = 2;
-  if (spec.sourceFiles.length) summary.getCell(`A${r++}`).value = `Sources: ${spec.sourceFiles.join(', ')}`.slice(0, 32_000);
-  r++;
+  summary.getCell('A1').font = { name: 'Segoe UI', bold: true, size: 14, color: { argb: 'FF1F3864' } };
+  let r = 3;
   const formulas = [];
   if (spec.metrics.length) {
     summary.getCell(`A${r}`).value = 'Metric';
     summary.getCell(`B${r}`).value = 'Value';
-    summary.getRow(r).font = { bold: true };
+    summary.getRow(r).font = { name: 'Segoe UI', bold: true, color: { argb: 'FFFFFFFF' } };
     summary.getCell(`A${r}`).fill = HEADER;
     summary.getCell(`B${r}`).fill = HEADER;
     r++;

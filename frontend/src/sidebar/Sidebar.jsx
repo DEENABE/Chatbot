@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import {
   Activity,
+  ArrowUpRight,
+  BookOpen,
   Brain,
+  Check,
   ChevronRight,
-  Clock,
   Code2,
   FileText,
   Folder,
@@ -13,30 +15,25 @@ import {
   Languages,
   Library,
   LogOut,
-  MessageSquare,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
-  Settings,
   ShieldCheck,
+  PanelLeftClose,
+  Search,
+  Settings,
   Sparkles,
+  SquarePen,
+  Trash2,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
+import { useTranslatorStore } from '../stores/useTranslatorStore.js';
 import * as apiService from '../services/api.js';
 import UserAvatar from '../components/UserAvatar.jsx';
 import { formatBytes } from '../utils/attachments.js';
 import { presets } from '../animations/presets.js';
 
-// The four top-level sections. `title` is the tooltip / test hook, `label` is
-// what is shown and announced.
-const NAV_ITEMS = [
-  { id: 'chat', label: 'Chat', title: 'Chat', icon: MessageSquare },
-  { id: 'coding', label: 'Code', title: 'Code', icon: Code2 },
-  { id: 'workspace', label: 'Workspace', title: 'Workspace files', icon: FolderOpen },
-  { id: 'history', label: 'History', title: 'History', icon: Clock },
-  { id: 'settings', label: 'Settings', title: 'Settings', icon: Settings },
-];
+const SIDEBAR_HISTORY_LIMIT = 8;
 
 // Hovering "Workspace" opens a flyout with these shortcuts. The ids match the
 // sections of the Workspace page (stores/useNavStore.js WORKSPACE_TABS).
@@ -50,7 +47,6 @@ const WORKSPACE_LINKS = [
   { id: 'diagnostics', label: 'Diagnostics', hint: 'System health and logs', icon: Activity },
 ];
 
-const RECENT_LIMIT = 4;
 const FLYOUT_FILES = 5;
 const FLYOUT_WIDTH = 288;
 const FLYOUT_HEIGHT = 440; // approximate full height, used to keep it on-screen
@@ -61,9 +57,11 @@ const FLYOUT_CACHE_MS = 30_000;
  * (or keyboard focus) shows a flyout with the active workspace's files and
  * one-click shortcuts to every Workspace section.
  */
-function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
+function WorkspaceNavItem({ item, active, accent, onOpen }) {
   const openWorkspace = useNavStore((state) => state.openWorkspace);
   const documents = useAppStore((state) => state.documents);
+  const themeClass =
+    useAppStore((state) => state.settings.theme) === 'dark' ? 'theme-dark' : 'theme-light';
   const [position, setPosition] = useState(null); // null = closed
   const [snapshot, setSnapshot] = useState({ state: 'idle' });
   const buttonRef = useRef(null);
@@ -161,20 +159,16 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
         onKeyDown={(event) => {
           if (event.key === 'Escape') setPosition(null);
         }}
-        className={`flex h-10 w-full items-center rounded-xl text-xs font-semibold transition-all ${open ? 'gap-3 px-3' : 'justify-center'}`}
-        style={{
-          background: active
-            ? `linear-gradient(135deg, ${accent}25, ${accent}05)`
-            : position
-              ? 'rgba(255,255,255,0.04)'
-              : 'transparent',
-          border: active ? `1px solid ${accent}35` : '1px solid transparent',
-          color: active || position ? '#fff' : '#8b8b92',
-        }}
+        className={`flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-[13px] font-medium cursor-pointer transition-all ${
+          active || position ? 'app-pill-active' : 'app-pill'
+        }`}
       >
-        <Icon size={16} style={{ color: active ? accent : undefined }} />
-        {open && <span className="flex-1 text-left">{item.label}</span>}
-        {open && <ChevronRight size={13} className="text-stone-600" />}
+        <Icon
+          size={15}
+          className={active ? 'text-[var(--app-accent)]' : 'text-[var(--app-muted)]'}
+        />
+        <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+        <ChevronRight size={13} className="text-[var(--app-muted)]" />
       </button>
 
       {position &&
@@ -190,7 +184,8 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
             onKeyDown={(event) => {
               if (event.key === 'Escape') setPosition(null);
             }}
-            className="fixed z-[60] overflow-y-auto rounded-2xl border border-white/[0.08] bg-[#121214]/95 p-2 text-stone-300 shadow-2xl backdrop-blur-xl"
+            /* Rendered into <body>, outside the themed layout: carry the theme class along. */
+            className={`${themeClass} app-popover fixed z-[60] overflow-y-auto rounded-2xl p-2`}
             style={{
               left: position.left,
               top: position.top,
@@ -200,14 +195,14 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
             }}
           >
             {/* What is in the workspace right now */}
-            <div className="rounded-xl border border-white/[0.05] bg-white/[0.02] p-2.5">
+            <div className="rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-soft)] p-2.5">
               <div className="flex items-center gap-2">
                 <Folder size={14} className="shrink-0" style={{ color: accent }} />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-xs font-semibold text-stone-100">
+                  <div className="truncate text-xs font-semibold text-[var(--app-ink)]">
                     {workspace ? workspace.name : 'Workspace'}
                   </div>
-                  <div className="truncate text-[10px] text-stone-500">
+                  <div className="truncate text-[10px] text-[var(--app-muted)]">
                     {snapshot.state === 'loading' || snapshot.state === 'idle'
                       ? 'Loading…'
                       : snapshot.state === 'error'
@@ -223,21 +218,21 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
                   {files.slice(0, FLYOUT_FILES).map((file) => (
                     <li
                       key={file.id}
-                      className="flex items-center gap-2 rounded-md px-1 py-0.5 text-[11px] text-stone-400"
+                      className="flex items-center gap-2 rounded-md px-1 py-0.5 text-[11px] text-[var(--app-ink-2)]"
                     >
-                      <FileText size={11} className="shrink-0 text-stone-600" />
+                      <FileText size={11} className="shrink-0 text-[var(--app-muted)]" />
                       <span className="min-w-0 flex-1 truncate" title={file.name}>
                         {file.name}
                       </span>
                       {file.size ? (
-                        <span className="shrink-0 text-[9px] text-stone-600">
+                        <span className="shrink-0 text-[9px] text-[var(--app-faint)]">
                           {formatBytes(file.size)}
                         </span>
                       ) : null}
                     </li>
                   ))}
                   {files.length > FLYOUT_FILES && (
-                    <li className="px-1 pt-0.5 text-[10px] text-stone-600">
+                    <li className="px-1 pt-0.5 text-[10px] text-[var(--app-faint)]">
                       +{files.length - FLYOUT_FILES} more in Files
                     </li>
                   )}
@@ -256,7 +251,7 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
                     type="button"
                     role="menuitem"
                     onClick={() => choose(link.id)}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-white/[0.06] focus-visible:bg-white/[0.06] focus-visible:outline-none"
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[var(--app-surface-hover)] focus-visible:bg-[var(--app-surface-hover)] focus-visible:outline-none cursor-pointer"
                   >
                     <span
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
@@ -265,13 +260,13 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
                       <LinkIcon size={14} style={{ color: accent }} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-xs font-semibold text-stone-100">
+                      <span className="block text-xs font-semibold text-[var(--app-ink)]">
                         {link.label}
                       </span>
-                      <span className="block truncate text-[10px] text-stone-500">{link.hint}</span>
+                      <span className="block truncate text-[10px] text-[var(--app-muted)]">{link.hint}</span>
                     </span>
                     {count ? (
-                      <span className="shrink-0 rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[9px] text-stone-400">
+                      <span className="shrink-0 rounded-full bg-[#4f6ef7]/12 px-1.5 py-0.5 text-[9px] font-semibold text-[#4f6ef7]">
                         {count}
                       </span>
                     ) : null}
@@ -286,11 +281,19 @@ function WorkspaceNavItem({ item, open, active, accent, onOpen }) {
   );
 }
 
-export default function Sidebar() {
-  const [open, setOpen] = useState(() => window.innerWidth >= 650);
-
+/**
+ * Left navigation sidebar matching Image 1's clean ethereal layout:
+ * - Brand + collapse toggle
+ * - Pill Search bar (live filters Chat History)
+ * - Pill nav items: New Chat, Translator, Library (Knowledge), Memories
+ * - Chat History list with ↗ arrows
+ * - Compact Settings, Diagnostics, Profile & Logout footer
+ */
+export default function Sidebar({ open, onClose }) {
   const tab = useNavStore((state) => state.tab);
+  const workspaceTab = useNavStore((state) => state.workspaceTab);
   const setTab = useNavStore((state) => state.setTab);
+  const openWorkspace = useNavStore((state) => state.openWorkspace);
   const openSettings = useNavStore((state) => state.openSettings);
 
   const user = useAppStore((state) => state.user);
@@ -298,225 +301,419 @@ export default function Sidebar() {
   const conversations = useAppStore((state) => state.conversations);
   const activeChatId = useAppStore((state) => state.activeChatId);
   const generatingChats = useAppStore((state) => state.generatingChats);
+  const documents = useAppStore((state) => state.documents);
+  const totalLearningLessons = useAppStore((state) => state.totalLearningLessons);
   const selectChat = useAppStore((state) => state.selectChat);
   const createChat = useAppStore((state) => state.createChat);
+  const deleteChat = useAppStore((state) => state.deleteChat);
+  const clearAllChats = useAppStore((state) => state.clearAllChats);
   const fetchHistory = useAppStore((state) => state.fetchHistory);
-  const settings = useAppStore((state) => state.settings);
+  const accent = useAppStore((state) => state.settings.accentColor) || '#4f6ef7';
+  const isTranslatingDoc = useTranslatorStore((state) => state.isTranslatingDoc);
+  const docProgress = useTranslatorStore((state) => state.docProgress);
+  const hasUnreadDocResult = useTranslatorStore((state) => state.hasUnreadDocResult);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
 
   useEffect(() => {
     fetchHistory();
   }, [fetchHistory]);
 
-  // Narrow windows get the icon rail automatically.
-  useEffect(() => {
-    const resize = () => {
-      if (window.innerWidth < 650) setOpen(false);
-    };
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, []);
-
-  const accent = settings.accentColor || '#3b82f6';
   const displayName = user?.displayName || user?.username || '';
-  const recent = conversations.slice(0, RECENT_LIMIT);
+
+  const filteredChats = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = Array.isArray(conversations) ? conversations : [];
+    if (!q) return list.slice(0, SIDEBAR_HISTORY_LIMIT);
+    return list
+      .filter((chat) => {
+        if ((chat.title || '').toLowerCase().includes(q)) return true;
+        return (chat.messages || []).some(
+          (m) => typeof m?.content === 'string' && m.content.toLowerCase().includes(q),
+        );
+      })
+      .slice(0, 14);
+  }, [conversations, searchQuery]);
 
   const startNewChat = () => {
     createChat();
     setTab('chat');
   };
 
+  const navItems = [
+    {
+      id: 'new-chat',
+      label: 'New Chat',
+      icon: SquarePen,
+      active: tab === 'chat' && !activeChatId,
+      onClick: startNewChat,
+    },
+    {
+      id: 'prompts',
+      label: 'Prompt Generator',
+      icon: Wand2,
+      active: tab === 'prompts',
+      onClick: () => setTab('prompts'),
+    },
+    {
+      id: 'translator',
+      label: 'Translator',
+      icon: Languages,
+      badge: isTranslatingDoc
+        ? `${docProgress?.percent ?? 0}%`
+        : hasUnreadDocResult
+          ? 'Done'
+          : null,
+      liveDot: isTranslatingDoc,
+      active: tab === 'translator',
+      onClick: () => setTab('translator'),
+    },
+    {
+      id: 'library',
+      label: 'Library',
+      icon: BookOpen,
+      badge: documents.length > 0 ? documents.length : null,
+      active: tab === 'workspace' && workspaceTab === 'knowledge',
+      onClick: () => openWorkspace('knowledge'),
+    },
+    {
+      id: 'memories',
+      label: 'Memories',
+      icon: Brain,
+      badge: totalLearningLessons > 0 ? totalLearningLessons : null,
+      active: tab === 'workspace' && workspaceTab === 'memories',
+      onClick: () => openWorkspace('memories'),
+    },
+    {
+      id: 'coding',
+      label: 'Code',
+      icon: Code2,
+      active: tab === 'coding',
+      onClick: () => setTab('coding'),
+    },
+  ];
+  const workspaceItem = { id: 'workspace', label: 'Workspace', title: 'Workspace files', icon: FolderOpen };
+
+  if (!open) return null;
+
   return (
     <motion.aside
-      animate={{ width: open ? 240 : 68 }}
+      initial={{ width: 0, opacity: 0.6 }}
+      animate={{ width: 256, opacity: 1 }}
+      exit={{ width: 0, opacity: 0 }}
       transition={presets.springSmooth}
       aria-label="Main navigation"
-      className="relative z-20 flex h-full min-h-0 shrink-0 flex-col border-r border-white/[0.03] bg-[#0c0c0e]/60 backdrop-blur-xl"
+      className="app-sidebar relative z-20 flex h-full min-h-0 w-64 shrink-0 flex-col overflow-hidden select-none"
     >
-      {/* Brand + collapse */}
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.04] px-3">
+      {/* Top brand header + collapse toggle */}
+      <div className="flex h-14 shrink-0 items-center justify-between px-4">
         <button
           type="button"
           onClick={startNewChat}
-          title="New conversation"
-          className="flex items-center gap-2 overflow-hidden rounded-lg px-1 py-1"
+          title="Chanakya AI — Start a new chat"
+          className="flex min-w-0 items-center gap-2.5 cursor-pointer"
         >
-          <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border"
-            style={{
-              borderColor: `${accent}40`,
-              background: `linear-gradient(135deg, ${accent}20, transparent)`,
-            }}
-          >
-            <Sparkles size={14} style={{ color: accent }} />
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4f6ef7] via-[#6366f1] to-[#8b5cf6] keep-white shadow-md shadow-indigo-500/25">
+            <Sparkles size={15} />
           </span>
-          {open && (
-            <span className="whitespace-nowrap bg-gradient-to-r from-white to-stone-400 bg-clip-text text-sm font-extrabold tracking-widest text-transparent">
-              CHANAKYA AI
-            </span>
-          )}
+          <span className="truncate text-[15px] font-bold tracking-tight">
+            CHANAKYA AI
+          </span>
         </button>
-        {open && (
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Collapse sidebar"
-            className="rounded-lg p-1.5 text-stone-500 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <PanelLeftClose size={15} />
-          </button>
-        )}
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Collapse sidebar"
+          title="Collapse sidebar"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--app-muted)] hover:bg-[var(--app-surface-hover)] hover:text-[var(--app-ink)] transition-colors cursor-pointer"
+        >
+          <PanelLeftClose size={16} />
+        </button>
       </div>
 
-      {/* Everything between the brand and the account card scrolls, so no item
-          is ever cut off in a short window. */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        {!open && (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label="Expand sidebar"
-            className="mx-auto mt-2 block rounded-lg p-1.5 text-stone-500 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <PanelLeftOpen size={15} />
-          </button>
-        )}
-
-        {/* New chat */}
-        <div className="px-3 pt-3">
-          <button
-            type="button"
-            onClick={startNewChat}
-            title="New conversation"
-            aria-label="New conversation"
-            className={`flex h-10 w-full items-center rounded-xl border text-xs font-semibold text-white transition-all hover:brightness-125 ${open ? 'gap-2 px-3' : 'justify-center'}`}
-            style={{
-              borderColor: `${accent}40`,
-              background: `linear-gradient(135deg, ${accent}30, ${accent}08)`,
-            }}
-          >
-            <Plus size={16} style={{ color: accent }} />
-            {open && <span>New chat</span>}
-          </button>
+      {/* Scrollable middle */}
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
+        {/* Pill Search Bar (like Image 1) */}
+        <div className="relative mt-1 mb-3">
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--app-muted)]"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search"
+            aria-label="Search chats"
+            className="app-pill h-9 w-full rounded-full pl-9 pr-8 text-xs placeholder:text-[var(--app-faint)] focus:border-[var(--app-accent)]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-[var(--app-muted)] hover:text-[var(--app-ink)] cursor-pointer"
+            >
+              <X size={12} />
+            </button>
+          )}
         </div>
 
-        {/* The four sections */}
-        <nav className="space-y-1 p-3" aria-label="Sections">
-          {NAV_ITEMS.map((item) => {
+        {/* Stacked pill navigation items (matching Image 1) */}
+        <nav className="space-y-1.5" aria-label="Primary sections">
+          {navItems.map((item) => {
             const Icon = item.icon;
-            const active = tab === item.id;
-            if (item.id === 'workspace') {
-              return (
-                <WorkspaceNavItem
-                  key={item.id}
-                  item={item}
-                  open={open}
-                  active={active}
-                  accent={accent}
-                  onOpen={() => setTab('workspace')}
-                />
-              );
-            }
             return (
               <button
                 key={item.id}
                 type="button"
-                title={item.title}
-                aria-label={item.label}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setTab(item.id)}
-                className={`flex h-10 w-full items-center rounded-xl text-xs font-semibold transition-all ${open ? 'gap-3 px-3' : 'justify-center'}`}
-                style={{
-                  background: active
-                    ? `linear-gradient(135deg, ${accent}25, ${accent}05)`
-                    : 'transparent',
-                  border: active ? `1px solid ${accent}35` : '1px solid transparent',
-                  color: active ? '#fff' : '#8b8b92',
-                }}
+                aria-current={item.active ? 'page' : undefined}
+                onClick={item.onClick}
+                className={`flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-[13px] font-medium cursor-pointer transition-all ${
+                  item.active ? 'app-pill-active' : 'app-pill'
+                }`}
               >
-                <Icon size={16} style={{ color: active ? accent : undefined }} />
-                {open && <span>{item.label}</span>}
+                <Icon
+                  size={15}
+                  className={item.active ? 'text-[var(--app-accent)]' : 'text-[var(--app-muted)]'}
+                />
+                <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+                {item.liveDot && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                    title="Translating in background"
+                  />
+                )}
+                {item.badge != null && (
+                  <span className="rounded-full bg-[#4f6ef7]/12 px-2 py-0.5 text-[10px] font-semibold text-[#4f6ef7] tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
+          <WorkspaceNavItem
+            item={workspaceItem}
+            active={tab === 'workspace' && !['knowledge', 'memories', 'diagnostics'].includes(workspaceTab)}
+            accent={accent}
+            onOpen={() => setTab('workspace')}
+          />
         </nav>
 
-        {/* Quick access to the latest conversations; the full list is History */}
-        {open && recent.length > 0 && (
-          <div className="px-3 pb-3">
-            <div className="mb-1.5 border-t border-white/[0.04] px-2 pt-3 text-[9px] font-bold uppercase tracking-wider text-stone-600">
-              Recent
-            </div>
-            <div className="space-y-0.5">
-              {recent.map((chat) => {
-                const active = tab === 'chat' && activeChatId === chat.id;
-                return (
+        {/* Chat History section with per-chat delete & clear all */}
+        <div className="mt-5">
+          <div className="mb-2 flex items-center justify-between gap-1 px-2">
+            <span className="text-[11.5px] font-semibold text-[var(--app-ink-2)]">
+              Chat History
+            </span>
+            <div className="flex items-center gap-0.5">
+              {conversations.length > 0 &&
+                (confirmClearAll ? (
+                  <div className="flex items-center gap-1 rounded-lg bg-red-500/10 px-1.5 py-0.5 text-[10px]">
+                    <span className="font-medium text-red-500">Clear?</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearAllChats();
+                        setConfirmClearAll(false);
+                        setConfirmDeleteId(null);
+                      }}
+                      title="Confirm clear all history"
+                      aria-label="Confirm clear all history"
+                      className="rounded p-0.5 text-red-500 hover:bg-red-500/20 cursor-pointer"
+                    >
+                      <Check size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearAll(false)}
+                      title="Cancel"
+                      aria-label="Cancel clear all history"
+                      className="rounded p-0.5 text-[var(--app-muted)] hover:text-[var(--app-ink)] cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ) : (
                   <button
-                    key={chat.id}
                     type="button"
-                    title={chat.title}
                     onClick={() => {
-                      setTab('chat');
-                      selectChat(chat.id);
+                      setConfirmDeleteId(null);
+                      setConfirmClearAll(true);
                     }}
-                    className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs transition-colors hover:bg-white/[0.04]"
-                    style={{
-                      color: active ? '#fff' : '#a8a29e',
-                      background: active ? 'rgba(255,255,255,0.04)' : undefined,
-                    }}
+                    title="Delete all chat history"
+                    aria-label="Delete all chat history"
+                    className="rounded-md p-1 text-[var(--app-muted)] hover:bg-red-500/10 hover:text-red-500 transition-colors cursor-pointer"
                   >
-                    <span className="min-w-0 flex-1 truncate">{chat.title || 'Untitled chat'}</span>
-                    {generatingChats[chat.id] && (
+                    <Trash2 size={12} />
+                  </button>
+                ))}
+              <button
+                type="button"
+                onClick={() => setTab('history')}
+                title="Open full chat history"
+                aria-label="Open full chat history"
+                className="rounded-md p-1 text-[var(--app-muted)] hover:bg-[var(--app-surface-hover)] hover:text-[var(--app-ink)] transition-colors cursor-pointer"
+              >
+                <ArrowUpRight size={13} />
+              </button>
+            </div>
+          </div>
+
+          {filteredChats.length === 0 ? (
+            <p className="px-2 py-2 text-[11px] text-[var(--app-faint)]">
+              {searchQuery ? 'No matching chats' : 'Your conversations will appear here'}
+            </p>
+          ) : (
+            <div className="space-y-0.5">
+              {filteredChats.map((chat) => {
+                const active = tab === 'chat' && activeChatId === chat.id;
+                const confirming = confirmDeleteId === chat.id;
+                return (
+                  <div
+                    key={chat.id}
+                    className={`group flex w-full items-center gap-1 rounded-xl px-2 py-1.5 text-[12px] transition-colors ${
+                      active
+                        ? 'app-pill-active font-semibold'
+                        : 'text-[var(--app-ink-2)] hover:bg-[var(--app-surface-hover)] hover:text-[var(--app-ink)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      title={chat.title || 'Untitled chat'}
+                      onClick={() => {
+                        setConfirmDeleteId(null);
+                        setTab('chat');
+                        selectChat(chat.id);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+                    >
+                      <ArrowUpRight
+                        size={13}
+                        className={`shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
+                          active ? 'text-[var(--app-accent)]' : 'text-[var(--app-muted)]'
+                        }`}
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {chat.title || 'Untitled chat'}
+                      </span>
+                    </button>
+
+                    {generatingChats[chat.id] && !confirming && (
                       <span
-                        className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-400"
-                        title="Answering in the background"
+                        className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                        title="Generating response"
                       />
                     )}
-                  </button>
+
+                    {confirming ? (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            deleteChat(chat.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          title="Confirm delete chat"
+                          aria-label={`Confirm delete ${chat.title || 'chat'}`}
+                          className="rounded-md p-1 text-red-500 hover:bg-red-500/15 cursor-pointer"
+                        >
+                          <Check size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteId(null);
+                          }}
+                          title="Cancel delete"
+                          aria-label="Cancel delete"
+                          className="rounded-md p-1 text-[var(--app-muted)] hover:text-[var(--app-ink)] cursor-pointer"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmClearAll(false);
+                          setConfirmDeleteId(chat.id);
+                        }}
+                        title="Delete chat"
+                        aria-label={`Delete ${chat.title || 'chat'}`}
+                        className="shrink-0 rounded-md p-1 text-[var(--app-muted)] opacity-0 transition-all hover:bg-red-500/10 hover:text-red-500 focus-visible:opacity-100 group-hover:opacity-100 cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
+          )}
+        </div>
+      </div>
+
+      {/* Compact theme-consistent footer: Diagnostics, Settings, Profile, Logout */}
+      <div className="shrink-0 border-t border-[var(--app-border)] p-3 space-y-2">
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => openWorkspace('diagnostics')}
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-medium cursor-pointer ${
+              tab === 'workspace' && workspaceTab === 'diagnostics' ? 'app-pill-active' : 'app-pill'
+            }`}
+          >
+            <Activity size={13} />
+            <span>Diagnostics</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('settings')}
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-xl text-[11.5px] font-medium cursor-pointer ${
+              tab === 'settings' ? 'app-pill-active' : 'app-pill'
+            }`}
+          >
+            <Settings size={13} />
+            <span>Settings</span>
+          </button>
+        </div>
+
+        {user && (
+          <div className="app-pill flex items-center gap-2.5 rounded-2xl p-2">
             <button
               type="button"
-              onClick={() => setTab('history')}
-              className="mt-1 w-full rounded-lg px-2 py-1.5 text-left text-[11px] text-stone-500 transition-colors hover:text-white"
+              onClick={() => openSettings('profile')}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
+              title="Open profile"
             >
-              View all history
+              <UserAvatar className="h-8 w-8 shrink-0 rounded-full text-xs" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-semibold leading-tight">
+                  {displayName}
+                </div>
+                <div className="truncate text-[10px] text-[var(--app-muted)]">
+                  @{user.username}
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              title="Log out"
+              aria-label="Log out"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--app-muted)] hover:bg-red-500/10 hover:text-red-500 transition-colors cursor-pointer"
+            >
+              <LogOut size={14} />
             </button>
           </div>
         )}
-      </div>
-
-      {/* Account */}
-      <div className="shrink-0 space-y-1.5 border-t border-white/[0.04] p-3">
-        {user && (
-          <button
-            type="button"
-            title="Profile"
-            aria-label="Open profile"
-            onClick={() => openSettings('profile')}
-            className={`flex w-full items-center rounded-xl border border-white/[0.04] bg-[#121214]/40 py-2 text-left transition-colors hover:bg-white/[0.04] ${open ? 'gap-2.5 px-2.5' : 'justify-center'}`}
-          >
-            <UserAvatar className="h-7 w-7 rounded-lg text-xs" />
-            {open && (
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-semibold text-stone-200">
-                  {displayName}
-                </span>
-                <span className="block truncate text-[10px] text-stone-500">@{user.username}</span>
-              </span>
-            )}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={logout}
-          title="Logout"
-          aria-label="Logout"
-          className={`flex w-full items-center rounded-xl border border-red-500/10 bg-red-500/[0.02] py-2 text-red-400/70 transition-all hover:bg-red-500/10 hover:text-red-400 ${open ? 'gap-2 px-3' : 'justify-center'}`}
-        >
-          <LogOut size={14} />
-          {open && <span className="text-xs">Logout</span>}
-        </button>
       </div>
     </motion.aside>
   );

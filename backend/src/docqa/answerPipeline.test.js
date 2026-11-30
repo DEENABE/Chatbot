@@ -157,3 +157,71 @@ test('top-N answers say what they show', async () => {
   const shownRows = out.answer.split('\n').filter((line) => /^\| \d+ \|/.test(line));
   assert.equal(shownRows.length, 3);
 });
+
+test('row range prompts compile deterministically without calling the model', async () => {
+  const bigRows = Array.from({ length: 600 }, (_, i) => [
+    `Person ${i + 1}`,
+    `p${i + 1}@example.com`,
+    `555-0100-${i + 1}`,
+    `Company ${i % 10}`,
+  ]);
+  const bigTable = {
+    id: 't-big',
+    filename: '13mb.xlsx',
+    sheet: 'Worksheet',
+    columns: ['Name', 'Email', 'Phone', 'Company'],
+    rowCount: bigRows.length,
+    documentId: 'd-big',
+  };
+
+  for (const q of ['list out 100 to 500', 'list out only row 100 to 500', 'fliter row 100 to 500']) {
+    calls = [];
+    const out = await answerWithPlanner({
+      question: q,
+      tables: [bigTable],
+      loadRows: () => bigRows,
+      model: 'fake',
+    });
+    assert.equal(out?.source, 'rules', `expected rules for "${q}"`);
+    assert.equal(calls.length, 0, `expected 0 LLM calls for "${q}"`);
+    assert.equal(out.matched, 401);
+    assert.equal(out.indexes[0], 99);
+    assert.equal(out.indexes[400], 499);
+    const shownRows = out.answer.split('\n').filter((line) => /^\| \d+ \|/.test(line));
+    assert.equal(shownRows.length, 401);
+  }
+});
+
+test('sheets with 46 rows are not truncated at 40 rows', async () => {
+  const rows46 = Array.from({ length: 46 }, (_, i) => [`Person ${i + 1}`, 'Chennai']);
+  const t46 = {
+    id: 't-46',
+    filename: 'small.xlsx',
+    sheet: 'Sheet1',
+    columns: ['Name', 'City'],
+    rowCount: 46,
+    documentId: 'd-46',
+  };
+  const out = await answerWithPlanner({
+    question: 'list all people in Chennai',
+    tables: [t46],
+    loadRows: () => rows46,
+    model: 'fake',
+  });
+  assert.equal(out.matched, 46);
+  const shownRows = out.answer.split('\n').filter((line) => /^\| \d+ \|/.test(line));
+  assert.equal(shownRows.length, 46);
+});
+
+test('repairPlan drops incomplete or hallucinated text between filters from the model', async () => {
+  reply = () => ({
+    table: 'T1',
+    filters: [{ column: 'Name', op: 'between', value: ['', 'Norene Schulist'] }],
+    operation: 'list',
+  });
+  const out = await plan('list the roster entries');
+  assert.equal(out.source, 'llm');
+  assert.equal(out.plan.filters.length, 0);
+  assert.equal(out.matched, rows.length);
+  reply = () => ({ table: null });
+});

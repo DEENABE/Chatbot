@@ -75,7 +75,7 @@ export function parseInlineKnowledgeMentions(message, scopes = {}) {
     const lower = mention.toLowerCase();
     const normMention = normalizeToken(mention);
 
-    if (lower === 'knowledge' || lower === 'kb' || lower === 'knowledgebase') {
+    if (lower === 'knowledge' || lower === 'kb' || lower === 'knowledgebase' || lower === 'library') {
       wantsKnowledge = true;
       for (const doc of scopes.knowledgeDocuments || []) matchedMap.set(doc.id, doc);
       continue;
@@ -122,7 +122,7 @@ export function parseInlineKnowledgeMentions(message, scopes = {}) {
     .replace(INLINE_HASH_MENTION_RE, (full, tag) => {
       if (/^chanakya-/i.test(tag) || HEX_COLOR_RE.test(tag)) return full;
       const leading = full.startsWith('#') ? '' : full[0];
-      if (/^(?:knowledge|kb|knowledgebase|workspace|ws|all)$/i.test(tag)) return leading;
+      if (/^(?:knowledge|kb|knowledgebase|library|workspace|ws|all)$/i.test(tag)) return leading;
       return `${leading}${tag.replace(/[-_]+/g, ' ')}`;
     })
     .replace(/\s{2,}/g, ' ')

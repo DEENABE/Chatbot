@@ -3,9 +3,10 @@
 // uploaded after it, so a follow-up stays on the latest upload unless it names another file.
 
 import { parseInlineKnowledgeMentions } from './ragPipeline.js';
+import { fuzzyTokenMatch } from './structuredStore.js';
 
 const ALL_FILES =
-  /\b(?:both|compare|comparison|all\s+(?:the\s+|my\s+|these\s+|of\s+the\s+)?(?:files|documents|docs|uploads|attachments)|every\s+(?:file|document|upload))\b|(?:^|\s)#(?:all|files|documents|docs)\b/i;
+  /\b(?:both|compare|comparison|all\s+(?:the\s+|my\s+|these\s+|of\s+the\s+)?(?:files|documents|docs|uploads|attachments|library)|every\s+(?:file|document|upload))\b|(?:^|\s)#(?:all|files|documents|docs|library)\b/i;
 
 // "in the pdf", "excel-la", "from the word file" point at an upload; "Generate PDF" or
 // "convert to excel" ask for an output format and must not.
@@ -37,15 +38,60 @@ const words = (text) =>
  * @param {string[]} [preferredIds] documents the question's content matched (or the previous answer cited)
  * @returns {string[]} document ids to search
  */
-/** Uploads the message names by file name ("what does the leave policy say" → leave-policy.txt) or Open-WebUI `#filename` tag. */
+// Generic filename segments that should never match an unrelated question on their own.
+const GENERIC_FILENAME_TOKENS = new Set(
+  `edited edit final draft copy new old latest updated revised backup sample example test demo
+  temp tmp data records record report reports guide manual handbook policy policies document
+  documents doc docs file files sheet sheets notes note list table summary overview analysis
+  details detail info resume cv invoice statement contract agreement presentation deck slides
+  book workbook project system plan form template version ver rev page part section chapter
+  appendix attachment upload export output input result results pdf docx xlsx pptx csv txt
+  and the for with from into about your our this that`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+/** Distinctive tokens in a document filename (stripping extension and generic suffix words). */
+export function documentNameTokens(filename) {
+  const stem = words(String(filename || '').replace(/\.[^.]+$/, '')).trim();
+  return stem
+    .split(/\s+/)
+    .filter((token) => token.length >= 5 && !/^\d+$/.test(token) && !GENERIC_FILENAME_TOKENS.has(token));
+}
+
+/**
+ * Uploads the message names by file name ("what does the leave policy say" → leave-policy.txt,
+ * "what about deenthayalan details" → Deenathayalan_S-edited.pdf) or Open-WebUI `#filename` tag.
+ */
 export function namedDocuments(documents, message) {
   const question = words(message);
+  const questionTokens = question.trim().split(/\s+/).filter((t) => t.length >= 4);
   const inline = parseInlineKnowledgeMentions(message, { chatDocuments: documents });
   const inlineSet = new Set(inline.matchedDocumentIds);
   return documents.filter((doc) => {
     if (inlineSet.has(doc.id)) return true;
-    const stem = words(String(doc.name).replace(/\.[^.]+$/, '')).trim();
-    return stem.length >= 3 && question.includes(` ${stem} `);
+    const rawStem = String(doc.name || '').replace(/\.[^.]+$/, '');
+    const stem = words(rawStem).trim();
+    if (stem.length >= 3 && question.includes(` ${stem} `)) return true;
+    // Strip common revision suffixes like "-edited", "_final", "_v2", " (1)" before checking stem.
+    const cleanStem = words(
+      rawStem.replace(/(?:[-_\s]+(?:edited|final|draft|copy|updated|revised|v\d+)|\s*\(\d+\))+$/gi, ''),
+    ).trim();
+    if (cleanStem.length >= 3 && question.includes(` ${cleanStem} `)) return true;
+    // Distinctive filename token match (exact or typo-tolerant for longer names like "Deenathayalan").
+    const distinctive = documentNameTokens(doc.name);
+    if (!distinctive.length) return false;
+    // If a filename has only 1 distinctive token (e.g. Deenathayalan_S-edited.pdf -> ["deenathayalan"]),
+    // matching that distinctive token identifies the document. If a filename has multiple distinctive
+    // tokens (e.g. Vulnerability_Analysis_and_Remediation_Guide.docx -> ["vulnerability", "remediation"]),
+    // require either a multi-token match or a very distinctive (>= 8 chars) token alongside file/doc context,
+    // or exact match of >= 2 tokens so ordinary speech doesn't false-trigger.
+    const matched = distinctive.filter((dt) =>
+      questionTokens.some((qt) => qt === dt || fuzzyTokenMatch(qt, dt)),
+    );
+    if (!matched.length) return false;
+    if (distinctive.length === 1) return matched[0].length >= 7;
+    return matched.length >= 2;
   });
 }
 

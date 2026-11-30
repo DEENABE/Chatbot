@@ -34,7 +34,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execSync, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
 
@@ -191,17 +191,33 @@ async function isReachable(url, timeoutMs = 2000) {
   }
 }
 
-function isPythonProcessAlive(pid) {
-  if (process.platform !== 'win32') return true; // best-effort elsewhere — this app ships Windows-only today
+/** The service's /health body, or null when it is not reachable. */
+async function probeIndicTrans(url, timeoutMs = 2000) {
   try {
-    const out = execSync(`tasklist /FI "PID eq ${pid}" /FO CSV /NH`, {
-      encoding: 'utf8',
-      windowsHide: true,
-    }).trim();
-    return /^"python\.exe"/i.test(out);
+    const response = await fetch(`${url}/health`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return null;
+    return await response.json();
   } catch {
-    return false;
+    return null;
   }
+}
+
+function isPythonProcessAlive(pid) {
+  if (!/^\d+$/.test(String(pid || ''))) return Promise.resolve(false);
+  if (process.platform !== 'win32') return Promise.resolve(true); // best-effort elsewhere — this app ships Windows-only today
+  return new Promise((resolve) => {
+    execFile(
+      'tasklist.exe',
+      ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'],
+      { encoding: 'utf8', windowsHide: true, timeout: 3000 },
+      (error, stdout) => {
+        if (error) return resolve(false);
+        resolve(/^"python\.exe"/i.test(String(stdout || '').trim()));
+      },
+    );
+  });
 }
 
 // The service's own output, kept where the app keeps its other data, so "translation unavailable" on another PC can be
@@ -222,6 +238,40 @@ function openServiceLog() {
   }
 }
 
+/** Live engine status for the Translator page: ready, loading, stopped or not installed. */
+export async function getIndicTransStatus() {
+  const serviceUrl = config.translate.serviceUrl;
+  const health = await probeIndicTrans(serviceUrl, 1500);
+  if (health) {
+    return {
+      reachable: true,
+      ready: health.status === 'ok',
+      status: health.status || 'ok',
+      device: health.device || 'cpu',
+      gpuName: health.gpu_name || null,
+      modelDevices: health.model_devices || {},
+      modelsLoaded: health.models_loaded || {},
+      configured: true,
+    };
+  }
+  const { service } = locateTranslatorService();
+  let loading = false;
+  try {
+    const pid = fs.readFileSync(pidFilePath, 'utf8').trim();
+    if (pid && (await isPythonProcessAlive(pid))) loading = true;
+  } catch {
+    /* no previous spawn */
+  }
+  return {
+    reachable: false,
+    ready: false,
+    status: loading ? 'loading' : service ? 'stopped' : 'not_installed',
+    device: null,
+    modelsLoaded: {},
+    configured: Boolean(service),
+  };
+}
+
 /**
  * Called once at backend startup. Safe to call on every restart — it
  * always checks reachability (and, failing that, a live previous-spawn
@@ -230,9 +280,9 @@ function openServiceLog() {
  * ~10s model loads.
  */
 export async function ensureIndicTransRunning() {
-  if (process.env.INDICTRANS_AUTOSTART === '0') return;
+  if (process.env.INDICTRANS_AUTOSTART === '0') return { status: 'disabled', child: null };
   const serviceUrl = config.translate.serviceUrl;
-  if (await isReachable(serviceUrl)) return;
+  if (await isReachable(serviceUrl)) return { status: 'already_running', child: null };
 
   // A pid file naming a still-alive python.exe means a previous spawn —
   // quite possibly from a --watch restart moments ago — is already
@@ -246,7 +296,9 @@ export async function ensureIndicTransRunning() {
   } catch {
     // no pid file yet — nothing in flight
   }
-  if (previousPid && isPythonProcessAlive(previousPid)) return;
+  if (previousPid && (await isPythonProcessAlive(previousPid))) {
+    return { status: 'loading', child: null };
+  }
 
   const { service, checked } = locateTranslatorService();
   if (!service) {
@@ -257,7 +309,7 @@ export async function ensureIndicTransRunning() {
         .map((item) => `${item.dir} (${item.source}; no ${item.missing})`)
         .join('; ')}`,
     );
-    return;
+    return { status: 'not_configured', child: null };
   }
 
   const plan = planTranslatorLaunch(service, { serviceUrl });
@@ -293,4 +345,5 @@ export async function ensureIndicTransRunning() {
     // is already loading and may (harmlessly, if slowly) try again.
   }
   child.unref();
+  return { status: 'started', child };
 }

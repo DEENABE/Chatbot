@@ -193,7 +193,8 @@ process.on('unhandledRejection', (reason) => {
 // isn't running.
 async function checkIndicTransHealth() {
   if (process.env.INDICTRANS_AUTOSTART === '0') return;
-  await ensureIndicTransRunning();
+  const launch = await ensureIndicTransRunning();
+  if (launch?.status === 'disabled' || launch?.status === 'not_configured') return;
 
   const pollIntervalMs = 5000;
   const maxWaitMs = 90_000;
@@ -201,6 +202,15 @@ async function checkIndicTransHealth() {
   let attempt = 0;
 
   while (Date.now() < deadline) {
+    if (
+      launch?.child &&
+      (launch.child.exitCode !== null || launch.child.signalCode !== null)
+    ) {
+      console.warn(
+        `[translate] IndicTrans2 process exited early (code=${launch.child.exitCode ?? launch.child.signalCode}) — check backend/storage/indictrans.log. Translation will fall back until Python/IndicTrans2 is repaired.`,
+      );
+      return;
+    }
     attempt += 1;
     try {
       const response = await fetch(`${config.translate.serviceUrl}/health`, {
@@ -213,6 +223,15 @@ async function checkIndicTransHealth() {
       );
       return;
     } catch (error) {
+      if (
+        launch?.child &&
+        (launch.child.exitCode !== null || launch.child.signalCode !== null)
+      ) {
+        console.warn(
+          `[translate] IndicTrans2 process exited early (code=${launch.child.exitCode ?? launch.child.signalCode}) — check backend/storage/indictrans.log. Translation will fall back until Python/IndicTrans2 is repaired.`,
+        );
+        return;
+      }
       if (Date.now() + pollIntervalMs >= deadline) {
         console.warn(
           `[translate] IndicTrans2 service not reachable at ${config.translate.serviceUrl} after ` +

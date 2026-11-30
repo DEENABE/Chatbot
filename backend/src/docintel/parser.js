@@ -145,11 +145,96 @@ export function columnLetter(index) {
 
 // ------------------------------------------------------------ spreadsheet
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const FULL_MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+/**
+ * Preserves Excel display formatting for phone masks, leading-zero codes,
+ * percentages, and custom date formats without breaking numeric math.
+ */
+function applyNumFmt(val, numFmt) {
+  if (val === null || val === undefined || !numFmt || typeof numFmt !== 'string') return val;
+  const rawFmt = numFmt.split(';')[0].replace(/\[[^\]]*\]/g, '').trim();
+  if (!rawFmt || /^general$/i.test(rawFmt) || rawFmt === '@') return val;
+
+  if (val instanceof Date && Number.isFinite(val.getTime())) {
+    if (!/[ymd]/i.test(rawFmt)) return val;
+    const Y = val.getUTCFullYear();
+    const M = val.getUTCMonth() + 1;
+    const D = val.getUTCDate();
+    const H24 = val.getUTCHours();
+    const Min = val.getUTCMinutes();
+    const Sec = val.getUTCSeconds();
+    const hasAmPm = /am\/pm|a\/p/i.test(rawFmt);
+    const H = hasAmPm ? (H24 % 12 || 12) : H24;
+    const pad = (n) => String(n).padStart(2, '0');
+    let out = rawFmt.replace(/\\(.)/g, '$1').replace(/"([^"]*)"/g, '$1');
+    // Distinguish month (m/mm) from minutes (after h or before s)
+    out = out.replace(/(h{1,2}[^a-z]*)(m{1,2})/gi, (_, hPart, mPart) => `${hPart}${mPart.length === 2 ? pad(Min) : Min}`);
+    out = out.replace(/(m{1,2})([^a-z]*s{1,2})/gi, (_, mPart, sPart) => `${mPart.length === 2 ? pad(Min) : Min}${sPart}`);
+    out = out
+      .replace(/yyyy/gi, String(Y))
+      .replace(/yy/gi, String(Y).slice(-2))
+      .replace(/mmmm/gi, FULL_MONTHS[M - 1])
+      .replace(/mmm/gi, SHORT_MONTHS[M - 1])
+      .replace(/mm/gi, pad(M))
+      .replace(/\bm\b/gi, String(M))
+      .replace(/dd/gi, pad(D))
+      .replace(/\bd\b/gi, String(D))
+      .replace(/hh/gi, pad(H))
+      .replace(/\bh\b/gi, String(H))
+      .replace(/ss/gi, pad(Sec))
+      .replace(/am\/pm/gi, H24 >= 12 ? 'PM' : 'AM')
+      .replace(/a\/p/gi, H24 >= 12 ? 'P' : 'A');
+    return out.trim();
+  }
+
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    // Percentages (e.g. 0%, 0.00%) — toNumber() still parses "12.5%" back to 0.125.
+    if (rawFmt.includes('%') && !rawFmt.includes('"%"')) {
+      const decMatch = rawFmt.match(/\.([0#]+)/);
+      const dec = decMatch ? decMatch[1].length : 0;
+      const pct = val * 100;
+      return `${dec > 0 ? pct.toFixed(dec) : Math.round(pct)}%`;
+    }
+    // Phone masks & leading-zero IDs (e.g. "(000) 000-0000", "000-000-0000", "00000")
+    if (Number.isInteger(val) && val >= 0) {
+      const cleanMask = rawFmt.replace(/\\(.)/g, '$1').replace(/"([^"]*)"/g, '$1');
+      if (/^[0#+\-()\s.]+$/.test(cleanMask) && !cleanMask.includes(',') && /0{2,}/.test(cleanMask)) {
+        const hasPunct = /[+\-()\s.]/.test(cleanMask);
+        const zeroSlots = (cleanMask.match(/0/g) || []).length;
+        const digits = String(val);
+        if (hasPunct || digits.length < zeroSlots) {
+          const padded = digits.padStart(zeroSlots, '0');
+          let di = padded.length - 1;
+          let res = '';
+          for (let i = cleanMask.length - 1; i >= 0; i--) {
+            const ch = cleanMask[i];
+            if (ch === '0' || ch === '#') {
+              if (di >= 0) res = padded[di--] + res;
+            } else {
+              res = ch + res;
+            }
+          }
+          if (di >= 0) res = padded.slice(0, di + 1) + res;
+          return res.trim();
+        }
+      }
+    }
+  }
+
+  return val;
+}
+
 function cellValue(cell) {
   const v = cell.value;
+  const fmt = cell.numFmt || cell.style?.numFmt || null;
   if (v === null || v === undefined) return { value: null };
-  if (v instanceof Date) return { value: v };
-  if (typeof v !== 'object') return { value: v };
+  if (v instanceof Date) return { value: applyNumFmt(v, fmt) };
+  if (typeof v !== 'object') return { value: applyNumFmt(v, fmt) };
   if ('formula' in v || 'sharedFormula' in v) {
     const formula = v.formula || (v.sharedFormula ? cell.formula || v.sharedFormula : null);
     // ExcelJS's .value getter drops falsy results (0, false, ""), so read the model directly.
@@ -157,7 +242,7 @@ function cellValue(cell) {
     if (result && typeof result === 'object' && 'error' in result)
       return { value: null, formula, error: result.error };
     if (result === undefined) return { value: null, formula, uncalculated: true };
-    return { value: result instanceof Date ? result : result, formula };
+    return { value: applyNumFmt(result instanceof Date ? result : result, fmt), formula };
   }
   if ('error' in v) return { value: null, error: v.error };
   if (Array.isArray(v.richText)) return { value: v.richText.map((t) => t.text).join('') };
@@ -232,7 +317,8 @@ async function parseWorkbookStreaming(filePath, warnings) {
           const cells = row.values || [];
           const width = Math.min(cells.length - 1, LIMITS.maxColumns);
           for (let c = 1; c <= width; c++) {
-            const info = cellValue({ value: cells[c] });
+            const cellObj = typeof row.getCell === 'function' ? row.getCell(c) : { value: cells[c] };
+            const info = cellValue(cellObj);
             values.push(info.value);
             if (info.formula) (formulas ||= {})[c - 1] = info.formula;
             if (info.uncalculated) uncalculated++;

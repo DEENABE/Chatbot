@@ -34,4 +34,11 @@ export function migrateDocuments(db) {
   )`);
   // Runs after the messages columns above exist. Conversations become message trees (CHAT-01/03).
   migrateMessageTree(db);
+  // Normalize roles: only Admin accounts keep 'Admin'; every other user (including legacy 'Employee') is 'User'.
+  db.prepare(
+    "UPDATE users SET role = 'Admin' WHERE LOWER(TRIM(COALESCE(role, ''))) = 'admin' AND role != 'Admin'",
+  ).run();
+  db.prepare(
+    "UPDATE users SET role = 'User' WHERE LOWER(TRIM(COALESCE(role, ''))) != 'admin' AND role != 'User'",
+  ).run();
 }

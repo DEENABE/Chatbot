@@ -5,10 +5,13 @@ import path from 'node:path';
 import { config } from '../config.js';
 import { embed, validateEmbeddings } from './ollamaService.js';
 import { isValidUuid } from '../lib/validateUuid.js';
+import { isFeatureEnabled } from '../optimization/config.js';
 
 const TABLE_NAME = 'document_chunks';
 const connections = new Map();
 const writes = new Map();
+const indexedDocsCache = new Map();
+const INDEXED_DOCS_TTL_MS = 60_000;
 
 // AnythingLLM-inspired SHA-256 content-hash embedding cache (bounded LRU).
 const MAX_VECTOR_CACHE_ENTRIES = 4000;
@@ -49,6 +52,7 @@ export function setCachedEmbedding(text, vector) {
 
 export function clearVectorCache() {
   vectorCache.clear();
+  indexedDocsCache.clear();
   cacheHits = 0;
   cacheMisses = 0;
 }
@@ -154,6 +158,7 @@ export async function indexChunks(
       const table = await connection.openTable(TABLE_NAME);
       await table.add(rows);
     } else await connection.createTable(TABLE_NAME, rows);
+    indexedDocsCache.delete(userId);
   });
   return rows.length;
 }
@@ -168,7 +173,13 @@ export async function searchChunks(
   if (documentIds?.some((id) => !isValidUuid(id))) throw new Error('Invalid document scope.');
   const connection = await db(userId);
   if (!(await connection.tableNames()).includes(TABLE_NAME)) return [];
-  const [queryVector] = await embed(query, { signal });
+  const useEmbedCache = isFeatureEnabled('hybridRag');
+  let queryVector = useEmbedCache ? getCachedEmbedding(query) : null;
+  if (!queryVector) {
+    const [vec] = await embed(query, { signal });
+    queryVector = vec;
+    if (useEmbedCache && Array.isArray(queryVector)) setCachedEmbedding(query, queryVector);
+  }
   const table = await connection.openTable(TABLE_NAME);
   const hits = documentIds
     ? // This LanceDB version has camelCase filter issues. Filter via stable UUID
@@ -212,8 +223,15 @@ export async function scopedVectorSearch(table, queryVector, documentIds, limit)
 }
 
 export async function listIndexedDocuments(userId) {
+  const cached = indexedDocsCache.get(userId);
+  if (cached && Date.now() - cached.at < INDEXED_DOCS_TTL_MS) {
+    return cached.docs.map((doc) => ({ ...doc }));
+  }
   const connection = await db(userId);
-  if (!(await connection.tableNames()).includes(TABLE_NAME)) return [];
+  if (!(await connection.tableNames()).includes(TABLE_NAME)) {
+    indexedDocsCache.set(userId, { at: Date.now(), docs: [] });
+    return [];
+  }
   const table = await connection.openTable(TABLE_NAME);
   const rows = await table.query().select(['documentId', 'filename']).limit(10000).toArray();
   const documents = new Map();
@@ -229,7 +247,9 @@ export async function listIndexedDocuments(userId) {
       });
     }
   }
-  return [...documents.values()];
+  const docs = [...documents.values()];
+  indexedDocsCache.set(userId, { at: Date.now(), docs });
+  return docs.map((doc) => ({ ...doc }));
 }
 
 export async function deleteChunks(documentId, userId) {
@@ -261,6 +281,7 @@ export async function deleteChunks(documentId, userId) {
       .map((row) => row.id);
     if (!idsToDelete.length) return;
     await table.delete(`id IN (${idsToDelete.map((id) => `'${id}'`).join(',')})`);
+    indexedDocsCache.delete(userId);
     console.log(`[vector] Deleted vector chunks for document: ${documentId}`);
   });
 }

@@ -103,13 +103,26 @@ export default function SystemMonitor() {
               <span className="text-[10px] uppercase font-bold tracking-wider">GPU Engine</span>
               <BarChart2 size={12} />
             </div>
-            <div className="flex items-baseline gap-1 mt-1">
+            <div className="flex items-baseline justify-between gap-2 mt-1">
               <span
                 className="text-xl font-bold text-white font-mono"
-                title={metrics.gpuUnavailableReason}
+                title={metrics.gpuName || metrics.gpuUnavailableReason || 'GPU Engine'}
               >
                 {percentValue(metrics.gpu)}
               </span>
+              {(Number.isFinite(metrics.gpuMemoryUsedMiB) &&
+                Number.isFinite(metrics.gpuMemoryTotalMiB)) ||
+              Number.isFinite(metrics.temperature) ? (
+                <span className="text-[10px] font-mono text-stone-400">
+                  {Number.isFinite(metrics.gpuMemoryUsedMiB) &&
+                  Number.isFinite(metrics.gpuMemoryTotalMiB)
+                    ? `${(metrics.gpuMemoryUsedMiB / 1024).toFixed(1)}/${(metrics.gpuMemoryTotalMiB / 1024).toFixed(1)} GB`
+                    : ''}
+                  {Number.isFinite(metrics.temperature)
+                    ? `${Number.isFinite(metrics.gpuMemoryUsedMiB) ? ' · ' : ''}${metrics.temperature}°C`
+                    : ''}
+                </span>
+              ) : null}
             </div>
             <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden mt-1">
               <motion.div

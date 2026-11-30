@@ -33,6 +33,7 @@ import {
   prepareImageAttachment,
   saveImageAttachment,
 } from './imageAttachmentService.js';
+import { ocrImageBuffer } from '../docintel/ocr.js';
 
 // Bound overlapping parse/embedding work and queued requests.
 let active = 0;
@@ -159,26 +160,63 @@ export async function indexDocumentFiles(
           );
         if (purpose === 'attachment' && isSupportedChatImage(name)) {
           const image = await prepareImageAttachment({ ...original, originalname: name });
-          let installed;
+          let installed = [];
+          let ollamaReachable = true;
           try {
             installed = await discoverModels();
           } catch {
-            throw new ValidationError(
-              'Image understanding is unavailable while the local model service is offline. Start Ollama and choose an installed vision model.',
-            );
+            ollamaReachable = false;
           }
-          if (
-            !installed.some(
-              (model) =>
-                model.capabilities.includes('vision') && model.capabilities.includes('completion'),
-            )
-          )
-            throw new ValidationError(
-              'No installed local model supports image understanding. Choose a local model with vision capability.',
-            );
+          const hasVision = installed.some(
+            (model) =>
+              model.capabilities.includes('vision') && model.capabilities.includes('completion'),
+          );
           signal?.throwIfAborted();
           documentId = randomUUID();
-          const doc = {
+          if (hasVision) {
+            const doc = {
+              id: documentId,
+              name,
+              size: image.bytes.length,
+              mimeType: image.mimeType,
+              purpose,
+              scope: purpose,
+              workspaceId: null,
+              kind: 'image',
+              mediaType: 'image',
+              width: image.width,
+              height: image.height,
+              status: 'ready',
+              createdAt: new Date().toISOString(),
+            };
+            await appendDocuments([doc], userId);
+            stored = true;
+            saveImageAttachment(documentId, image);
+            signal?.throwIfAborted();
+            documents.push(doc);
+            onProgress?.({
+              completed: documents.length + skipped.length,
+              total: work.length,
+              name,
+              status: 'processed',
+            });
+            continue;
+          }
+
+          // No local vision model installed (or Ollama offline): fall back to local offline OCR
+          // so pasted/uploaded screenshots containing text, tables, or errors still work.
+          const ocrResult = await ocrImageBuffer(image.bytes, { langDir: config.ocrDir }).catch(
+            () => ({ text: '', confidence: 0, available: false }),
+          );
+          if (!ocrResult.text) {
+            throw new ValidationError(
+              ollamaReachable
+                ? 'No installed local vision model was found and no readable text was detected in this image. Install a vision model (such as qwen3.5 or gemma3) in Ollama.'
+                : 'Image understanding requires a running Ollama vision model (or readable text for offline OCR). Start Ollama and try again.',
+            );
+          }
+          const ocrText = ocrResult.text;
+          const ocrDoc = {
             id: documentId,
             name,
             size: image.bytes.length,
@@ -186,18 +224,28 @@ export async function indexDocumentFiles(
             purpose,
             scope: purpose,
             workspaceId: null,
-            kind: 'image',
+            kind: 'document',
             mediaType: 'image',
+            ocrFallback: true,
             width: image.width,
             height: image.height,
+            characters: ocrText.length,
+            chunks: 1,
+            keywordOnly: true,
             status: 'ready',
             createdAt: new Date().toISOString(),
           };
-          await appendDocuments([doc], userId);
+          await appendDocuments([ocrDoc], userId);
           stored = true;
-          saveImageAttachment(documentId, image);
-          signal?.throwIfAborted();
-          documents.push(doc);
+          saveDocumentStructure(userId, documentId, {
+            chunks: [{ index: 0, text: ocrText, section: 'Image OCR Text', page: 1 }],
+            tables: [],
+          });
+          warnings.push({
+            name,
+            message: 'No vision model installed — extracted text from the image using local offline OCR.',
+          });
+          documents.push(ocrDoc);
           onProgress?.({
             completed: documents.length + skipped.length,
             total: work.length,

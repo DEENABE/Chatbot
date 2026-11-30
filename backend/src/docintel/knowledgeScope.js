@@ -49,7 +49,15 @@ export async function folderDocumentIds(userId, message, { workspaceId, document
         'i',
       ).test(text);
     });
-  if (!named) return [];
+  if (!named) {
+    // Generic folder reference ("summarize the uploaded folder", "files in my folder")
+    // when the user has folder-uploaded documents in scope.
+    if (/\b(?:uploaded|this|the|my|our)\s+(?:folder|directory)\b/i.test(text)) {
+      const folderDocs = docs.filter((doc) => doc.folder || String(doc.relativePath || '').includes('/'));
+      if (folderDocs.length) return folderDocs.map((doc) => doc.id);
+    }
+    return [];
+  }
   const lower = named.toLowerCase();
   return docs
     .filter((doc) => {

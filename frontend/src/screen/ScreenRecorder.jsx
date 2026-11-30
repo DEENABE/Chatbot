@@ -8,6 +8,7 @@ export default function ScreenRecorder({ onClose }) {
   const settings = useAppStore((state) => state.settings);
   const uploadDocuments = useAppStore((state) => state.uploadDocuments);
   const fetchDocuments = useAppStore((state) => state.fetchDocuments);
+  const setScreenRecording = useAppStore((state) => state.setScreenRecording);
 
   const [sources, setSources] = useState([]);
   const [selectedSource, setSelectedSource] = useState(null);
@@ -30,8 +31,13 @@ export default function ScreenRecorder({ onClose }) {
     return () => {
       stopTracks();
       clearTimer();
+      setScreenRecording(false);
     };
   }, []);
+
+  useEffect(() => {
+    setScreenRecording(Boolean(isRecording || isUploading));
+  }, [isRecording, isUploading, setScreenRecording]);
 
   const fetchSources = async () => {
     if (!window.electronAPI) return;
