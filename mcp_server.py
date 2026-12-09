@@ -117,8 +117,8 @@ def calculate(expression: str) -> str:
             return "Calculation error: Expression is too complex"
         result = _eval_arithmetic_node(tree)
         return str(result)
-    except Exception as e:
-        return f"Calculation error: {e}"
+    except Exception:
+        return "Calculation error: Invalid expression"
 
 
 if __name__ == "__main__":
