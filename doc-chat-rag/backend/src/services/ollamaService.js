@@ -81,19 +81,20 @@ export async function unloadAllModels() {
   return loaded.map((m) => m.name);
 }
 
-export async function embed(texts, { signal } = {}) {
+// `model`: the embedding space's model (vectorService keeps documents and queries of one index in one space).
+export async function embed(texts, { signal, model = config.embeddingModel } = {}) {
   const input = Array.isArray(texts) ? texts : [texts];
   if (!input.length) return [];
   try {
     const response = await ollamaFetch('/api/embed', {
       method: 'POST',
       signal,
-      body: JSON.stringify({ model: config.embeddingModel, input }),
+      body: JSON.stringify({ model: model, input }),
     });
-    const data = await parseJson(response, `embedding with ${config.embeddingModel}`);
+    const data = await parseJson(response, `embedding with ${model}`);
     if (!Array.isArray(data.embeddings)) {
       throw new Error(
-        `Ollama did not return embeddings. Run: ollama pull ${config.embeddingModel}`,
+        `Ollama did not return embeddings. Run: ollama pull ${model}`,
       );
     }
     return validateEmbeddings(data.embeddings, input.length);
@@ -107,12 +108,12 @@ export async function embed(texts, { signal } = {}) {
       const response = await ollamaFetch('/api/embeddings', {
         method: 'POST',
         signal,
-        body: JSON.stringify({ model: config.embeddingModel, prompt }),
+        body: JSON.stringify({ model: model, prompt }),
       });
-      const data = await parseJson(response, `embedding with ${config.embeddingModel}`);
+      const data = await parseJson(response, `embedding with ${model}`);
       if (!Array.isArray(data.embedding)) {
         throw new Error(
-          `Ollama did not return an embedding. Run: ollama pull ${config.embeddingModel}`,
+          `Ollama did not return an embedding. Run: ollama pull ${model}`,
         );
       }
       embeddings.push(data.embedding);

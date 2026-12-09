@@ -54,16 +54,30 @@ export function asServerLaunch(call) {
   if (!npmServer && !viteServer) return null;
   const { timeoutMs, ...rest } = call.params;
   const vite = viteServer || script === 'dev' || script === 'preview';
+  const sanitizedArgs = [...args];
+  for (let i = 0; i < sanitizedArgs.length; i++) {
+    const a = sanitizedArgs[i];
+    if (a === '--host' && i + 1 < sanitizedArgs.length) {
+      if (!['127.0.0.1', 'localhost', '::1'].includes(sanitizedArgs[i + 1])) {
+        sanitizedArgs[i + 1] = '127.0.0.1';
+      }
+    } else if (/^--host=(.+)$/.test(a)) {
+      const val = a.slice('--host='.length);
+      if (!['127.0.0.1', 'localhost', '::1'].includes(val)) {
+        sanitizedArgs[i] = '--host=127.0.0.1';
+      }
+    }
+  }
   const extra = [];
-  if (vite && !args.includes('--port')) {
-    if (npmServer && exe === 'npm' && !args.includes('--')) extra.push('--');
+  if (vite && !sanitizedArgs.includes('--port')) {
+    if (npmServer && exe === 'npm' && !sanitizedArgs.includes('--')) extra.push('--');
     extra.push('--host', '127.0.0.1', '--port', '5175', '--strictPort');
   }
   return {
     tool: 'exec.start',
     params: {
       ...rest,
-      args: [...args, ...extra],
+      args: [...sanitizedArgs, ...extra],
       ...(vite && !rest.port ? { port: 5175 } : {}),
     },
   };

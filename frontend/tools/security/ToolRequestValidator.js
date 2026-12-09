@@ -93,7 +93,11 @@ export function validateParameters(definition, params) {
     return false;
   if (name.startsWith('network.')) {
     for (const key of ['host', 'hostname'])
-      if (params[key] !== undefined && !/^[A-Za-z0-9.:%\[\]_-]{1,253}$/.test(params[key]))
+      if (
+        params[key] !== undefined &&
+        (String(params[key]).startsWith('-') ||
+          !/^[A-Za-z0-9.:%\[\]_-]{1,253}$/.test(params[key]))
+      )
         return false;
     for (const key of ['port', 'maxHops'])
       if (

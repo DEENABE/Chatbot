@@ -61,6 +61,11 @@ export class AppInspectorService extends BaseToolService {
       throw Object.assign(new Error(resolved.message), {
         code: resolved.status,
       });
+    const permFailure = this.appService.permissionFailure?.(resolved.app, 'read');
+    if (permFailure)
+      throw Object.assign(new Error(permFailure.message || permFailure.status), {
+        code: permFailure.status || 'APP_PERMISSION_DENIED',
+      });
     const raw = await this.ui.generic('listControls', { query });
     const controls = (raw.controls || [])
       .filter((c) => !c.sensitive && c.enabled !== false && !c.offscreen)

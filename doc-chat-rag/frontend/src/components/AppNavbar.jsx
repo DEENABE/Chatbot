@@ -1,6 +1,9 @@
 import React, { useEffect } from 'react';
 import {
+  Bot,
   ChevronDown,
+  ChevronLeft,
+  Layers,
   MessageSquare,
   Moon,
   MoveHorizontal,
@@ -14,8 +17,10 @@ import TokenUsageIndicator from '../chat/TokenUsageIndicator.jsx';
 
 const PAGE_LABELS = {
   chat: '',
+  agents: 'AI Agents',
   prompts: 'Prompt Generator',
   translator: 'Translator',
+  reports: 'Enterprise Dashboard',
   workspace: {
     knowledge: 'Knowledge Library',
     memories: 'Memories & Self-Learning',
@@ -25,12 +30,12 @@ const PAGE_LABELS = {
   settings: 'Settings',
 };
 
-/**
- * Unified top navbar shown identically across EVERY page (Chat, Translator, Knowledge, Memories,
- * Workspaces, History, Settings):
- * - Left: optional Sidebar toggle + Model Selection pill + page breadcrumb
- * - Right: Claude-style live Token Usage ring + Light/Dark Theme toggle
- */
+const MODE_PILLS = [
+  { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'agents', label: 'Agents', icon: Bot },
+  { id: 'workspace', label: 'Workspace', icon: Layers },
+];
+
 export default function AppNavbar({ sidebarOpen, onToggleSidebar }) {
   const tab = useNavStore((state) => state.tab);
   const workspaceTab = useNavStore((state) => state.workspaceTab);
@@ -42,6 +47,8 @@ export default function AppNavbar({ sidebarOpen, onToggleSidebar }) {
   const modelsCount = useAppStore((state) => state.models.length);
   const transcriptWidth = useAppStore((state) => state.transcriptWidth);
   const setTranscriptWidth = useAppStore((state) => state.setTranscriptWidth);
+  const activeChatId = useAppStore((state) => state.activeChatId);
+  const activeMessagesCount = useAppStore((state) => state.activeMessages.length);
 
   useEffect(() => {
     if (modelsCount === 0) fetchModels?.();
@@ -52,57 +59,93 @@ export default function AppNavbar({ sidebarOpen, onToggleSidebar }) {
     tab === 'workspace'
       ? PAGE_LABELS.workspace[workspaceTab] || 'Workspace'
       : PAGE_LABELS[tab] || '';
+  const isWelcomeChat = tab === 'chat' && !activeChatId && activeMessagesCount === 0;
 
   return (
     <header className="app-navbar relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:px-5 select-none">
-      {/* Left: Sidebar expand (when collapsed) + Model Picker pill + breadcrumb */}
+      {/* Left: Sidebar expand + Breadcrumb / Model Picker */}
       <div className="flex min-w-0 items-center gap-2">
         {!sidebarOpen && (
           <button
             type="button"
             onClick={onToggleSidebar}
             aria-label="Open sidebar"
-            title="Open sidebar"
+            title="Open sidebar (Ctrl+B)"
             className="app-pill flex h-9 w-9 shrink-0 items-center justify-center rounded-full cursor-pointer"
           >
             <PanelLeftOpen size={16} />
           </button>
         )}
 
-        <ModelPicker placement="down" />
-
-        {sectionLabel && (
-          <div className="hidden items-center gap-1.5 md:flex">
-            <span className="text-[var(--app-faint)]">/</span>
-            <span className="truncate text-xs font-semibold text-[var(--app-ink-2)]">
-              {sectionLabel}
-            </span>
+        {sectionLabel ? (
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setTab('chat')}
-              className="app-pill ml-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+              title="Back to Chat"
+              className="app-pill inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-semibold cursor-pointer"
             >
-              <MessageSquare size={11} />
-              Chat
+              <ChevronLeft size={14} />
+              <span className="truncate">{sectionLabel}</span>
             </button>
+            <div className="hidden xl:block">
+              <ModelPicker placement="down" />
+            </div>
           </div>
+        ) : (
+          <ModelPicker placement="down" />
         )}
       </div>
 
-      {/* Right: Transcript Width + Live Token Usage Ring + Light / Dark Theme Toggle */}
+      {/* Center: Segmented Mode Switcher (Chat | Agents | Workspace) */}
+      <nav
+        aria-label="Primary workspace modes"
+        className="hidden lg:flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-1"
+      >
+        {MODE_PILLS.map((pill) => {
+          const Icon = pill.icon;
+          const isActive = tab === pill.id;
+          return (
+            <button
+              key={pill.id}
+              type="button"
+              aria-current={isActive ? 'page' : undefined}
+              onClick={() => setTab(pill.id)}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-semibold transition-all cursor-pointer ${
+                isActive
+                  ? 'ch-btn-gradient shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Icon size={12.5} />
+              <span>{pill.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Right: 100% Offline Status, Width, Token Usage, Theme Switch */}
       <div className="flex shrink-0 items-center gap-2">
-        {tab === 'chat' && (
-          <label className="relative flex items-center">
+        <span
+          className="ch-offline-badge hidden md:inline-flex"
+          title="All models, documents, and memories run 100% locally"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+          <span>100% Offline</span>
+        </span>
+
+        {tab === 'chat' && !isWelcomeChat && (
+          <label className="relative hidden items-center sm:flex">
             <span className="sr-only">Transcript width</span>
             <MoveHorizontal
               size={13}
-              className="pointer-events-none absolute left-3 text-[var(--app-muted)]"
+              className="pointer-events-none absolute left-3 text-[var(--text-muted)]"
             />
             <select
               value={transcriptWidth}
               onChange={(event) => setTranscriptWidth(event.target.value)}
               className="app-pill h-9 cursor-pointer appearance-none rounded-full pl-8 pr-8 text-[12px] font-medium"
-              title="Transcript width: Wide, Normal, or Narrow"
+              title="Reading width: Wide, Normal, or Narrow"
               aria-label="Transcript width"
             >
               <option value="wide">Wide</option>
@@ -111,14 +154,13 @@ export default function AppNavbar({ sidebarOpen, onToggleSidebar }) {
             </select>
             <ChevronDown
               size={14}
-              className="pointer-events-none absolute right-2.5 text-[var(--app-muted)]"
+              className="pointer-events-none absolute right-2.5 text-[var(--text-muted)]"
             />
           </label>
         )}
 
         <TokenUsageIndicator />
 
-        {/* Light / Dark Theme Toggle (Top Right of Main Page) */}
         <button
           type="button"
           onClick={toggleTheme}
@@ -131,8 +173,8 @@ export default function AppNavbar({ sidebarOpen, onToggleSidebar }) {
           <span
             className={`flex h-7 w-7 items-center justify-center rounded-full transition-all ${
               !isDark
-                ? 'bg-[#4f6ef7] keep-white shadow-sm'
-                : 'text-[var(--app-muted)] hover:text-[var(--app-ink)]'
+                ? 'ch-btn-gradient shadow-xs'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Sun size={14} />
@@ -140,8 +182,8 @@ export default function AppNavbar({ sidebarOpen, onToggleSidebar }) {
           <span
             className={`flex h-7 w-7 items-center justify-center rounded-full transition-all ${
               isDark
-                ? 'bg-[#6366f1] keep-white shadow-sm'
-                : 'text-[var(--app-muted)] hover:text-[var(--app-ink)]'
+                ? 'ch-btn-gradient shadow-xs'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Moon size={14} />

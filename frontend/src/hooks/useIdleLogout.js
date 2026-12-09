@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import * as apiService from '../services/api.js';
 import { useAppStore } from '../stores/useAppStore.js';
-import { IDLE_LOGOUT_MS, isAppBusy, shouldIdleLogout } from './idlePolicy.js';
+import { IDLE_LOGOUT_MS, isAppActivelyWorking, shouldIdleLogout } from './idlePolicy.js';
 
 const ACTIVITY_EVENTS = [
   'mousemove',
@@ -32,16 +32,18 @@ async function hasActiveBackendWork() {
     const codingTasks = Array.isArray(codingResult.value?.data?.tasks)
       ? codingResult.value.data.tasks
       : [];
-    const terminal = new Set(['done', 'completed', 'cancelled', 'error', 'failed', 'blocked']);
-    if (
-      codingTasks.some(
-        (task) =>
-          task &&
-          (!terminal.has(task.status) ||
-            (Array.isArray(task.approvals) &&
-              task.approvals.some((a) => !a.status || a.status === 'pending'))),
-      )
-    ) {
+    const inactive = new Set([
+      'done',
+      'completed',
+      'cancelled',
+      'error',
+      'failed',
+      'blocked',
+      'awaiting_approval',
+      'waiting_approval',
+      'paused',
+    ]);
+    if (codingTasks.some((task) => task && !inactive.has(String(task.status || '').toLowerCase()))) {
       return true;
     }
   }
@@ -70,9 +72,9 @@ export function useIdleLogout({ timeoutMs = IDLE_LOGOUT_MS } = {}) {
     window.addEventListener('scroll', markActive, { passive: true, capture: true });
 
     // Any active operation resets the idle timer so the full 5-minute window
-    // starts after running work finishes.
+    // starts after running work finishes. Unattended approval modals never pause logout.
     const unsubscribeStore = useAppStore.subscribe((state) => {
-      if (isAppBusy(state)) {
+      if (isAppActivelyWorking(state)) {
         lastActivity = Date.now();
       }
     });
@@ -81,7 +83,7 @@ export function useIdleLogout({ timeoutMs = IDLE_LOGOUT_MS } = {}) {
       if (checking) return;
       const state = useAppStore.getState();
       if (!state.user) return;
-      const busy = isAppBusy(state);
+      const busy = isAppActivelyWorking(state);
       if (busy) {
         lastActivity = Date.now();
         return;
@@ -98,7 +100,7 @@ export function useIdleLogout({ timeoutMs = IDLE_LOGOUT_MS } = {}) {
         }
         const current = useAppStore.getState();
         if (!current.user) return;
-        const stillBusy = isAppBusy(current);
+        const stillBusy = isAppActivelyWorking(current);
         if (stillBusy) {
           lastActivity = Date.now();
           return;

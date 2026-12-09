@@ -44,7 +44,7 @@ const errorText = async (error) => {
 };
 
 const button =
-  'not-prose inline-flex items-center gap-1.5 rounded-lg border border-stone-600 bg-stone-800/70 px-2.5 py-1 text-xs font-medium text-stone-100 hover:bg-stone-700 disabled:opacity-60 my-0.5 mr-2';
+  'not-prose inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60 my-0.5 mr-2 cursor-pointer';
 
 function DownloadButton({ id, label }) {
   const [busy, setBusy] = useState(false);
@@ -87,7 +87,7 @@ function DownloadButton({ id, label }) {
         onClick={download}
         disabled={busy}
         title={`Download ${name}`}
-        className="group flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left transition-colors hover:border-white/20 hover:bg-white/[0.08] disabled:opacity-60"
+        className="group flex w-full items-center gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-60 cursor-pointer"
       >
         <span
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
@@ -96,13 +96,13 @@ function DownloadButton({ id, label }) {
           <Icon size={18} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium text-stone-100">{name}</span>
-          <span className="block text-[11px] text-stone-500">
+          <span className="block truncate text-[13px] font-medium text-[var(--text-primary)]">{name}</span>
+          <span className="block text-[11px] text-[var(--text-muted)]">
             {kind.label}
             {size ? ` · ${size}` : ''}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-1 rounded-lg bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-stone-200 group-hover:bg-white/[0.12]">
+        <span className="flex shrink-0 items-center gap-1 rounded-lg bg-[var(--bg-surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] group-hover:bg-[var(--accent-indigo-soft)] group-hover:text-[var(--accent-indigo)]">
           {busy ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
           {busy ? 'Saving' : 'Download'}
         </span>
@@ -197,8 +197,14 @@ export default function FileAgentLink({ href = '', children, node: _node, ...pro
   if (plan) return <PlanButtons id={plan[1]} />;
   const result = href.match(RESULT);
   if (result) return <DocIntelResultPager id={result[1]} label={textOf(children)} />;
+  const safeHref = /^https?:\/\/|^mailto:/i.test(String(href || '').trim()) ? href : '#';
+  const isExternal = /^https?:\/\//i.test(safeHref);
   return (
-    <a href={href} {...props}>
+    <a
+      href={safeHref}
+      {...(isExternal ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+      {...props}
+    >
       {children}
     </a>
   );

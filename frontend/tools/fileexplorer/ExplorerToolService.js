@@ -124,6 +124,7 @@ export class ExplorerToolService extends BaseToolService {
         'PROTECTED_PATH',
         'This location holds system or credential data and cannot be opened.',
       );
+    await this.guard.assertNoLinks(resolved);
     const info = await this.fsImpl.stat(resolved).catch((error) => {
       throw error.code === 'ENOENT'
         ? explorerError('NOT_FOUND', `"${resolved}" does not exist.`)

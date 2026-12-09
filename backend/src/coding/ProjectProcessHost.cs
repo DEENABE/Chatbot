@@ -84,7 +84,12 @@ namespace ChanakyaCoding {
         foreach (var entry in supplied) { string value = Convert.ToString(entry.Value); if (entry.Key.IndexOfAny(new char[] {'=', '\0'}) >= 0 || value.IndexOf('\0') >= 0) throw new Exception("Invalid environment"); entries.Add(entry.Key + "=" + value); }
         entries.Sort(StringComparer.OrdinalIgnoreCase); environment = Marshal.StringToHGlobalUni(String.Join("\0", entries.ToArray()) + "\0\0");
         Job = CreateJobObject(IntPtr.Zero, null); Check(Job != IntPtr.Zero);
-        Limits limits = new Limits(); limits.Basic.Flags = 0x2000; IntPtr limitBytes = Marshal.AllocHGlobal(Marshal.SizeOf(limits));
+        Limits limits = new Limits();
+        // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE (0x2000) | JOB_OBJECT_LIMIT_ACTIVE_PROCESS (0x0008) | JOB_OBJECT_LIMIT_JOB_MEMORY (0x0200)
+        limits.Basic.Flags = 0x2208;
+        limits.Basic.ActiveProcesses = 64;
+        limits.JobMemory = new UIntPtr(IntPtr.Size == 8 ? 8589934592UL : 1610612736UL);
+        IntPtr limitBytes = Marshal.AllocHGlobal(Marshal.SizeOf(limits));
         try { Marshal.StructureToPtr(limits, limitBytes, false); Check(SetInformationJobObject(Job, 9, limitBytes, (uint)Marshal.SizeOf(limits))); } finally { Marshal.FreeHGlobal(limitBytes); }
         Thread control = new Thread(() => { try { while (true) { string action = Console.ReadLine(); if (action == null || action == "stop") break; } } catch { } Stopped = true; if (Job != IntPtr.Zero) TerminateJobObject(Job, 130); }); control.IsBackground = true; control.Start();
         Security security = new Security(); security.Length = Marshal.SizeOf(security); security.Inherit = 1;

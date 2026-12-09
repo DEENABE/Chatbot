@@ -5,6 +5,7 @@
  *
  *   GET  /api/orchestration/config      effective configuration (flags, limits, model preferences)
  *   GET  /api/orchestration/registry    capability registry over the installed Ollama models
+ *   GET  /api/orchestration/models      routing model registry (roles → installed models, loaded status, validation)
  *   POST /api/orchestration/analyze     dry run: analysis + workflow + model routing + plan shape (no model call)
  *   GET  /api/orchestration/telemetry   recent execution records and a per-workflow summary
  */
@@ -17,6 +18,9 @@ import {
   getOrchestrationConfig,
   orchestrationTelemetry,
 } from '../orchestration/index.js';
+import { getModelRegistry } from '../orchestration/modelRegistry.js';
+import { embeddingIndexStatus } from '../services/vectorService.js';
+import { getTaskPolicies, resolveWeights } from '../orchestration/routingPolicy.js';
 
 export const orchestrationRouter = Router();
 orchestrationRouter.use(requireAuth);
@@ -45,6 +49,20 @@ orchestrationRouter.get(
       analyzer: cfg.analyzer,
       planner: cfg.planner,
       web: { provider: cfg.web.provider, configured: Boolean(cfg.web.url) },
+      routing: {
+        enabled: cfg.routing.enabled,
+        thresholds: cfg.routing.thresholds,
+        weights: resolveWeights(cfg.routing.weights),
+        classifier: cfg.routing.classifier,
+        smartVerification: cfg.routing.smartVerification,
+        modelsPerMode: cfg.routing.modelsPerMode,
+        roles: Object.fromEntries(Object.entries(cfg.routing.roles).map(([k, r]) => [k, { tags: r.tags, label: r.label, timeoutMs: r.timeoutMs, numCtx: r.numCtx }])),
+        embeddings: Object.fromEntries(Object.entries(cfg.routing.embeddings).map(([k, e]) => [k, { tag: e.tag, label: e.label }])),
+        taskPolicies: getTaskPolicies(cfg.routing.policyOverrides),
+        specialistKeepAlive: cfg.routing.specialistKeepAlive,
+        unloadSpecialists: cfg.routing.unloadSpecialists,
+        maxLargeConcurrent: cfg.routing.maxLargeConcurrent,
+      },
     });
   }),
 );
@@ -54,6 +72,17 @@ orchestrationRouter.get(
   route(async (request, response) => {
     const registry = await getCapabilityRegistry({ refresh: request.query.refresh === '1' });
     response.json({ memoryBudgetBytes: registry.memoryBudgetBytes, models: describeRegistry(registry) });
+  }),
+);
+
+orchestrationRouter.get(
+  '/models',
+  route(async (request, response) => {
+    const [registry, embeddingIndex] = await Promise.all([
+      getModelRegistry({ refresh: request.query.refresh === '1' }),
+      embeddingIndexStatus(request.userId).catch(() => null),
+    ]);
+    response.json({ ...registry, embeddingIndex });
   }),
 );
 

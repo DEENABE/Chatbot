@@ -90,8 +90,9 @@ if (deployMode === 'local') {
 }
 
 const allowLanServices = deployMode === 'lan' && parseBool(process.env.ALLOW_LAN_SERVICES, false);
+// Require explicit ALLOWED_ORIGINS/ALLOWED_HOSTS or explicit ALLOW_PRIVATE_LAN_HOSTS=true opt-in in LAN mode.
 const allowPrivateLanHosts =
-  deployMode === 'lan' && parseBool(process.env.ALLOW_PRIVATE_LAN_HOSTS, true);
+  deployMode === 'lan' && parseBool(process.env.ALLOW_PRIVATE_LAN_HOSTS, false);
 const allowedOrigins = deployMode === 'lan' ? parseOriginList(process.env.ALLOWED_ORIGINS) : [];
 const allowedHosts =
   deployMode === 'lan'
@@ -142,7 +143,8 @@ export const config = {
   host,
   ollamaUrl,
   defaultModel: process.env.DEFAULT_MODEL || '',
-  embeddingModel: process.env.EMBEDDING_MODEL || 'nomic-embed-text',
+  // EmbeddingGemma by default; nomic-embed-text is the alternative (services/embeddingSpace.js keeps their indexes apart).
+  embeddingModel: process.env.EMBEDDING_MODEL || 'embeddinggemma:latest',
   maxFileSize: Number(process.env.MAX_FILE_SIZE_MB || 100) * 1024 * 1024,
   maxArchiveSize: Number(process.env.MAX_ARCHIVE_SIZE_MB || 512) * 1024 * 1024,
   uploadChunkSize: Math.max(
@@ -185,7 +187,7 @@ export const config = {
   translate: {
     maxChars: Number(process.env.TRANSLATE_MAX_CHARS || 20_000),
     docMaxChars: Number(process.env.TRANSLATE_DOC_MAX_CHARS || 250_000),
-    chunkTargetChars: Number(process.env.TRANSLATE_CHUNK_CHARS || 650),
+    chunkTargetChars: Number(process.env.TRANSLATE_CHUNK_CHARS || 450),
     serviceUrl: translationUrl,
     serviceTimeoutMs: Number(process.env.INDICTRANS_TIMEOUT_MS || 180_000),
     postProcessingEnabled: process.env.TRANSLATION_POST_PROCESSING === 'true',

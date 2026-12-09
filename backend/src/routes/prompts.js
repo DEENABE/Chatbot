@@ -5,6 +5,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { config } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
+import { askLimiter } from '../middleware/rateLimiter.js';
 import { ValidationError } from '../lib/validate.js';
 import {
   MAX_PROMPT_ATTACHMENT_BYTES,
@@ -185,6 +186,7 @@ promptsRouter.post('/reset', requireAuth, (request, response, next) => {
 promptsRouter.post(
   '/extract',
   requireAuth,
+  askLimiter,
   uploadPromptFiles.array('files', 10),
   async (request, response, next) => {
     const files = Array.isArray(request.files) ? request.files : [];

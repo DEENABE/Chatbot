@@ -73,6 +73,8 @@ export function createExperienceStore({
   file,
   maxPerOwner = 2000,
   embed = null,
+  // The embedding model behind `embed`: vectors are only ever compared with vectors of the same model.
+  embedModel = null,
   now = () => new Date().toISOString(),
 } = {}) {
   if (!file) throw new Error('Experience store file is required');
@@ -139,7 +141,7 @@ export function createExperienceStore({
       try {
         const v = await embed(text);
         if (Array.isArray(v) && v.length && v.length <= 4096 && v.every(Number.isFinite))
-          entry.vector = v;
+          Object.assign(entry, { vector: v, vectorModel: embedModel });
       } catch {
         /* vector is optional; keyword + metadata still work offline */
       }
@@ -196,7 +198,7 @@ export function createExperienceStore({
       const metadata =
         (appId && e.appId && e.appId.toLowerCase() === String(appId).toLowerCase() ? 1 : 0) +
         (e.verified ? 0.5 : 0);
-      const vector = qv && e.vector ? cosine(qv, e.vector) : 0;
+      const vector = qv && e.vector && (e.vectorModel ?? null) === (embedModel ?? null) ? cosine(qv, e.vector) : 0;
       return { e, score: keyword + metadata + 2 * vector, keyword };
     });
     return scored

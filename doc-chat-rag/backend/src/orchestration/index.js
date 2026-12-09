@@ -10,8 +10,8 @@
  * single-model streaming path (and its tool permissions / document engine). The orchestrator is transport-agnostic
  * (no Express here), so chat, document Q&A, the coding agent, the Windows agent and report generation can reuse it.
  */
-import { streamChat } from '../services/ollamaService.js';
-import { getCachedHardwareProfile } from '../services/gpuProfile.js';
+import { streamChat, unloadModel } from '../services/ollamaService.js';
+import { getCachedHardwareProfile, readLiveGpuMetrics } from '../services/gpuProfile.js';
 import { getOrchestrationConfig } from './config.js';
 import { getCapabilityRegistry, registryEntry, selectModelForRole, describeRegistry } from './capabilityRegistry.js';
 import { analyzeQuery as analyze, analyzeQueryDeterministic, mergeLlmClassification, parseLlmClassification, analyzerPrompt } from './queryAnalyzer.js';
@@ -27,6 +27,8 @@ import { retrieveWebEvidence, webAvailable } from './webRetrieval.js';
 import { orchestrationTelemetry } from './telemetry.js';
 import { SINGLE_MODEL_WORKFLOWS, WORKFLOWS as W } from './workflows.js';
 import { classificationCache, cacheKey } from './cache.js';
+import { normalizeThinkingLevel } from '../services/thinkingLevel.js';
+import { publicRoutingDecision } from './routingPolicy.js';
 
 export { WORKFLOWS, WORKFLOW_DEFINITIONS, selectWorkflow } from './workflows.js';
 export { getOrchestrationConfig, complexityTier } from './config.js';
@@ -34,6 +36,36 @@ export { analyzeQueryDeterministic } from './queryAnalyzer.js';
 export { describeRegistry, getCapabilityRegistry } from './capabilityRegistry.js';
 export { orchestrationTelemetry } from './telemetry.js';
 export { createToolGateway } from './toolGateway.js';
+export {
+  decideRouting,
+  validateRoutingDecision,
+  parseRoutingDecision,
+  fallbackRoutingDecision,
+  resolveRoutingDecision,
+  publicRoutingDecision,
+  modelLabel,
+  decisionMode,
+  setComplexityClassifier,
+  EXECUTION_MODES,
+} from './routingPolicy.js';
+
+/**
+ * Per-mode limits for a routed run: model calls (MAX_WORKFLOW_STEPS), verification loops and parallel models.
+ * FAST never reaches the orchestrator; SMART = solve + verify (+ one revise/re-check) + synthesis; MULTI = two
+ * specialists + synthesis; EXPERT = up to three specialists + one cross-verification + synthesis.
+ */
+export function applyModeLimits(cfg, route) {
+  if (!route?.mode) return cfg;
+  const n = Math.max(1, (route.workers || []).length);
+  const loops = route.mode === 'SMART' ? Math.min(cfg.maxVerificationLoops, 1) : 0;
+  const steps = { FAST: 1, SMART: 1 + (1 + 2 * loops) + 1, MULTI: n + 1, EXPERT: n + (route.verifier ? 1 : 0) + 1 }[route.mode] || cfg.maxWorkflowSteps;
+  return {
+    ...cfg,
+    maxWorkflowSteps: Math.max(2, Math.min(cfg.maxWorkflowSteps, steps)),
+    maxVerificationLoops: loops,
+    maxParallelModels: Math.max(1, Math.min(cfg.maxParallelModels, (route.allowedModels || []).length || 1)),
+  };
+}
 
 export class OrchestrationUnavailableError extends Error {
   constructor(message = 'Multi-model orchestration produced no usable result.') {
@@ -64,6 +96,7 @@ export function publicAnalysis(analysis) {
     coding: analysis.codingTask || null,
     confidence: analysis.confidence,
     source: analysis.source,
+    ...(analysis.routing ? { routing: publicRoutingDecision(analysis.routing) } : {}),
   };
 }
 
@@ -85,8 +118,12 @@ export function safeStatus(phase, text) {
 }
 
 export class AdaptiveOrchestrator {
-  constructor({ chat = streamChat, getRegistry = getCapabilityRegistry, hardware = () => getCachedHardwareProfile(), telemetry = orchestrationTelemetry, web = retrieveWebEvidence } = {}) {
+  constructor({ chat = streamChat, getRegistry = getCapabilityRegistry, hardware = () => getCachedHardwareProfile(), telemetry = orchestrationTelemetry, web = retrieveWebEvidence, unload, liveGpu } = {}) {
     this.chat = chat;
+    // Releasing specialists talks to Ollama, so it is only on by default for the real model transport.
+    this.unload = unload !== undefined ? unload : chat === streamChat ? unloadModel : null;
+    // VRAM in use while the specialists are loaded (nvidia-smi; null on CPU-only hosts and in tests).
+    this.liveGpu = liveGpu !== undefined ? liveGpu : chat === streamChat ? readLiveGpuMetrics : null;
     this.getRegistry = getRegistry;
     this.hardware = hardware;
     this.telemetry = telemetry;
@@ -183,16 +220,34 @@ export class AdaptiveOrchestrator {
    * @param {(status:{phase:string,label:string})=>void} [o.onStatus]
    */
   async run(o) {
-    const cfg = getOrchestrationConfig();
+    const configured = getOrchestrationConfig();
+    const effort = normalizeThinkingLevel(o.thinkingLevel, o.thinking === false ? 'low' : 'medium');
+    const registry = o.registry || (await this.getRegistry());
+    const analysis = o.analysis || (await this.analyzeQuery(o.query, { ...(o.context || {}), registry, signal: o.signal }));
+    const routed = this.routeQuery(analysis, { registry });
+    // A routed request (FAST/SMART/MULTI/EXPERT) is held to its mode's model-call budget.
+    const baseCfg = applyModeLimits(configured, routed);
+    const allowed = Array.isArray(routed.allowedModels) ? routed.allowedModels : null;
+    const inPlan = (id) => !allowed || allowed.includes(id);
+    const cfg =
+      effort === 'high'
+        ? {
+            ...baseCfg,
+            tokens: {
+              ...baseCfg.tokens,
+              worker: Math.min(2048, Math.round(baseCfg.tokens.worker * 1.3)),
+              verifier: Math.min(1200, Math.round(baseCfg.tokens.verifier * 1.25)),
+              planner: Math.min(1200, Math.round(baseCfg.tokens.planner * 1.2)),
+              thinkingHeadroom: Math.min(2048, Math.round(baseCfg.tokens.thinkingHeadroom * 1.35)),
+            },
+          }
+        : baseCfg;
     const started = Date.now();
     const calls = [];
     const status = (phase, text) => {
       if (cfg.status) o.onStatus?.(safeStatus(phase, text));
     };
-    const registry = o.registry || (await this.getRegistry());
     status('analyzing');
-    const analysis = o.analysis || (await this.analyzeQuery(o.query, { ...(o.context || {}), registry, signal: o.signal }));
-    const routed = this.routeQuery(analysis, { registry });
     let hardware = null;
     try {
       hardware = this.hardware();
@@ -205,6 +260,8 @@ export class AdaptiveOrchestrator {
       memoryBudgetBytes: memoryBudgetFromHardware(hardware, cfg.resources.memoryBudgetBytes),
       minFreeMemoryBytes: cfg.resources.minFreeMemoryBytes,
       sizeOf: (id) => registryEntry(registry, id)?.sizeBytes || 0,
+      maxLargeConcurrent: cfg.routing?.maxLargeConcurrent ?? null,
+      largeModelBytes: cfg.routing?.largeModelBytes ?? null,
     });
     const deadline = AbortSignal.timeout(cfg.timeouts.workflowMs);
     const workflowSignal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
@@ -217,6 +274,9 @@ export class AdaptiveOrchestrator {
       workflowSignal,
       baseOptions: o.baseOptions || {},
       keepAlive: o.keepAlive,
+      // The model that writes the final answer stays warm; specialists loaded for this request are released sooner.
+      keepAliveFor: allowed ? (id) => (id === routed.finalizer ? o.keepAlive : cfg.routing?.specialistKeepAlive || o.keepAlive) : null,
+      timeoutFor: allowed ? (id) => roleTimeout(cfg, routed, id) : null,
       onCall: (rec) => calls.push(rec),
     });
 
@@ -248,7 +308,7 @@ export class AdaptiveOrchestrator {
       g.ids.push(e.id);
     }
 
-    const plannerPick = selectModelForRole(registry, 'planner', { tier: analysis.tier, exclude: [routed.planner] });
+    const plannerPick = allowed ? null : selectModelForRole(registry, 'planner', { tier: analysis.tier, exclude: [routed.planner] });
     if (routed.planner && analysis.planningRequired) status('planning');
     const planned = await this.createPlan(o.query, analysis, {
       route: routed,
@@ -275,12 +335,26 @@ export class AdaptiveOrchestrator {
       onStatus: status,
     });
 
+    // Sampled once the specialists have run (peak residency), read when the record is written.
+    const vramProbe = this.liveGpu ? Promise.resolve().then(() => this.liveGpu()).catch(() => null) : null;
+
     // ---- verification --------------------------------------------------------------------------------------
     const ok = executed.ordered.filter((r) => r.ok && r.text);
     const modelResults = ok.filter((r) => r.type !== 'static_check' && r.type !== 'tool');
     const conflict = Object.values(executed.consensus || {}).some((c) => c.conflict);
     let verification = { status: 'not-required' };
-    const needsVerification = (analysis.verificationRequired || conflict) && modelResults.length > 0 && client.remainingSteps() > 1;
+    // MULTI has no judge: a disagreement is handed to the synthesis as a note instead of a second checking model.
+    const judgeOnConflict = routed.mode ? routed.judgeAllowed === true : true;
+    const wantsVerification = analysis.verificationRequired || (conflict && judgeOnConflict);
+    const needsVerification = wantsVerification && modelResults.length > 0 && client.remainingSteps() > 1 && (!allowed || Boolean(routed.verifier));
+    if (wantsVerification && !needsVerification) {
+      // Never claim a check that did not happen.
+      verification = {
+        status: 'incomplete',
+        reason: !modelResults.length ? 'no specialist result to verify' : allowed && !routed.verifier ? 'no independent verifier model available' : 'model-call budget reached',
+        loops: 0,
+      };
+    }
     if (needsVerification) {
       const allEvidence = [...evidence.web, ...evidence.documents, ...evidence.tools];
       const kind = analysis.workflow === W.WEB_RAG_VERIFY || analysis.workflow === W.HYBRID
@@ -294,7 +368,7 @@ export class AdaptiveOrchestrator {
               : 'general';
       // The result that carries the answer, and who may revise it.
       const primaryTypes = ['implementation', 'calculation', 'reasoning', 'web_research', 'code_review', 'comparison', 'analysis'];
-      const solo = [W.REASON_VERIFY, W.WEB_RAG_VERIFY, W.CODE_REVIEW, W.DATA_ANALYSIS].includes(analysis.workflow) ||
+      const solo = [W.REASON_VERIFY, W.WEB_RAG_VERIFY, W.CODE_REVIEW, W.DATA_ANALYSIS, W.SPECIALIST_VERIFY].includes(analysis.workflow) ||
         (analysis.codingRequired && modelResults.some((r) => r.type === 'implementation'));
       const target = solo
         ? [...modelResults].reverse().find((r) => primaryTypes.includes(r.type)) || modelResults[modelResults.length - 1]
@@ -302,11 +376,17 @@ export class AdaptiveOrchestrator {
       const usedModels = new Set(modelResults.map((r) => r.model));
       let verifier = routed.verifier;
       if (!verifier || (target && verifier === target.model)) {
-        const alt = selectModelForRole(registry, 'verifier', { tier: analysis.tier, exclude: target ? [target.model] : [...usedModels] });
-        verifier = alt?.id || verifier;
+        const alt = allowed
+          ? allowed.find((id) => id !== target?.model) || null
+          : selectModelForRole(registry, 'verifier', { tier: analysis.tier, exclude: target ? [target.model] : [...usedModels] })?.id;
+        verifier = alt || verifier;
       }
-      const backupVerifier = selectModelForRole(registry, 'verifier', { tier: analysis.tier, exclude: [verifier, target?.model].filter(Boolean) });
-      const verifierFallbacks = backupVerifier ? [backupVerifier.id] : [];
+      const backupVerifier = allowed
+        ? allowed.find((id) => id !== verifier && id !== target?.model) || null
+        : selectModelForRole(registry, 'verifier', { tier: analysis.tier, exclude: [verifier, target?.model].filter(Boolean) })?.id || null;
+      const verifierFallbacks = backupVerifier ? [backupVerifier] : [];
+      // Independent: the verifier wrote none of the results it checks. Cross: it also contributed one perspective.
+      const verificationKind = target ? (verifier !== target.model ? 'independent' : 'self') : usedModels.has(verifier) ? 'cross' : 'independent';
       if (target) {
         const staticCheck = ok.find((r) => r.type === 'static_check');
         const supporting = ok
@@ -333,7 +413,7 @@ export class AdaptiveOrchestrator {
           target.revised = true;
           target.model = loop.model || target.model;
         }
-        verification = { ...loop.verdict, loops: loop.loops, history: loop.history };
+        verification = { ...loop.verdict, loops: loop.loops, history: loop.history, kind: verificationKind };
       } else {
         status('verifying');
         const verdict = await verify({
@@ -347,20 +427,40 @@ export class AdaptiveOrchestrator {
             client.generate(args).catch((e) => (e?.code === 'STEP_BUDGET_EXCEEDED' ? { ok: false, error: e.message } : Promise.reject(e))),
           cfg,
         }).catch(() => ({ status: 'unverified', confidence: null, issues: [], corrections: [] }));
-        verification = { ...verdict, loops: 1 };
+        verification = { ...verdict, loops: 1, kind: verificationKind };
       }
     }
 
     // ---- synthesis -------------------------------------------------------------------------------------------
     status('finalizing');
-    const finalPick = selectModelForRole(registry, 'synthesizer', { tier: analysis.tier, exclude: [routed.finalizer] });
+    const finalPick = allowed
+      ? (() => {
+          const others = allowed.filter((id) => id !== routed.finalizer);
+          return others.length ? { id: others[0], fallbacks: others.slice(1) } : null;
+        })()
+      : selectModelForRole(registry, 'synthesizer', { tier: analysis.tier, exclude: [routed.finalizer] });
     const staticCheck = ok.find((r) => r.type === 'static_check');
     const codingNotes = analysis.codingRequired
       ? `For code: present the final change in fenced code blocks with file names, then how to test it.${staticCheck ? ` ${staticCheck.staticOk === false ? 'Static parse checks found problems that must be fixed in the final code: ' + staticCheck.text : 'Static parse checks passed for the produced code.'}` : ''} Tests were NOT executed here — say so, and give the exact commands to run them (or the Code workspace's Run action, which asks for approval).`
       : '';
     let final;
+    // One routed model wrote the answer and is also the synthesis model: rewriting its own answer would only add a
+    // model call. Deliver it directly when FAST needs no check (a web answer already cites its [Web N] sources), or
+    // when a SMART answer passed an independent check.
+    const soloResult = modelResults.length === 1 ? modelResults[0] : null;
+    const direct =
+      soloResult &&
+      soloResult.model === routed.finalizer &&
+      !(staticCheck && staticCheck.staticOk === false) &&
+      ((routed.mode === 'FAST' && verification.status === 'not-required') ||
+        (routed.mode === 'SMART' && verification.status === 'pass' && verification.kind === 'independent' && !web?.sources?.length));
+    if (direct) {
+      const text = soloResult.text.replace(/^\s*Final answer:\s*/im, '**Answer:** ');
+      for (const piece of text.match(/[\s\S]{1,160}/g) || []) o.onToken?.(piece);
+      final = { ok: true, text, model: soloResult.model, strategy: 'specialist-direct' };
+    }
     try {
-      final = await this.synthesizeResult({
+      if (!final) final = await this.synthesizeResult({
         question: o.query,
         baseMessages: o.baseMessages,
         results: executed.ordered,
@@ -374,7 +474,10 @@ export class AdaptiveOrchestrator {
         fallbacks: finalPick ? [finalPick.id, ...finalPick.fallbacks].slice(0, 2) : [],
         generate: client.generate,
         cfg,
-        think: Boolean(o.thinking) && analysis.tier === 'EXPERT',
+        think:
+          effort !== 'low' &&
+          Boolean(o.thinking) &&
+          (effort === 'high' ? ['COMPLEX', 'EXPERT'].includes(analysis.tier) : analysis.tier === 'EXPERT'),
         onToken: o.onToken,
       });
     } catch (error) {
@@ -386,7 +489,10 @@ export class AdaptiveOrchestrator {
       this.#record({ o, analysis, routed, calls, executed, scheduler, verification, web, started, outcome: 'unavailable' });
       throw new OrchestrationUnavailableError(final.error || undefined);
     }
-    const record = this.#record({ o, analysis, routed, calls, executed, scheduler, verification, web, started, outcome: final.strategy === 'synthesized' ? 'ok' : 'degraded' });
+    const gpu = vramProbe ? await Promise.race([vramProbe, new Promise((resolve) => setTimeout(() => resolve(null), 300).unref?.())]) : null;
+    const vram = gpu?.memoryUsedMiB != null ? { usedMiB: gpu.memoryUsedMiB, totalMiB: gpu.memoryTotalMiB } : null;
+    const record = this.#record({ o, analysis, routed, calls, executed, scheduler, verification, web, started, vram, outcome: ['synthesized', 'specialist-direct'].includes(final.strategy) ? 'ok' : 'degraded' });
+    this.#releaseSpecialists(routed, hardware, o, cfg);
     return {
       ok: true,
       text: final.text,
@@ -395,7 +501,8 @@ export class AdaptiveOrchestrator {
       route: publicRoute(routed),
       plan: { source: planned.source, plannerModel: planned.plannerModel || null, tasks: planned.tasks.map((t) => ({ id: t.id, type: t.type, dependsOn: t.dependsOn || [] })), layers: executed.order },
       tasks: executed.ordered.map((r) => ({ id: r.id, type: r.type, ok: r.ok, skipped: Boolean(r.skipped), model: r.model, ms: r.ms, confidence: r.confidence, escalatedFrom: r.escalatedFrom || null, revised: Boolean(r.revised), error: r.error || null })),
-      verification: { status: verification.status, confidence: verification.confidence ?? null, issues: (verification.issues || []).length, loops: verification.loops || 0, model: verification.model || null },
+      verification: { status: verification.status, kind: verification.kind || null, confidence: verification.confidence ?? null, issues: (verification.issues || []).length, loops: verification.loops || 0, model: verification.model || null, ...(verification.reason ? { reason: verification.reason } : {}) },
+      routing: analysis.routing ? publicRoutingDecision(analysis.routing, routed.resolution || null) : null,
       consensus: executed.consensus,
       web: web ? { available: web.available, ok: web.ok, sources: web.sources || [], error: web.ok ? null : web.error || null } : null,
       telemetry: record,
@@ -403,9 +510,30 @@ export class AdaptiveOrchestrator {
     };
   }
 
-  #record({ o, analysis, routed, calls, executed, scheduler, verification, web, started, outcome }) {
+  /** Unload specialists that were loaded only for this answer (small GPUs), keeping the answer model warm. */
+  #releaseSpecialists(routed, hardware, o, cfg) {
+    if (!this.unload || !routed?.allowedModels?.length) return;
+    const mode = cfg.routing?.unloadSpecialists || 'auto';
+    if (mode === 'off') return;
+    const vramMiB = Math.max(0, ...((hardware?.gpus || []).map((g) => Number(g.vramMiB) || 0)));
+    if (mode === 'auto' && !(vramMiB > 0 && vramMiB < 8192)) return;
+    const keep = new Set([routed.finalizer, o.keepModel].filter(Boolean));
+    for (const id of routed.allowedModels) if (!keep.has(id)) Promise.resolve(this.unload(id)).catch(() => {});
+  }
+
+  #record({ o, analysis, routed, calls, executed, scheduler, verification, web, started, outcome, vram = null }) {
     return this.telemetry.record({
       requestId: o.requestId,
+      vram,
+      mode: routed?.mode || null,
+      score: analysis.routing?.complexity_score ?? null,
+      taskType: analysis.routing?.task_type || null,
+      intent: analysis.routing?.intent || analysis.intent || null,
+      selectedModels: routed?.allowedModels || routed?.modelsPlanned || [],
+      verifierModel: routed?.verifier || null,
+      synthesisModel: routed?.finalizer || null,
+      routingFallbacks: routed?.reasons && routed?.mode ? routed.reasons : [],
+      verificationKind: verification?.kind || null,
       workflow: analysis.workflow,
       complexity: analysis.complexity,
       tier: analysis.tier,
@@ -428,6 +556,13 @@ export class AdaptiveOrchestrator {
       outcome,
     });
   }
+}
+
+/** Per-role call timeout for a routed model (ROUTER_<ROLE>_TIMEOUT_SECONDS), never above the task timeout. */
+function roleTimeout(cfg, routed, id) {
+  const role = Object.entries(routed?.resolution?.roles || {}).find(([r, m]) => m === id && r !== 'verifier')?.[0];
+  const ms = role ? cfg.routing?.roles?.[role]?.timeoutMs : null;
+  return ms ? Math.min(Math.max(ms, 10_000), Math.max(cfg.timeouts.taskMs, ms)) : cfg.timeouts.taskMs;
 }
 
 export const adaptiveOrchestrator = new AdaptiveOrchestrator();

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
+import { PanelHeader, SearchInput, Select, EmptyState } from '../components/ui/index.js';
 
 const LEVELS = ['blocked', 'read', 'interact', 'modify'];
 const LEVEL_LABELS = {
@@ -13,8 +15,6 @@ const identity = () => ({
   idempotencyKey: crypto.randomUUID(),
 });
 
-// The list and the level change go through the same tool engine (and confirmation modal) as every other action.
-// The model cannot call app.setAppPermission; only this panel can, and only after the user approves the prompt.
 export default function AppPermissionsPanel() {
   const addConfirmation = useAppStore((state) => state.addConfirmation);
   const loadInstalledApps = useAppStore((state) => state.loadInstalledApps);
@@ -42,7 +42,6 @@ export default function AppPermissionsPanel() {
         throw new Error(result?.error?.message || 'Could not list applications.');
       setApps(data.apps || []);
       setLevels(data.levels || {});
-      // Keep the assistant's view of installed apps current whenever this list is refreshed.
       loadInstalledApps(true);
     } catch (e) {
       setError(e.message);
@@ -50,6 +49,7 @@ export default function AppPermissionsPanel() {
       setBusy(false);
     }
   }, [loadInstalledApps]);
+
   useEffect(() => {
     load();
   }, [load]);
@@ -59,7 +59,6 @@ export default function AppPermissionsPanel() {
     try {
       const result = await window.toolEngine.setAppPermission(app.id, level);
       if (result?.needsConfirmation) {
-        // Approving or declining in the shared modal finishes the change; refresh the list afterwards.
         addConfirmation({
           confirmationId: result.confirmationId,
           message: result.confirmationMessage || result.message,
@@ -79,63 +78,83 @@ export default function AppPermissionsPanel() {
     () => apps.filter((a) => `${a.name} ${a.category}`.toLowerCase().includes(query.toLowerCase())),
     [apps, query],
   );
-  const input = 'w-full rounded-lg bg-zinc-900 border border-white/10 p-2 text-sm';
+
   return (
-    <section className="h-full overflow-y-auto p-5 bg-[#0c0c0e] text-stone-200 space-y-4">
-      <h2 className="text-lg font-semibold">App Permissions</h2>
-      <p className="text-sm text-stone-400">
-        Choose how far the assistant may go inside each application. Security-sensitive controls
-        stay blocked at every level, and changing a level always asks you first.
-      </p>
-      <ul className="text-xs text-stone-400 space-y-1">
-        {LEVELS.map((l) => (
-          <li key={l}>
-            <strong className="text-stone-200">{LEVEL_LABELS[l]}:</strong> {levels[l]}
-          </li>
-        ))}
-      </ul>
-      <label className="block">
-        Search
-        <input
-          className={input}
+    <section className="h-full overflow-y-auto p-5 text-[var(--text-primary)]">
+      <div className="mx-auto max-w-3xl space-y-4">
+        <PanelHeader
+          icon={ShieldCheck}
+          title="App Permissions"
+          subtitle="Choose how far the assistant may go inside each desktop application. Security-sensitive controls stay blocked at every level, and changing a level always asks you first."
+        />
+
+        <div className="ch-surface rounded-[var(--radius-md)] p-3.5">
+          <ul className="grid gap-1.5 text-xs text-[var(--text-muted)] sm:grid-cols-2">
+            {LEVELS.map((l) => (
+              <li key={l}>
+                <strong className="text-[var(--text-primary)]">{LEVEL_LABELS[l]}:</strong>{' '}
+                {levels[l]}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <SearchInput
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Filter applications"
+          onClear={() => setQuery('')}
+          placeholder="Filter applications…"
+          aria-label="Search applications"
         />
-      </label>
-      {error && (
-        <p role="alert" className="text-red-400">
-          {error}
-        </p>
-      )}
-      {busy && <p role="status">Loading applications...</p>}
-      <ul className="space-y-2">
-        {shown.map((app) => (
-          <li
-            key={app.id}
-            className="rounded-lg border border-white/10 p-3 flex items-center justify-between gap-3"
+
+        {error && (
+          <p
+            role="alert"
+            className="rounded-xl border border-red-500/25 bg-[var(--status-danger-soft)] px-3.5 py-2.5 text-xs text-[var(--status-danger)]"
           >
-            <div className="min-w-0">
-              <strong className="block truncate">{app.name}</strong>
-              <span className="text-xs text-stone-400">{app.category}</span>
-            </div>
-            <select
-              aria-label={`Permission for ${app.name}`}
-              className="rounded bg-zinc-900 border border-white/10 p-2 text-sm"
-              value={app.permission}
-              disabled={busy}
-              onChange={(e) => change(app, e.target.value)}
+            {error}
+          </p>
+        )}
+
+        {busy && (
+          <p role="status" className="text-xs text-[var(--text-muted)]">
+            Loading applications...
+          </p>
+        )}
+
+        <ul className="space-y-2">
+          {shown.map((app) => (
+            <li
+              key={app.id}
+              className="ch-surface rounded-[var(--radius-md)] p-3 flex flex-wrap items-center justify-between gap-3"
             >
-              {LEVELS.map((l) => (
-                <option key={l} value={l}>
-                  {LEVEL_LABELS[l]}
-                </option>
-              ))}
-            </select>
-          </li>
-        ))}
-      </ul>
-      {!busy && !shown.length && !error && <p>No applications found.</p>}
+              <div className="min-w-0 flex-1">
+                <strong className="block truncate text-xs font-semibold text-[var(--text-primary)]">
+                  {app.name}
+                </strong>
+                <span className="text-[11px] text-[var(--text-muted)]">{app.category}</span>
+              </div>
+              <Select
+                aria-label={`Permission for ${app.name}`}
+                className="w-full sm:w-56"
+                value={app.permission}
+                disabled={busy}
+                onChange={(e) => change(app, e.target.value)}
+              >
+                {LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {LEVEL_LABELS[l]}
+                  </option>
+                ))}
+              </Select>
+            </li>
+          ))}
+        </ul>
+
+        {!busy && !shown.length && !error && (
+          <EmptyState icon={ShieldCheck} title="No applications found" />
+        )}
+      </div>
     </section>
   );
 }

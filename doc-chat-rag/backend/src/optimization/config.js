@@ -154,6 +154,16 @@ export function getOptimizationConfig() {
       classifier: process.env.OPT_MODEL_CLASSIFIER || 'phi4-mini',
     },
     budgetPolicy: DEFAULT_BUDGET_POLICY,
+    // Latency knobs for everyday questions on small GPUs.
+    //  OPT_SIMPLE_THINKING=off|on [off]  hidden <think> reasoning on SIMPLE-complexity turns at medium effort.
+    //  OPT_TEACHING_SIMPLE_TIER=teaching|fast [teaching]  which model a SIMPLE teaching question uses at medium effort.
+    latency: {
+      simpleThinking: parseFlag('OPT_SIMPLE_THINKING', false),
+      teachingSimpleTier:
+        String(process.env.OPT_TEACHING_SIMPLE_TIER || 'teaching').trim().toLowerCase() === 'fast'
+          ? 'fast'
+          : 'teaching',
+    },
   };
 }
 

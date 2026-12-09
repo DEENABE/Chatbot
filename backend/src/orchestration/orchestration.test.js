@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 
 process.env.ORCHESTRATOR_ANALYZER_LLM = 'off';
 process.env.ORCHESTRATOR_LOG = 'off';
+// The workflow engine on its own (QUERY_ROUTING_ENABLED=false is still supported); routing has its own tests in
+// tests/queryRoutingModes.test.mjs.
+process.env.QUERY_ROUTING_ENABLED = 'false';
 
 const { analyzeQueryDeterministic, analyzeQuery, parseLlmClassification, mergeLlmClassification } = await import('./queryAnalyzer.js');
 const { buildCapabilityRegistry, selectModelForRole, scoreModelForRole } = await import('./capabilityRegistry.js');
@@ -139,6 +142,19 @@ test('LATEST: "What is the latest AI model?" → freshness detection + web retri
   assert.equal(a.verificationRequired, true);
   // "current directory" is not a time-sensitive question.
   assert.equal(analyze('How do I print the current directory in Python?').freshnessRequired, false);
+  // Calendar / weekday questions with a future or recent year are NOT web-freshness or multi-model queries.
+  for (const q of [
+    'july 20 2028 which day',
+    'what day of the week is 15 august 2027',
+    'is 2028 a leap year',
+  ]) {
+    const cal = analyze(q);
+    assert.equal(cal.freshnessRequired, false, q);
+    assert.equal(cal.workflow, WORKFLOWS.DIRECT, q);
+    assert.equal(cal.multiModelRequired, false, q);
+  }
+  // Real current-event questions with a recent year still trigger freshness.
+  assert.equal(analyze('Who won the 2026 election?', { now: new Date('2026-12-08') }).freshnessRequired, true);
 });
 
 test('MULTI-MODEL: compare three approaches and recommend one → parallel analysis + judge/finalizer', () => {
@@ -752,5 +768,41 @@ test('ANSWER_MERGE=off (existing single-model switch) also keeps the orchestrato
     assert.equal(isOrchestratedWorkflow(analyze('Solve this aptitude problem.')), false);
   } finally {
     delete process.env.ANSWER_MERGE;
+  }
+});
+
+test('HuggingFace Q5_K_M model tags match curated capability profiles and route across roles', () => {
+  const hfInstalled = [
+    ['hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M', 9.8, ['completion', 'tools', 'thinking'], 'qwen3'],
+    ['hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M', 7.5, ['completion', 'tools', 'thinking', 'vision'], 'qwen35'],
+    ['hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M', 9.8, ['completion', 'tools', 'thinking'], 'qwen2'],
+    ['hf.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF:Q5_K_M', 2.7, ['completion', 'tools'], 'phi3'],
+    ['embeddinggemma:latest', 0.6, ['embedding'], 'gemma3'],
+    ['nomic-embed-text:latest', 0.27, ['embedding'], 'nomic-bert'],
+  ].map(([id, size, capabilities, family]) => ({ id, size: size * GB, capabilities, contextWindow: 32768, family }));
+  const reg = buildCapabilityRegistry(hfInstalled, { hardware: null });
+  for (const entry of reg.models) {
+    assert.equal(entry.derivedProfile, false, `expected curated profile for ${entry.id}`);
+  }
+  const prevEnv = {
+    ORCHESTRATOR_DEFAULT_MODEL: process.env.ORCHESTRATOR_DEFAULT_MODEL,
+    FAST_MODEL: process.env.FAST_MODEL,
+    REASONING_MODEL: process.env.REASONING_MODEL,
+  };
+  process.env.ORCHESTRATOR_DEFAULT_MODEL = 'hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M';
+  process.env.FAST_MODEL = 'hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M';
+  process.env.REASONING_MODEL = 'hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M';
+  try {
+    const simple = routeQuery(analyze('What is RAM?'), { registry: reg });
+    assert.equal(simple.primary, 'hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M');
+    const math = routeQuery(analyze('Solve this aptitude problem: A train 150 m long passes a pole in 15 seconds.'), { registry: reg });
+    assert.equal(math.solver, 'hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M');
+    assert.equal(math.verifier, 'hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M');
+    assert.equal(math.finalizer, 'hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M');
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
 });

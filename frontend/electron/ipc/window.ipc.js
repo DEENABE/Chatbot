@@ -4,7 +4,8 @@ import { isTrustedSender } from '../utils/ipcTrust.js';
 
 export function registerWindowIPCHandlers() {
   ipcMain.handle('window-toggle-expand', (event, expand) => {
-    return WindowManager.toggleExpand(expand);
+    if (!isTrustedSender(event)) return false;
+    return WindowManager.toggleExpand(Boolean(expand));
   });
 
   ipcMain.handle('window-set-mode', (event, mode) => {
@@ -12,35 +13,43 @@ export function registerWindowIPCHandlers() {
     return WindowManager.setWindowMode(mode);
   });
 
-  ipcMain.handle('window-get-mode', () => {
+  ipcMain.handle('window-get-mode', (event) => {
+    if (!isTrustedSender(event)) return WindowManager.getWindowMode();
     return WindowManager.getWindowMode();
   });
 
   ipcMain.handle('window-set-ocr-mode', (event, enable) => {
-    return WindowManager.setOcrMode(enable);
+    if (!isTrustedSender(event)) return false;
+    return WindowManager.setOcrMode(Boolean(enable));
   });
 
   ipcMain.handle('window-set-toolbar-mode', (event, enable) => {
-    return WindowManager.setToolbarMode(enable);
+    if (!isTrustedSender(event)) return false;
+    return WindowManager.setToolbarMode(Boolean(enable));
   });
 
-  ipcMain.on('window-drag-start', () => {
+  ipcMain.on('window-drag-start', (event) => {
+    if (!isTrustedSender(event)) return;
     WindowManager.handleDragStart();
   });
 
-  ipcMain.on('window-drag-move', () => {
+  ipcMain.on('window-drag-move', (event) => {
+    if (!isTrustedSender(event)) return;
     WindowManager.handleDragMove();
   });
 
-  ipcMain.on('window-drag-end', () => {
+  ipcMain.on('window-drag-end', (event) => {
+    if (!isTrustedSender(event)) return;
     WindowManager.handleDragEnd();
   });
 
   ipcMain.on('window-resize', (event, w, h) => {
+    if (!isTrustedSender(event)) return;
     WindowManager.resizeWindow(w, h);
   });
 
-  ipcMain.on('window-minimize', () => {
+  ipcMain.on('window-minimize', (event) => {
+    if (!isTrustedSender(event)) return;
     WindowManager.minimizeWindow();
   });
 

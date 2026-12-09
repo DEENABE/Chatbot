@@ -44,7 +44,7 @@ export function validateTarget(app, exists = fs.existsSync) {
     app.launchType !== 'executable' ||
     typeof p !== 'string' ||
     !/^[A-Za-z]:\\/.test(p) ||
-    /[\x00-\x1f"<>|]/.test(p) ||
+    /[\x00-\x1f"<>|$`]/.test(p) ||
     p.slice(2).includes(':') ||
     p.split(/[\\/]/).includes('..') ||
     path.win32.extname(p).toLowerCase() !== '.exe'

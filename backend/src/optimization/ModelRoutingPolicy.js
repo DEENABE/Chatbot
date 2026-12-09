@@ -17,6 +17,7 @@ import { isRemoteModel } from '../services/localModelPolicy.js';
 import { getOptimizationConfig } from './config.js';
 import { COMPLEXITY_LEVELS } from './QueryComplexityEstimator.js';
 import { CANONICAL_INTENTS as I } from './IntentTaxonomy.js';
+import { normalizeThinkingLevel } from '../services/thinkingLevel.js';
 
 /**
  * Suggest a preferred local model tag from the installed models for a given intent & complexity.
@@ -41,12 +42,14 @@ export function selectDynamicModelForTask({
   hasImages = false,
   willMerge = false,
   isTeaching = false,
+  thinkingLevel = 'medium',
   agentId = null,
 } = {}) {
   if (!Array.isArray(models) || !models.length) return null;
   if (hasImages) return null; // Vision routing stays with declared vision-capable models
 
   const cfg = getOptimizationConfig();
+  const effort = normalizeThinkingLevel(thinkingLevel, 'medium');
   const requiredCaps = hasTools ? ['completion', 'tools'] : ['completion'];
   const eligible = models.filter(
     (m) =>
@@ -75,8 +78,21 @@ export function selectDynamicModelForTask({
     return null;
   }
 
+  // 2a. LOW thinking level in Auto mode -> keep non-coding/non-tool turns on the fast local model
+  // to avoid loading slow CPU-spilling 14B models or running multi-model synthesis.
+  if (effort === 'low' && (!agentId || agentId === 'general-chat')) {
+    const fast = findTag(cfg.models.simple) || findTag(cfg.models.normal);
+    if (fast) {
+      return {
+        model: fast.id,
+        tier: 'fast',
+        reason: `Low thinking level routed to fast local model ${fast.id}.`,
+      };
+    }
+  }
+
   // 2b. High/Very-High complex multi-model ensemble -> dedicated final intelligent synthesizer (e.g. qwen3:14b)
-  if (willMerge && cfg.models.synthesizer && intent !== I.CODING) {
+  if (effort !== 'low' && willMerge && cfg.models.synthesizer && intent !== I.CODING) {
     const synth = findTag(cfg.models.synthesizer);
     if (synth) {
       return {
@@ -93,10 +109,12 @@ export function selectDynamicModelForTask({
     return null;
   }
 
-  // 3. VERY_COMPLEX / single-model deep reasoning -> deepseek-r1:8b (only when not running merge where primary synthesizes)
+  // 3. VERY_COMPLEX / single-model deep reasoning -> deepseek-r1 (only when not running merge where primary synthesizes)
   if (
     !willMerge &&
-    (complexity === COMPLEXITY_LEVELS.VERY_COMPLEX || intent === I.MULTI_STEP_REASONING)
+    (complexity === COMPLEXITY_LEVELS.VERY_COMPLEX ||
+      intent === I.MULTI_STEP_REASONING ||
+      (effort === 'high' && complexity === COMPLEXITY_LEVELS.COMPLEX))
   ) {
     const reasoner = findTag(cfg.models.complex);
     if (reasoner) {
@@ -108,7 +126,7 @@ export function selectDynamicModelForTask({
     }
   }
 
-  // 4. Document QA / Summary / Transform -> dedicated document tier (e.g. gemma4:e4b)
+  // 4. Document QA / Summary / Transform -> dedicated document tier (e.g. qwen3.5:9b / gemma4:e4b)
   if (
     [I.DOCUMENT_QA, I.DOCUMENT_SUMMARY, I.DOCUMENT_TRANSFORM, I.DOCUMENT_GENERATION].includes(intent)
   ) {
@@ -122,14 +140,35 @@ export function selectDynamicModelForTask({
     }
   }
 
-  // 4b. Dedicated technical teaching tier when explicitly configured (e.g. OPT_MODEL_TEACHING=qwen3:14b)
-  if (isTeaching && cfg.models.teaching) {
+  // 4b. Dedicated technical teaching tier when explicitly configured (e.g. OPT_MODEL_TEACHING=qwen3:14b).
+  // OPT_TEACHING_SIMPLE_TIER=fast keeps SIMPLE teaching questions on the fast tier at medium effort;
+  // explicit HIGH thinking level always upgrades teaching to the stronger teaching model.
+  const simpleTeachingOnFastTier =
+    effort !== 'high' &&
+    complexity === COMPLEXITY_LEVELS.SIMPLE &&
+    cfg.latency?.teachingSimpleTier === 'fast';
+  if (isTeaching && cfg.models.teaching && !simpleTeachingOnFastTier) {
     const teacher = findTag(cfg.models.teaching);
     if (teacher) {
       return {
         model: teacher.id,
         tier: 'teaching',
         reason: `Technical teaching query routed to ${teacher.id}.`,
+      };
+    }
+  }
+
+  // 4c. HIGH thinking level on non-trivial general queries -> prefer stronger synthesizer/teaching model when installed.
+  if (
+    effort === 'high' &&
+    ![I.CONVERSATION, I.MEMORY_QA, I.CALCULATION].includes(intent)
+  ) {
+    const strong = findTag(cfg.models.synthesizer) || findTag(cfg.models.teaching);
+    if (strong) {
+      return {
+        model: strong.id,
+        tier: 'reasoning',
+        reason: `High thinking level routed to stronger local model ${strong.id}.`,
       };
     }
   }

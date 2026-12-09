@@ -39,7 +39,7 @@ User question ──► similarity search ──► cited context ──► Olla
 3. Pull an embedding model and at least one chat model:
 
    ```powershell
-   ollama pull nomic-embed-text
+   ollama pull embeddinggemma
    ollama pull llama3
    ```
 
@@ -86,6 +86,23 @@ message ─► analyse (0-10 complexity, coding / maths / documents / current-in
 | 3-5        | Medium  | one main model (+ document context when needed)                          |
 | 6-8        | Complex | planner or solver, specialist models, independent verifier, final answer |
 | 9-10       | Expert  | task decomposition, up to 5 models, verification, synthesis              |
+
+### Query-based model routing
+
+Before anything runs, every request gets a 0-100 complexity score and one execution mode
+(`backend/src/orchestration/routingPolicy.js`). A simple question never wakes every model.
+
+| Score  | Mode   | What runs                                                             |
+| ------ | ------ | --------------------------------------------------------------------- |
+| 0-30   | Fast   | one model (Qwen3.5 9B, or Phi-4 mini for extraction)                  |
+| 31-60  | Smart  | one specialist (DeepSeek R1 for maths and logic, Qwen3.5 for code) + an optional check |
+| 61-80  | Multi  | two specialists, outputs merged by Qwen3.5, no judge                  |
+| 81-100 | Expert | up to three specialists, cross-verification, one synthesis            |
+
+Each answer shows a small chip (for example "Fast · Qwen3.5 9B · 1 model · 2.3s"); click it for the
+score, task, models and verification. Settings are in the "Query-based model routing" block of
+`backend/.env.example`; `QUERY_ROUTING_ENABLED=false` restores the previous behaviour. Details, examples and
+measurements: [docs/QUERY_ROUTING.md](docs/QUERY_ROUTING.md).
 
 Workflows:
 
@@ -217,7 +234,7 @@ Copy `.env.example` to `.env` and adjust:
 | `PORT`             | `3001`                                       |
 | `OLLAMA_URL`       | `http://127.0.0.1:11434`                     |
 | `DEFAULT_MODEL`    | empty; choose an installed model in Settings |
-| `EMBEDDING_MODEL`  | `nomic-embed-text`                           |
+| `EMBEDDING_MODEL`  | `embeddinggemma:latest` (alternative: `nomic-embed-text:latest`) |
 | `MAX_FILE_SIZE_MB` | `25`                                         |
 | `RAG_TOP_K`        | `5`                                          |
 | `FRONTEND_ORIGIN`  | `http://localhost:5173`                      |

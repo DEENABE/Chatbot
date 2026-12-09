@@ -845,6 +845,8 @@ export class AppService extends BaseToolService {
           : await this.resolve(query);
       if (!resolved.success) return resolved;
       const app = resolved.app;
+      const denied = this.permissionFailure(app, 'read');
+      if (denied) return denied;
       validateTarget(app);
       const capabilities = capabilitiesFor(app);
       if (

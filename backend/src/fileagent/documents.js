@@ -537,7 +537,7 @@ export function toHtml({ title, blocks }) {
   const wideCss = layout.landscape
     ? `\n@page { size: A4 landscape; margin: 10mm 8mm 12mm; }\ntable:not(.kv-table) { table-layout: fixed; width: 100%; font-size: ${layout.maxCols >= 12 ? '6pt' : layout.maxCols >= 9 ? '7pt' : '7.5pt'}; line-height: 1.25; }\ntable:not(.kv-table) th, table:not(.kv-table) td { padding: 2.5pt 4pt; vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; }`
     : `\ntable:not(.kv-table) { table-layout: fixed; width: 100%; }\ntable:not(.kv-table) th, table:not(.kv-table) td { vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; }`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${html(cleanTitle || 'Report')}</title><style>${DOCUMENT_HTML_CSS}${wideCss}</style></head><body>${body.join('\n')}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"><title>${html(cleanTitle || 'Report')}</title><style>${DOCUMENT_HTML_CSS}${wideCss}</style></head><body>${body.join('\n')}</body></html>`;
 }
 
 // ---------- PDF via Edge/Chrome headless ----------
@@ -677,6 +677,9 @@ async function runSingleBrowserPdf(
       // on Windows Microsoft Edge they stall headless PDF printing indefinitely.
       '--no-sandbox',
       '--disable-gpu',
+      '--disable-javascript',
+      '--proxy-server=http://127.0.0.1:0',
+      '--host-resolver-rules=MAP * ~NOTFOUND',
       '--disable-crash-reporter',
       '--no-first-run',
       '--no-default-browser-check',

@@ -37,7 +37,8 @@ workspaceRouter.get(
 workspaceRouter.post(
   '/choose-directory',
   route(async (req, res) => {
-    const result = await chooseFolderNative();
+    const result = await chooseFolderNative({ userId: req.userId });
+    if (result.busy) return res.status(409).json(result);
     if (result.unsupported)
       return res.status(501).json({
         cancelled: true,

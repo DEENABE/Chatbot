@@ -97,12 +97,19 @@ export function buildContextSignature({
   userId = '',
   model = '',
   thinking = true,
+  thinkingLevel = null,
   agentProfile = 'default',
   docScopeIds = [],
   memoryHash = 'empty',
   intent = I.GENERAL_QA,
 } = {}) {
   const sortedDocs = Array.isArray(docScopeIds) ? [...docScopeIds].sort().join(',') : '';
+  const levelKey =
+    typeof thinkingLevel === 'string' && thinkingLevel
+      ? thinkingLevel.toLowerCase()
+      : thinking === false
+        ? 'low'
+        : 'medium';
   return createHash('sha256')
     .update(
       JSON.stringify({
@@ -110,6 +117,7 @@ export function buildContextSignature({
         u: String(userId || ''),
         m: String(model || ''),
         t: Boolean(thinking),
+        tl: levelKey,
         p: String(agentProfile || 'default'),
         i: String(intent || ''),
         d: sortedDocs,

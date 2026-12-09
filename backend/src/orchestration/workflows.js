@@ -26,6 +26,9 @@ export const WORKFLOWS = Object.freeze({
   TOOL_EXECUTION: 'TOOL_EXECUTION',
   DOCUMENT_GENERATION: 'DOCUMENT_GENERATION',
   HYBRID: 'HYBRID',
+  // Query-based routing shapes (routingPolicy.js): SMART with an independent check, MULTI/EXPERT panels.
+  SPECIALIST_VERIFY: 'SPECIALIST_VERIFY',
+  INDEPENDENT_PANEL: 'INDEPENDENT_PANEL',
 });
 
 const W = WORKFLOWS;
@@ -46,6 +49,8 @@ export const WORKFLOW_DEFINITIONS = Object.freeze({
   [W.TOOL_EXECUTION]: { planner: false, verify: false, multiModel: false, roles: ['primary'], delegate: 'tools', description: 'Existing permission-controlled tool pipeline (diagnose-first, approval for risky actions).' },
   [W.DOCUMENT_GENERATION]: { planner: false, verify: false, multiModel: false, roles: ['primary'], delegate: 'document-engine', description: 'Existing document intelligence engine creates the file.' },
   [W.HYBRID]: { planner: 'auto', verify: true, multiModel: true, roles: ['planner', 'workers', 'verifier', 'finalizer'], description: 'Several evidence sources (documents + web + reasoning) combined.' },
+  [W.SPECIALIST_VERIFY]: { planner: false, verify: true, multiModel: true, roles: ['solver', 'verifier', 'finalizer'], description: 'SMART: one specialist answers, a different model checks it (bounded revision), one final answer.' },
+  [W.INDEPENDENT_PANEL]: { planner: false, verify: 'routing', multiModel: true, roles: ['workers', 'verifier', 'finalizer'], description: 'MULTI/EXPERT: 2-3 selected specialists analyse independently, outputs compared, cross-verified in EXPERT, one synthesis.' },
 });
 
 /**

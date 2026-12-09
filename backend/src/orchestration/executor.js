@@ -101,7 +101,17 @@ export async function executePlan(plan, ctx) {
     const role = TASK_TYPE_ROLES[t.type] ?? 'general';
     const model = t.model || ctx.route.allocator?.forTaskType(t.type, { label: `task:${t.id}` }) || ctx.route.finalizer;
     const pick = selectModelForRole(ctx.registry, role, { tier: ctx.analysis.tier, exclude: [model] });
-    const fallbacks = [...(pick ? [pick.id, ...pick.fallbacks] : [])].filter((id) => id !== model).slice(0, 2);
+    // Query routing: a failed specialist falls back only to models this request already selected (no new loads).
+    // In an independent panel (MULTI/EXPERT) it does not fall back at all: another panel member would only repeat
+    // its own perspective (duplicate execution); the run continues with the other specialists' results.
+    const allowed = Array.isArray(ctx.route?.allowedModels) ? ctx.route.allowedModels : null;
+    const panel = allowed && ['MULTI', 'EXPERT'].includes(ctx.route?.mode);
+    const fallbacks = panel ? [] : (allowed
+      ? [...(pick ? [pick.id, ...pick.fallbacks] : []), ...allowed].filter((id) => allowed.includes(id))
+      : [...(pick ? [pick.id, ...pick.fallbacks] : [])]
+    )
+      .filter((id, i, list) => id !== model && list.indexOf(id) === i)
+      .slice(0, allowed ? 1 : 2);
     const dependencyOutputs = (t.dependsOn || [])
       .map((d) => results.get(d))
       .filter((r) => r?.ok && r.text)
@@ -121,7 +131,9 @@ export async function executePlan(plan, ctx) {
     let confidence = res.ok ? assessConfidence(res.text, t.type) : 0;
     let escalatedFrom = null;
     if (res.ok && confidence < ctx.cfg.escalationConfidence && ctx.remainingSteps() > 2) {
-      const stronger = escalationTarget(ctx.registry, role, res.model);
+      const target = escalationTarget(ctx.registry, role, res.model);
+      // Routed requests never escalate to a model outside their selection.
+      const stronger = target && !panel && (!allowed || allowed.includes(target)) ? target : null;
       if (stronger) {
         const again = await ctx
           .generate({ label: `task:${t.id}:escalated`, role, model: stronger, fallbacks: [], messages, numPredict, think })

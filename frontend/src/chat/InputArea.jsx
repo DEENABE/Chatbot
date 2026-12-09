@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
-import SourceModePill from './SourceModePill.jsx';
+import { useNavStore } from '../stores/useNavStore.js';
 
 const VoiceRecorder = React.lazy(() => import('../voice/VoiceRecorder.jsx'));
 const ScreenRecorder = React.lazy(() => import('../screen/ScreenRecorder.jsx'));
@@ -72,6 +72,7 @@ export default function InputArea({ variant = 'dock' }) {
   const toggleAutoRepair = useAppStore((state) => state.toggleAutoRepair);
   const bubbleAction = useAppStore((state) => state.bubbleAction);
   const setBubbleAction = useAppStore((state) => state.setBubbleAction);
+  const setNavTab = useNavStore((state) => state.setTab);
   const isElectron = window.electronAPI !== undefined;
 
   // Quick actions from the floating bubble open the voice or screen-recorder drawer.
@@ -383,15 +384,15 @@ export default function InputArea({ variant = 'dock' }) {
     transcriptWidth === 'wide'
       ? isHero
         ? 'max-w-5xl'
-        : 'max-w-[min(1440px,100%)] sm:px-4'
+        : 'max-w-[min(1400px,100%)] sm:px-4'
       : transcriptWidth === 'narrow'
         ? 'max-w-xl'
         : isHero
-          ? 'max-w-2xl'
-          : 'max-w-3xl';
+          ? 'max-w-[720px]'
+          : 'max-w-[780px]';
 
   return (
-    <div className={isHero ? 'w-full' : 'shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-4'}>
+    <div className={isHero ? 'w-full' : 'relative z-10 shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-4'}>
       <div className={`mx-auto flex w-full flex-col gap-2 transition-[max-width] duration-200 ease-out ${composerWidthClass}`}>
         {/* Hidden File & Folder Inputs */}
         <input
@@ -665,7 +666,7 @@ export default function InputArea({ variant = 'dock' }) {
             )}
           </AnimatePresence>
 
-          {/* Input Row: [+] File/Folder Menu + Textarea + Send */}
+          {/* Input Row: [+] File/Folder Menu + Textarea + Mode + Mic + Send/Stop */}
           <div className="flex items-end gap-2">
             {/* + Upload Trigger with File & Folder Popup Menu */}
             <div ref={menuRef} className="relative shrink-0">
@@ -678,7 +679,7 @@ export default function InputArea({ variant = 'dock' }) {
                 title="Upload file or folder"
                 className={`flex h-9 w-9 items-center justify-center rounded-full border transition-all cursor-pointer ${
                   menuOpen
-                    ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white rotate-45 shadow-md shadow-indigo-500/25'
+                    ? 'bg-[var(--accent-indigo)] border-[var(--accent-indigo)] keep-white rotate-45 shadow-md'
                     : 'app-pill'
                 }`}
               >
@@ -696,7 +697,7 @@ export default function InputArea({ variant = 'dock' }) {
                     transition={{ duration: 0.14 }}
                     className="app-popover absolute bottom-full left-0 z-50 mb-2.5 w-60 rounded-2xl p-1.5"
                   >
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--app-muted)]">
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                       Add to chat
                     </div>
                     <button
@@ -706,14 +707,14 @@ export default function InputArea({ variant = 'dock' }) {
                         setMenuOpen(false);
                         fileInputRef.current?.click();
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#4f6ef7]/12 text-[#4f6ef7]">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-indigo-soft)] text-[var(--accent-indigo)]">
                         <FileUp size={15} />
                       </span>
                       <div className="min-w-0">
                         <div className="font-semibold">Upload Files</div>
-                        <div className="text-[10.5px] text-[var(--app-muted)]">
+                        <div className="text-[10.5px] text-[var(--text-muted)]">
                           PDF, Word, Excel, PPT, Images
                         </div>
                       </div>
@@ -726,33 +727,33 @@ export default function InputArea({ variant = 'dock' }) {
                         setMenuOpen(false);
                         folderInputRef.current?.click();
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-violet-500/12 text-violet-500">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-bronze-soft)] text-[var(--accent-bronze)]">
                         <FolderUp size={15} />
                       </span>
                       <div className="min-w-0">
                         <div className="font-semibold">Upload Folder</div>
-                        <div className="text-[10.5px] text-[var(--app-muted)]">
+                        <div className="text-[10.5px] text-[var(--text-muted)]">
                           Import all docs from a folder
                         </div>
                       </div>
                     </button>
 
-                    <div className="my-1 border-t border-[var(--app-border)]" />
+                    <div className="my-1 border-t border-[var(--border-subtle)]" />
 
                     <button
                       type="button"
                       role="menuitem"
                       onClick={showCameraPreview ? stopCamera : startCamera}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
                     >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--status-success-soft)] text-[var(--status-success)]">
                         <Camera size={15} />
                       </span>
                       <div className="min-w-0">
                         <div className="font-semibold">Camera</div>
-                        <div className="text-[10.5px] text-[var(--app-muted)]">
+                        <div className="text-[10.5px] text-[var(--text-muted)]">
                           Capture a photo to attach
                         </div>
                       </div>
@@ -764,14 +765,14 @@ export default function InputArea({ variant = 'dock' }) {
                           type="button"
                           role="menuitem"
                           onClick={handleCaptureScreen}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
                         >
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--status-info-soft)] text-[var(--status-info)]">
                             <Monitor size={15} />
                           </span>
                           <div className="min-w-0">
                             <div className="font-semibold">Snap Screen</div>
-                            <div className="text-[10.5px] text-[var(--app-muted)]">
+                            <div className="text-[10.5px] text-[var(--text-muted)]">
                               Capture the active desktop window
                             </div>
                           </div>
@@ -780,14 +781,14 @@ export default function InputArea({ variant = 'dock' }) {
                           type="button"
                           role="menuitem"
                           onClick={handleCaptureOcr}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
                         >
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-500">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--status-warning-soft)] text-[var(--status-warning)]">
                             <Crop size={15} />
                           </span>
                           <div className="min-w-0">
                             <div className="font-semibold">Crop &amp; Markup</div>
-                            <div className="text-[10.5px] text-[var(--app-muted)]">
+                            <div className="text-[10.5px] text-[var(--text-muted)]">
                               Select part of the screen (OCR)
                             </div>
                           </div>
@@ -800,14 +801,14 @@ export default function InputArea({ variant = 'dock' }) {
                             setShowVideoPanel((open) => !open);
                             setShowVoicePanel(false);
                           }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--app-surface-hover)] transition-colors cursor-pointer"
+                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-surface-hover)] transition-colors cursor-pointer"
                         >
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-rose-500">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--status-danger-soft)] text-[var(--status-danger)]">
                             <Video size={15} />
                           </span>
                           <div className="min-w-0">
                             <div className="font-semibold">{showVideoPanel ? 'Close Screen Recorder' : 'Record Screen'}</div>
-                            <div className="text-[10.5px] text-[var(--app-muted)]">
+                            <div className="text-[10.5px] text-[var(--text-muted)]">
                               Record a screen video to ask about
                             </div>
                           </div>
@@ -819,29 +820,26 @@ export default function InputArea({ variant = 'dock' }) {
               </AnimatePresence>
             </div>
 
-            {/* Auto-Repair mode: describe a PC problem and it is diagnosed & fixed */}
+            {/* Agent / Auto-Repair mode selector */}
             <button
               type="button"
               onClick={toggleAutoRepair}
               aria-pressed={autoRepairMode}
               title={
                 autoRepairMode
-                  ? 'Auto-Repair ON — describe a PC problem and it will diagnose & fix automatically'
-                  : 'Turn on Auto-Repair (autonomous diagnose & fix)'
+                  ? 'Auto-Repair Agent ON — describe a PC problem and it will diagnose & fix automatically'
+                  : 'Turn on Auto-Repair Agent (autonomous diagnose & fix)'
               }
               aria-label="Auto-Repair mode"
-              className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border transition-all cursor-pointer ${
+              className={`flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border transition-all cursor-pointer ${
                 autoRepairMode
-                  ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white px-3 text-[11px] font-semibold shadow-md shadow-indigo-500/25'
-                  : 'app-pill w-9'
+                  ? 'bg-[var(--accent-bronze)] border-[var(--accent-bronze)] keep-white px-3 text-[11px] font-semibold shadow-sm'
+                  : 'app-pill px-2.5 text-[11px] font-medium'
               }`}
             >
-              <Wrench size={15} />
-              {autoRepairMode && <span>Auto-Repair</span>}
+              <Wrench size={14} />
+              <span className="hidden sm:inline">{autoRepairMode ? 'Auto-Repair' : 'Agent'}</span>
             </button>
-
-            {/* Compact Source Mode Pill (Auto / Chat / Library / Hybrid) */}
-            <SourceModePill />
 
             {/* Textbox */}
             <textarea
@@ -861,12 +859,12 @@ export default function InputArea({ variant = 'dock' }) {
                       ? 'Ask about this document…'
                       : pendingAttachments.length > 1
                         ? 'Ask about these documents…'
-                        : 'Message Chanakya AI...'
+                        : 'Ask me anything...'
               }
-              className="max-h-36 min-h-[36px] w-full flex-1 resize-none bg-transparent py-2 px-1 text-[13.5px] leading-5 text-[var(--app-ink)] placeholder:text-[var(--app-faint)] border-0 focus:ring-0"
+              className="max-h-36 min-h-[36px] w-full flex-1 resize-none bg-transparent py-2 px-1 text-[13.75px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-faint)] border-0 focus:ring-0"
             />
 
-            {/* Voice Mic Button (Right side beside text field) */}
+            {/* Voice Mic Button */}
             <button
               type="button"
               onClick={() => setShowVoicePanel((v) => !v)}
@@ -875,7 +873,7 @@ export default function InputArea({ variant = 'dock' }) {
               title={showVoicePanel ? 'Close voice input' : 'Voice input'}
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
                 showVoicePanel
-                  ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white shadow-md shadow-indigo-500/30'
+                  ? 'ch-btn-gradient border-transparent'
                   : 'app-pill'
               }`}
             >
@@ -887,8 +885,13 @@ export default function InputArea({ variant = 'dock' }) {
               type="button"
               onClick={handleSend}
               aria-label={showStop ? 'Stop generation' : 'Send message'}
+              title={showStop ? 'Stop generation' : 'Send message (Enter)'}
               disabled={!showStop && (hasFailedUpload || sendQueued || !hasNewInput)}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#4f6ef7] to-[#6366f1] keep-white shadow-md shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition-all disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full keep-white transition-all disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer ${
+                showStop
+                  ? 'bg-[var(--status-danger)] shadow-sm'
+                  : 'ch-btn-gradient'
+              }`}
             >
               {showStop ? (
                 <Square size={12} fill="currentColor" />
@@ -900,9 +903,16 @@ export default function InputArea({ variant = 'dock' }) {
         </div>
 
         {!isHero && (
-          <p className="text-center text-[10.5px] text-[var(--app-faint)] select-none [@media(max-height:640px)]:hidden">
-            Chanakya AI runs 100% locally. Rate answers with 👍 / 👎 to help the AI learn and improve.
-          </p>
+          <div className="flex items-center justify-between px-2 text-[10.5px] text-[var(--text-faint)] select-none [@media(max-height:640px)]:hidden">
+            <span>Chanakya AI runs 100% locally. Rate answers to train local preferences.</span>
+            <button
+              type="button"
+              onClick={() => setNavTab('coding')}
+              className="hidden sm:inline font-medium text-[var(--text-muted)] hover:text-[var(--accent-indigo)] cursor-pointer"
+            >
+              Open Coding Agent →
+            </button>
+          </div>
         )}
       </div>
     </div>

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { config } from '../config.js';
 import {
   activateWorkspace,
@@ -20,6 +20,11 @@ import { chooseFolderNative } from '../services/folderPicker.js';
 
 export const workspaceRouter = Router();
 workspaceRouter.use(requireAuth);
+// In multi-user LAN mode, server filesystem workspaces are restricted to Admin accounts only.
+workspaceRouter.use((req, res, next) => {
+  if (config.network?.deployMode === 'lan') return requireAdmin(req, res, next);
+  return next();
+});
 const jobs = new Map();
 const key = (userId, id) => `${userId}:${id}`;
 const route = (fn) => async (req, res, next) => {
@@ -33,10 +38,16 @@ workspaceRouter.get(
   '/',
   route(async (req, res) => res.json({ workspaces: await listWorkspaces(req.userId) })),
 );
-// Browser (localhost) folder picker: opens a native Windows dialog on this PC.
+// Browser (localhost) folder picker: opens a native Windows dialog on this PC (disabled in LAN mode).
 workspaceRouter.post(
   '/choose-directory',
   route(async (req, res) => {
+    if (config.network?.deployMode === 'lan') {
+      return res.status(403).json({
+        cancelled: true,
+        error: 'Interactive folder picker is disabled in office LAN server mode.',
+      });
+    }
     const result = await chooseFolderNative();
     if (result.unsupported)
       return res.status(501).json({

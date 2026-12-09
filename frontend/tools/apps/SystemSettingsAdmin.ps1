@@ -52,7 +52,9 @@ try {
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Quit 8 }
 
     if ($profiles.ContainsKey($Id)) {
-        Set-NetFirewallProfile -Name $profiles[$Id] -Enabled $(if ($Value) { 'True' } else { 'False' })
+        # Defense in depth: the elevated helper independently refuses disabling Windows Firewall.
+        if (-not $Value) { Quit 2 }
+        Set-NetFirewallProfile -Name $profiles[$Id] -Enabled 'True'
     }
     elseif ($Id -eq 'hibernate') {
         & "$env:SystemRoot\System32\powercfg.exe" /hibernate $(if ($Value) { 'on' } else { 'off' }) | Out-Null

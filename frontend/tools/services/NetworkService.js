@@ -33,7 +33,10 @@ function validateHost(host) {
     throw new Error('host contains invalid characters that could be used for command injection');
   }
 
-  // Loose pattern: hostname, IPv4, or bracketed/un-bracketed IPv6
+  // Reject leading dash (option injection into ping/tracert) and restrict to valid hostname/IP chars
+  if (host.startsWith('-')) {
+    throw new Error('host must not start with a hyphen');
+  }
   const hostnameRe = /^[a-zA-Z0-9.:%[\]_-]+$/;
   if (!hostnameRe.test(host)) {
     throw new Error('host does not appear to be a valid hostname or IP address');
@@ -362,6 +365,8 @@ export class NetworkService extends BaseToolService {
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       throw new Error('URL must use http or https protocol');
     }
+    const { assertPublicBrowserUrl } = await import('../browser/BrowserPolicy.js');
+    await assertPublicBrowserUrl(url, { allowSideEffectPath: true });
 
     const lib = parsed.protocol === 'https:' ? https : http;
     const start = Date.now();

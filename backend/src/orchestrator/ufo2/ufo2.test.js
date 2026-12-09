@@ -496,6 +496,20 @@ test('experience: stores no field values, trusts only verified successes, isolat
   );
 });
 
+test('experience: vectors from another embedding model are never compared', async () => {
+  const file = path.join(tmp(), 'm.json');
+  const embed = async (t) => (/(spreadsheet|excel|workbook)/i.test(t) ? [1, 0] : [0, 1]);
+  const nomic = createExperienceStore({ file, embed, embedModel: 'nomic-embed-text:latest' });
+  await nomic.record({ ownerId: 'u1', appId: 'Excel', task: 'build a workbook chart', steps: [], outcome: 'success', verified: true });
+  await nomic.record({ ownerId: 'u1', appId: 'VLC', task: 'play a video', steps: [], outcome: 'success', verified: true });
+  // Same file, now read with EmbeddingGemma: the stored nomic vectors give no similarity, keywords still work.
+  const gemma = createExperienceStore({ file, embed, embedModel: 'embeddinggemma:latest' });
+  const hits = await gemma.search({ ownerId: 'u1', query: 'spreadsheet' });
+  assert.ok(hits.every((h) => h.appId !== 'Excel'), 'no cross-model vector match');
+  const same = await nomic.search({ ownerId: 'u1', query: 'spreadsheet' });
+  assert.equal(same[0].appId, 'Excel', 'same-model vectors still match');
+});
+
 test('experience: optional local embeddings add vector similarity without being required', async () => {
   const embed = async (t) => (/(spreadsheet|excel|workbook)/i.test(t) ? [1, 0] : [0, 1]);
   const store = createExperienceStore({ file: path.join(tmp(), 'e.json'), embed });

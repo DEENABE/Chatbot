@@ -1,8 +1,89 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
+
 export const sensitiveField = (value) =>
   /password|passcode|credential|one.?time|\botp\b|\bpin\b|credit.?card|card.?number|\bcvv\b|\bcvc\b|security.?code|auth.?token/i.test(
     String(value || ''),
   );
-export function safeBrowserUrl(value) {
+
+function isPrivateIpAddress(address) {
+  const ip = String(address || '').trim().toLowerCase();
+  if (net.isIPv4(ip)) {
+    const [a, b, c] = ip.split('.').map(Number);
+    return (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113) ||
+      a >= 224
+    );
+  }
+  if (net.isIPv6(ip)) {
+    if (ip.startsWith('::ffff:')) return isPrivateIpAddress(ip.slice(7));
+    if (ip === '::' || ip === '::1') return true;
+    const first = parseInt(ip.split(':')[0] || '0', 16);
+    if (Number.isNaN(first)) return true;
+    if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((first & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local
+    if ((first & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    if (ip.startsWith('64:ff9b:') || ip.startsWith('2002:') || ip.startsWith('100::')) return true;
+    return false;
+  }
+  return true;
+}
+
+export function isBlockedBrowserHost(hostname) {
+  const host = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata'
+  )
+    return true;
+  if (net.isIP(host)) return isPrivateIpAddress(host);
+  return false;
+}
+
+export async function assertPublicBrowserUrl(value, { allowSideEffectPath = false, lookup = dns.lookup } = {}) {
+  const href = allowSideEffectPath ? parseHttpUrlOnly(value) : safeBrowserUrl(value);
+  const url = new URL(href);
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (isBlockedBrowserHost(host)) {
+    throw Object.assign(new Error('Navigation to local or private network addresses is blocked.'), {
+      code: 'INVALID_TARGET',
+    });
+  }
+  if (!net.isIP(host)) {
+    let addresses;
+    try {
+      addresses = await lookup(host, { all: true });
+    } catch {
+      throw Object.assign(new Error('Could not verify public network address for host.'), {
+        code: 'INVALID_TARGET',
+      });
+    }
+    if (!addresses.length || addresses.some((a) => isPrivateIpAddress(a.address))) {
+      throw Object.assign(new Error('Navigation to local or private network addresses is blocked.'), {
+        code: 'INVALID_TARGET',
+      });
+    }
+  }
+  return href;
+}
+
+function parseHttpUrlOnly(value) {
   let url;
   try {
     url = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`);
@@ -16,11 +97,18 @@ export function safeBrowserUrl(value) {
     url.username ||
     url.password ||
     /[\x00-\x1f]/.test(value) ||
-    /^(javascript|data|file|chrome|edge|about):/i.test(value)
+    /^(javascript|data|file|chrome|edge|about):/i.test(value) ||
+    isBlockedBrowserHost(url.hostname)
   )
-    throw Object.assign(new Error('Only HTTP(S) navigation is allowed.'), {
+    throw Object.assign(new Error('Only public HTTP(S) navigation is allowed.'), {
       code: 'INVALID_TARGET',
     });
+  return url.href;
+}
+
+export function safeBrowserUrl(value) {
+  const href = parseHttpUrlOnly(value);
+  const url = new URL(href);
   if (
     /(?:logout|signout|delete|remove|purchase|checkout|payment|unsubscribe|download|upload|send|disable)(?:[/?=&_.-]|$)/i.test(
       url.pathname + url.search,

@@ -253,10 +253,11 @@ async function translateSingleChunk({ text, sourceLanguage, targetLanguage, user
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    if (!(error instanceof TranslationError) || error.status !== 503 || !ollamaFallbackEnabled())
-      throw error;
+    const recoverableIndicError =
+      error instanceof TranslationError && [502, 503, 504].includes(error.status);
+    if (!recoverableIndicError || !ollamaFallbackEnabled()) throw error;
     console.warn(
-      `[translate] IndicTrans2 unavailable (${error.detail || error.message}); using local Ollama model.`,
+      `[translate] IndicTrans2 unavailable/failed (${error.detail || error.message}); using local Ollama model.`,
     );
     rawTranslation = await callOllamaTranslator({
       text: glossaryApplied,
@@ -311,7 +312,11 @@ function translatorInstruction(sourceLanguage, targetLanguage) {
 async function callOllamaTranslator({ text, sourceLanguage, targetLanguage, userId = null, signal }) {
   let model;
   let routing = null;
-  const configured = process.env.TRANSLATION_FALLBACK_MODEL || config.translate.postProcessingModel || '';
+  const configured =
+    process.env.TRANSLATION_FALLBACK_MODEL ||
+    process.env.TRANSLATE_MODEL ||
+    config.translate.postProcessingModel ||
+    '';
   try {
     routing = await routeChatModel({
       userId,

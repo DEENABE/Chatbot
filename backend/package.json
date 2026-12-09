@@ -33,5 +33,12 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "optionalDependencies": {
+    "bcryptjs": "^3.0.3",
+    "mssql": "^12.8.4",
+    "mysql2": "^3.26.1",
+    "oracledb": "^26.1.0",
+    "pg": "^8.23.1"
   }
 }

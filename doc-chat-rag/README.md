@@ -26,11 +26,24 @@ Chat and document Q&A use the same adaptive orchestrator as the desktop app (`ba
   - `registry`
   - `analyze` (dry run)
   - `telemetry`
+  - `models` (routing model registry and the embedding index status)
+
+### Query-based model routing
+
+Every request gets a 0-100 complexity score and one execution mode (`backend/src/orchestration/routingPolicy.js`):
+**Fast** (0-30, one model), **Smart** (31-60, one specialist + optional check), **Multi** (61-80, two specialists,
+no judge) or **Expert** (81-100, up to three models with cross-verification). Each answer shows a small chip with
+the mode, model, model count and time. See the "Query-based model routing" block in `backend/.env.example`
+(`QUERY_ROUTING_ENABLED=false` restores the previous behaviour) and [QUERY_ROUTING.md](QUERY_ROUTING.md).
+
+Document search uses **EmbeddingGemma** (`EMBEDDING_MODEL=embeddinggemma:latest`), with `nomic-embed-text` as the
+alternative. Each embedding model has its own index; after a switch, existing chunks are re-embedded in the
+background and search keeps using the previous index until the new one is complete.
 
 ## Prerequisites
 
 - **Node.js 20+**
-- **Ollama** running locally on `http://127.0.0.1:11434` (with at least one chat model and `nomic-embed-text` for RAG embeddings)
+- **Ollama** running locally on `http://127.0.0.1:11434` (with at least one chat model and `embeddinggemma` for RAG embeddings; `nomic-embed-text` is the alternative)
 - *(Optional, recommended for best offline Indian-language translation)* **IndicTrans2** — double-click `indictrans-service\setup-translator.cmd` once on the target PC (or copy your `models\` folder into `indictrans-service\models\` first for offline setup). Even without IndicTrans2 installed, the Translator works immediately using your local Ollama model automatically!
 - *(Optional, recommended for advanced Excel/PDF Document Intelligence)* **Python 3.10+** — run `backend\pyworker\setup-pyworker.cmd`
 

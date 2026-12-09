@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Check,
+  Code2,
   Copy,
+  FileText,
   Pencil,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -395,125 +399,189 @@ export default function TemplatesView() {
         </select>
       </div>
 
-      {/* Templates Grid */}
-      {filtered.length === 0 ? (
-        <div className="pg-card p-8 text-center text-[13px] text-[var(--pg-muted)]">
-          No templates match your filter.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-          {filtered.map((tpl) => {
-            const pMeta = getPlatform(tpl.platform);
-            const confirming = confirmDeleteId === tpl.id;
-            return (
-              <article key={tpl.id} className="pg-card flex flex-col justify-between p-4">
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <h3 className="text-[14px] font-semibold text-[var(--pg-ink)]">{tpl.name}</h3>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pg-pill-border)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--pg-ink-2)]">
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: pMeta.dotColor }}
-                      />
-                      {pMeta.name}
-                    </span>
-                  </div>
-
-                  {tpl.description && (
-                    <p className="mt-1 text-[12px] text-[var(--pg-muted)]">{tpl.description}</p>
-                  )}
-
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                    {tpl.category && (
-                      <span className="rounded-md bg-[var(--pg-preview-bg)] px-2 py-0.5 font-medium text-[var(--pg-ink-2)]">
-                        {tpl.category}
-                      </span>
-                    )}
-                    {tpl.role && (
-                      <span className="rounded-md bg-[var(--pg-preview-bg)] px-2 py-0.5 text-[var(--pg-muted)]">
-                        Role: {tpl.role}
-                      </span>
-                    )}
-                    {tpl.tone && (
-                      <span className="rounded-md bg-[var(--pg-preview-bg)] px-2 py-0.5 text-[var(--pg-muted)]">
-                        Tone: {tpl.tone}
-                      </span>
-                    )}
-                  </div>
-
-                  {tpl.task && (
-                    <p className="mt-2.5 line-clamp-2 rounded-lg bg-[var(--pg-preview-bg)] px-2.5 py-2 text-[12px] text-[var(--pg-ink-2)]">
-                      {tpl.task}
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pg-row-divider)] pt-3">
+      {/* Templates Split Layout: Categories Rail + Glowing Template Cards */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <aside className="pg-card hidden lg:flex lg:col-span-3 flex-col justify-between p-3.5">
+          <div>
+            <div className="mb-2 px-2 text-[11px] font-bold uppercase tracking-wider text-[var(--pg-muted)]">
+              Categories
+            </div>
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => setFilterCategory('all')}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-semibold transition-all cursor-pointer ${
+                  filterCategory === 'all'
+                    ? 'pg-btn-primary'
+                    : 'text-[var(--pg-ink-2)] hover:bg-[var(--pg-pill-hover)]'
+                }`}
+              >
+                <span>All Categories</span>
+                <span className="text-[10.5px] opacity-80 tabular-nums">{templates.length}</span>
+              </button>
+              {categories.map((cat) => {
+                const active = filterCategory === cat.name;
+                const count = templates.filter((t) => t.category === cat.name).length;
+                return (
                   <button
+                    key={cat.id}
                     type="button"
-                    onClick={() => loadItemIntoGenerator(tpl)}
-                    className="pg-btn-primary h-8 px-3 text-[12px] font-medium cursor-pointer"
+                    onClick={() => setFilterCategory(cat.name)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium transition-all cursor-pointer ${
+                      active
+                        ? 'pg-btn-primary'
+                        : 'text-[var(--pg-ink-2)] hover:bg-[var(--pg-pill-hover)]'
+                    }`}
                   >
-                    Use in generator
+                    <span className="truncate">{cat.name}</span>
+                    <span className="text-[10.5px] opacity-75 tabular-nums">{count}</span>
                   </button>
+                );
+              })}
+            </div>
+          </div>
 
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyTemplate(tpl)}
-                      title="Copy generated prompt"
-                      className="pg-btn-secondary inline-flex h-8 items-center gap-1 px-2.5 text-[11.5px] cursor-pointer"
-                    >
-                      {copiedId === tpl.id ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{copiedId === tpl.id ? 'Copied' : 'Copy'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(tpl)}
-                      title="Edit template"
-                      aria-label={`Edit ${tpl.name}`}
-                      className="pg-btn-secondary flex h-8 w-8 items-center justify-center cursor-pointer"
-                    >
-                      <Pencil size={12} />
-                    </button>
-                    {confirming ? (
+          <div className="mt-5 flex flex-col items-center rounded-xl border border-[var(--pg-card-border)] bg-[var(--pg-preview-bg)] p-4 text-center">
+            <span className="ch-brand-mark mb-2 flex h-11 w-11 items-center justify-center rounded-2xl">
+              <Code2 size={20} />
+            </span>
+            <div className="text-xs font-bold text-[var(--pg-ink)]">Prompt Blueprints</div>
+            <p className="mt-0.5 text-[10.5px] text-[var(--pg-muted)]">
+              Click Use on any card to customize in the generator.
+            </p>
+          </div>
+        </aside>
+
+        <div className="lg:col-span-9">
+          {filtered.length === 0 ? (
+            <div className="pg-card p-8 text-center text-[13px] text-[var(--pg-muted)]">
+              No templates match your filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              {filtered.map((tpl) => {
+                const pMeta = getPlatform(tpl.platform);
+                const confirming = confirmDeleteId === tpl.id;
+                const isCoding = String(tpl.category || '').toLowerCase().includes('cod');
+                return (
+                  <article key={tpl.id} className="pg-card flex flex-col justify-between p-4">
+                    <div>
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-400/30 bg-indigo-500/15 text-indigo-400">
+                            {isCoding ? <Code2 size={16} /> : tpl.category === 'Writing' ? <FileText size={16} /> : <Sparkles size={16} />}
+                          </span>
+                          <h3 className="text-[14px] font-bold leading-snug text-[var(--pg-ink)]">
+                            {tpl.name}
+                          </h3>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--pg-pill-border)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--pg-ink-2)]">
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: pMeta.dotColor }}
+                          />
+                          {pMeta.name}
+                        </span>
+                      </div>
+
+                      {tpl.description && (
+                        <p className="mt-2 text-[12px] text-[var(--pg-muted)]">{tpl.description}</p>
+                      )}
+
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {tpl.category && (
+                          <span className="rounded-full bg-[var(--pg-preview-bg)] px-2.5 py-0.5 font-semibold text-[var(--pg-ink-2)]">
+                            {tpl.category}
+                          </span>
+                        )}
+                        {tpl.role && (
+                          <span className="rounded-full bg-[var(--pg-preview-bg)] px-2.5 py-0.5 text-[var(--pg-muted)]">
+                            Role: {tpl.role}
+                          </span>
+                        )}
+                        {tpl.tone && (
+                          <span className="rounded-full bg-[var(--pg-preview-bg)] px-2.5 py-0.5 text-[var(--pg-muted)]">
+                            Tone: {tpl.tone}
+                          </span>
+                        )}
+                      </div>
+
+                      {tpl.task && (
+                        <p className="mt-2.5 line-clamp-2 rounded-xl bg-[var(--pg-preview-bg)] px-3 py-2 text-[12px] text-[var(--pg-ink-2)]">
+                          {tpl.task}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--pg-row-divider)] pt-3">
+                      <button
+                        type="button"
+                        onClick={() => loadItemIntoGenerator(tpl)}
+                        className="pg-btn-primary inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold cursor-pointer"
+                      >
+                        <span>Use</span>
+                        <ArrowRight size={12.5} />
+                      </button>
+
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => {
-                            deleteTemplate(tpl.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="h-8 rounded-lg bg-red-600 px-2 text-[11px] font-medium text-white cursor-pointer"
+                          onClick={() => handleCopyTemplate(tpl)}
+                          title="Copy generated prompt"
+                          className="pg-btn-secondary inline-flex h-8 items-center gap-1 px-2.5 text-[11.5px] cursor-pointer"
                         >
-                          Delete
+                          {copiedId === tpl.id ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{copiedId === tpl.id ? 'Copied' : 'Copy'}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="pg-btn-secondary h-8 px-2 text-[11px] cursor-pointer"
+                          onClick={() => openEdit(tpl)}
+                          title="Edit template"
+                          aria-label={`Edit ${tpl.name}`}
+                          className="pg-btn-secondary flex h-8 w-8 items-center justify-center cursor-pointer"
                         >
-                          No
+                          <Pencil size={12} />
                         </button>
+                        {confirming ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteTemplate(tpl.id);
+                                setConfirmDeleteId(null);
+                              }}
+                              className="h-8 rounded-lg bg-red-600 px-2 text-[11px] font-medium text-white cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="pg-btn-secondary h-8 px-2 text-[11px] cursor-pointer"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(tpl.id)}
+                            title="Delete template"
+                            aria-label={`Delete ${tpl.name}`}
+                            className="pg-btn-secondary flex h-8 w-8 items-center justify-center hover:text-red-500 cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(tpl.id)}
-                        title="Delete template"
-                        aria-label={`Delete ${tpl.name}`}
-                        className="pg-btn-secondary flex h-8 w-8 items-center justify-center hover:text-red-500 cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

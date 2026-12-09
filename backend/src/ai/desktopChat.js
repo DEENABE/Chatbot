@@ -33,15 +33,24 @@ export async function nextDesktopTool({
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const messages = [{ role: 'system', content: DESKTOP_TOOL_SYSTEM }];
   const routing = modelRuntime.getStore();
-  const reasoning = routing?.capabilities?.includes('thinking') && routing.thinking !== false;
+  const thinkingLevel = routing?.thinkingLevel || null;
+  const reasoning =
+    routing?.capabilities?.includes('thinking') &&
+    thinkingLevel !== 'low' &&
+    routing.thinking !== false;
   const hardware = routing?.hardware || getCachedHardwareProfile();
   const configuredContext = inferencePlanForHardware(hardware, {
     contextWindow: routing?.options?.num_ctx || 8192,
     modelSizeBytes: routing?.memory?.modelDiskBytes || 0,
     modelId: model,
   }).contextWindow;
+  const targetDesktopBudget = !reasoning
+    ? 512
+    : thinkingLevel === 'medium'
+      ? 1024
+      : 2048;
   const outputBudget = Math.min(
-    reasoning ? 2048 : 512,
+    targetDesktopBudget,
     Math.max(256, Math.floor(configuredContext / 4)),
   );
   let previous;

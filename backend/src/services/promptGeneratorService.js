@@ -11,7 +11,6 @@ import { pdfOcr } from '../docintel/runtime.js';
 import { display } from '../docintel/values.js';
 
 export const PROMPT_PLATFORMS = Object.freeze([
-  'hal_gpt',
   'chatgpt',
   'gemini',
   'google_ai_studio',
@@ -115,7 +114,7 @@ export const DEFAULT_TEMPLATES = Object.freeze([
   {
     name: 'Executive Decision Brief',
     description: 'Distill notes or reports into a concise leadership summary with key actions.',
-    platform: 'hal_gpt',
+    platform: 'chatgpt',
     category: 'Business & Strategy',
     role: 'Executive Assistant',
     task: 'Synthesize the provided material into a concise executive decision brief.',

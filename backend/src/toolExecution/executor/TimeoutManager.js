@@ -20,14 +20,16 @@ export class TimeoutManager {
    * @template T
    * @param {Object} options
    * @param {string} options.requestId
+   * @param {string} [options.userId]
    * @param {string} options.toolName
    * @param {number} options.timeoutMs
    * @param {AbortSignal} [options.parentSignal]
    * @param {(signal: AbortSignal) => Promise<T>} options.fn
    * @returns {Promise<T>}
    */
-  async runWithTimeout({ requestId, toolName, timeoutMs, parentSignal, fn }) {
+  async runWithTimeout({ requestId, userId = '', toolName, timeoutMs, parentSignal, fn }) {
     const id = String(requestId || '');
+    const key = id ? `${String(userId || '')}:${id}` : '';
     const controller = new AbortController();
     let timedOut = false;
     let externallyCancelled = false;
@@ -51,9 +53,10 @@ export class TimeoutManager {
     }, timeoutMs);
     timer.unref?.();
 
-    if (id) {
-      this.activeRequests.set(id, {
+    if (key) {
+      this.activeRequests.set(key, {
         controller,
+        userId: String(userId || ''),
         toolName,
         startedAt: Date.now(),
         markCancelled: () => {
@@ -97,24 +100,26 @@ export class TimeoutManager {
     } finally {
       clearTimeout(timer);
       parentSignal?.removeEventListener('abort', onParentAbort);
-      if (id) {
-        this.activeRequests.delete(id);
+      if (key) {
+        this.activeRequests.delete(key);
       }
     }
   }
 
   /**
-   * Cancel an active request by requestId.
+   * Cancel an active request by requestId scoped to userId.
    *
    * @param {string|number} requestId
+   * @param {string} [userId='']
    * @returns {boolean} True if an active execution was found and aborted.
    */
-  cancel(requestId) {
-    const entry = this.activeRequests.get(String(requestId));
+  cancel(requestId, userId = '') {
+    const key = `${String(userId || '')}:${String(requestId)}`;
+    const entry = this.activeRequests.get(key);
     if (!entry) return false;
     entry.markCancelled();
     entry.controller.abort(new Error('Cancelled via TimeoutManager.cancel'));
-    this.activeRequests.delete(String(requestId));
+    this.activeRequests.delete(key);
     return true;
   }
 

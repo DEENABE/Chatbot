@@ -1,8 +1,5 @@
 """
-Pydantic request/response models. The response shapes here are the
-contract the Node backend's translationService.js parses directly — keep
-them stable; changing field names is a breaking change across the
-Node/Python boundary.
+Pydantic request/response models shared across the Node/Python boundary.
 """
 
 from typing import Literal
@@ -27,11 +24,17 @@ class TranslateResponse(BaseModel):
     translation: str
 
 
+class TranslateBatchRequest(BaseModel):
+    source_lang: str = Field(..., min_length=1, max_length=32)
+    target_lang: str = Field(..., min_length=1, max_length=32)
+    texts: list[str] = Field(..., min_length=1, max_length=64)
+
+
+class TranslateBatchResponse(BaseModel):
+    translations: list[str]
+
+
 class ErrorResponse(BaseModel):
-    # `error_code` is what Node's translationService.js switches on to pick
-    # the right client-safe TranslationError message — never send the raw
-    # exception string here. `detail` is for the Python service's own logs
-    # and is not required to be present; Node never echoes it to a client.
     error_code: ErrorCode
     detail: str | None = None
 
@@ -40,3 +43,5 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "loading", "model_missing"]
     models_loaded: dict[str, bool]
     device: str
+    gpu_name: str | None = None
+    model_devices: dict[str, str] = Field(default_factory=dict)

@@ -8,6 +8,12 @@ import { config } from '../config.js';
 import { avatarStamp } from './avatarService.js';
 import { deleteUserDocumentStructure } from '../docqa/structuredStore.js';
 import { forgetOriginal } from '../docintel/originals.js';
+import { getOrgDataConfig } from '../orgdata/config.js';
+import { OrgDataError } from '../orgdata/errors.js';
+import {
+  authenticateWithOrganization,
+  confirmOrganizationPassword,
+} from '../orgdata/service.js';
 
 // Marks every deliberate failure this module throws (bad password, unknown
 // user, duplicate username) as safe to show to the client verbatim — the
@@ -81,7 +87,39 @@ export function normalizeUserRole(role) {
   return String(role || '').trim().toLowerCase() === 'admin' ? ADMIN_ROLE : USER_ROLE;
 }
 
+/** Organization accounts (orgdata/) add the employee link; local accounts have authSource 'local' and nulls. */
+function orgFields(user) {
+  return {
+    authSource: user.authSource || 'local',
+    employeeId: user.employeeId ?? null,
+    designation: user.designation ?? null,
+    orgRole: user.orgRole ?? null,
+  };
+}
+
+const isOrgAccount = (user) => user?.authSource === 'org';
+
+/** An organization-directory failure as a message safe to show on the sign-in screen. */
+function directoryError(error) {
+  if (!(error instanceof OrgDataError)) return error;
+  console.error('[auth] organization sign-in failed:', error.message);
+  const unreachable = ['ORG_UNREACHABLE', 'ORG_TIMEOUT', 'ORG_QUERY_FAILED'].includes(error.code);
+  return Object.assign(
+    new AuthError(
+      unreachable
+        ? 'Could not reach the company directory. Try again in a minute.'
+        : 'Company sign-in is not set up correctly. Contact your administrator.',
+    ),
+    { status: 503 },
+  );
+}
+
 export async function registerUser(username, displayName, password, department = null) {
+  if (getOrgDataConfig()?.disableSelfRegistration) {
+    throw new AuthError(
+      'Accounts come from your organization. Sign in with your employee ID and company password.',
+    );
+  }
   if (!isNonEmptyString(username)) {
     throw new AuthError('Username is required.');
   }
@@ -156,7 +194,26 @@ export async function loginUser(username, password) {
   const lowerName = username.toLowerCase().trim();
   const user = db.prepare('SELECT * FROM users WHERE username = ?').get(lowerName);
 
-  if (!user) {
+  // A local account (registered here, e.g. the administrator) always signs in locally, so the
+  // organization directory can never take over an existing local account. Everyone else signs in
+  // against the organization database when it is configured (orgdata/).
+  if ((!user || isOrgAccount(user)) && getOrgDataConfig()) {
+    let outcome;
+    try {
+      outcome = await authenticateWithOrganization(username, password);
+    } catch (error) {
+      throw directoryError(error);
+    }
+    if (outcome.status === 'inactive')
+      throw new AuthError('This employee account is not active. Contact HR.');
+    if (outcome.status !== 'ok') throw new AuthError('Invalid username or password.');
+    return getUserById(outcome.userId);
+  }
+
+  if (!user || isOrgAccount(user)) {
+    // Run equivalent scrypt work against a static dummy salt so response timing does not distinguish
+    // unknown usernames from wrong passwords.
+    await hashPassword(password, '00000000000000000000000000000000');
     throw new AuthError('Invalid username or password.');
   }
 
@@ -175,6 +232,7 @@ export async function loginUser(username, password) {
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
     avatarUpdatedAt: avatarStamp(user.id),
+    ...orgFields(user),
   };
 }
 
@@ -191,6 +249,7 @@ export async function getUserById(userId) {
     permissions: user.permissions ? JSON.parse(user.permissions) : [],
     createdAt: user.createdAt,
     avatarUpdatedAt: avatarStamp(user.id),
+    ...orgFields(user),
   };
 }
 
@@ -270,6 +329,11 @@ export async function changePassword(userId, currentPassword, newPassword) {
   if (!user) {
     throw new AuthError('User not found.');
   }
+  if (isOrgAccount(user)) {
+    throw new AuthError(
+      'Your password is managed by your organization. Change it in the company system.',
+    );
+  }
   if (!isNonEmptyString(currentPassword)) {
     throw new AuthError('Current password is incorrect.');
   }
@@ -344,7 +408,7 @@ export async function requestPasswordReset(username) {
   const usable = isNonEmptyString(username) && username.length <= MAX_USERNAME_LOOKUP_LENGTH;
   const lowerName = usable ? username.toLowerCase().trim() : '';
   const user = usable
-    ? db.prepare('SELECT id, username FROM users WHERE username = ?').get(lowerName)
+    ? db.prepare('SELECT id, username, authSource FROM users WHERE username = ?').get(lowerName)
     : null;
 
   // Do the same shape of CPU work (generate + hash a token) regardless of
@@ -360,7 +424,11 @@ export async function requestPasswordReset(username) {
 
   console.log('[auth] PASSWORD_RESET_REQUESTED');
 
-  if (!user) return;
+  // In multi-user LAN mode, never write reset codes to a local file on the server disk.
+  if (config.network?.deployMode === 'lan') return;
+
+  // Organization accounts reset their password in the company system; no local code is issued.
+  if (!user || isOrgAccount(user)) return;
 
   // Only one active reset credential per account — issuing a new one
   // retires any previous unused one outright, so an old, possibly-forgotten
@@ -446,8 +514,20 @@ export async function resetPasswordWithToken(token, newPassword) {
 // (see vectorService.js's `db(userId)`, which derives the exact same path).
 /** Re-confirms identity before a destructive action (e.g. restoring a backup). Throws AuthError. */
 export async function confirmPassword(userId, password) {
-  const user = db.prepare('SELECT passwordHash, salt FROM users WHERE id = ?').get(userId);
+  const user = db
+    .prepare('SELECT passwordHash, salt, authSource FROM users WHERE id = ?')
+    .get(userId);
   if (!user || !isNonEmptyString(password)) throw new AuthError('Password is incorrect.');
+  if (isOrgAccount(user)) {
+    let ok;
+    try {
+      ok = await confirmOrganizationPassword(userId, password);
+    } catch (error) {
+      throw directoryError(error);
+    }
+    if (!ok) throw new AuthError('Password is incorrect.');
+    return;
+  }
   const { hash } = await hashPassword(password, user.salt);
   if (!hashesMatch(hash, user.passwordHash)) throw new AuthError('Password is incorrect.');
 }
@@ -462,10 +542,8 @@ export async function deleteAccount(userId, password) {
   if (!isNonEmptyString(password)) {
     throw new AuthError('Password is incorrect.');
   }
-  const { hash } = await hashPassword(password, user.salt);
-  if (!hashesMatch(hash, user.passwordHash)) {
-    throw new AuthError('Password is incorrect.');
-  }
+  // Deleting removes only this chatbot account and its chats; the employee record is untouched.
+  await confirmPassword(userId, password);
 
   // The cascade removes the `documents` rows (and their versions, elements and images), but the
   // derived doc_* tables and the read-only original copies are not linked by foreign keys.
@@ -474,6 +552,12 @@ export async function deleteAccount(userId, password) {
     .all(userId)
     .map((row) => row.id);
   deleteUserDocumentStructure(userId);
+  // Purge usage_log rows (not FK-cascaded) so prompt previews do not outlive deleted accounts.
+  try {
+    db.prepare('DELETE FROM usage_log WHERE user_id = ?').run(userId);
+  } catch {
+    /* ignore if legacy table unavailable */
+  }
   db.prepare('DELETE FROM users WHERE id = ?').run(userId);
   for (const documentId of documentIds) await forgetOriginal(userId, documentId);
 

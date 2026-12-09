@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.js';
+import { config } from '../config.js';
 import { db } from '../services/db.js';
 import {
   getLicenseStatus,
@@ -18,7 +19,13 @@ import { auditFromRequest } from '../services/auditService.js';
  */
 const canManageLicense = (userId) => {
   const admins = db.prepare("SELECT id FROM users WHERE role = 'Admin'").all();
-  return admins.length === 0 || admins.some((a) => a.id === userId);
+  if (admins.some((a) => a.id === userId)) return true;
+  if (admins.length > 0) return false;
+  if (config.network?.deployMode === 'lan') {
+    const totalUsers = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get()?.count || 0);
+    return totalUsers <= 1;
+  }
+  return true;
 };
 
 export const licenseRouter = Router();

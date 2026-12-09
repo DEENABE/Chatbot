@@ -1,8 +1,25 @@
 import { create } from 'zustand';
 
-export const NAV_TABS = ['chat', 'prompts', 'translator', 'workspace', 'history', 'settings'];
+export const NAV_TABS = [
+  'chat',
+  'agents',
+  'prompts',
+  'translator',
+  'workspace',
+  'reports',
+  'history',
+  'settings',
+];
 export const WORKSPACE_TABS = ['knowledge', 'memories', 'diagnostics'];
-export const SETTINGS_TABS = ['profile', 'appearance', 'backups'];
+export const SETTINGS_TABS = [
+  'profile',
+  'appearance',
+  'backups',
+  'license',
+  'audit',
+  'diagnostics',
+  'about',
+];
 
 const STORAGE_KEYS = {
   workspace: 'chanakya-nav-workspace',

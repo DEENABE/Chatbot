@@ -448,10 +448,27 @@ export function diagramToPlainText(rawBlock, { markdown = false } = {}) {
 const DIAGRAM_TOPIC_RE =
   /\b(diagram|flowchart|flow\s*chart|timeline|evolution|evlaution|evaluation|architecture|workflow|pipeline|process|lifecycle|life\s*cycle|roadmap|stages|phases|steps|cycle|framework|system\s+design|visual|overview)\b/i;
 
+const cleanDiagramText = (s) =>
+  String(s || '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+function trimAtWord(text, maxChars) {
+  const s = cleanDiagramText(text);
+  if (s.length <= maxChars) return s;
+  const cut = s.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(' ');
+  const base = lastSpace >= Math.floor(maxChars * 0.55) ? cut.slice(0, lastSpace) : cut;
+  return base.replace(/[,;:\-–—\s]+$/, '').trim();
+}
+
 /**
  * Automatically synthesize a clean, truthful diagram from the document's OWN headings
  * or numbered steps whenever a generated document has no diagram block yet and covers
- * a visual/structured topic (evolution, evaluation, workflow, architecture, or ≥ 3 sections).
+ * a visual/structured topic (evolution, evaluation, workflow, architecture, timeline, etc.).
  */
 export function ensureDiagramBlock(title, blocks, request = '') {
   const list = Array.isArray(blocks) ? [...blocks] : [];
@@ -463,7 +480,9 @@ export function ensureDiagramBlock(title, blocks, request = '') {
     .filter((b) => !/^(?:introduction|overview|conclusion|summary|key takeaways|next steps|references?|sources?)$/i.test(b.text.trim()));
   const numbered = list.find((b) => b?.type === 'numbered' && b.items?.length >= 3);
 
-  const shouldAdd = DIAGRAM_TOPIC_RE.test(combinedText) || headings.length >= 3 || Boolean(numbered);
+  // Only synthesize a diagram when the title or request explicitly involves a visual/process topic
+  // (avoid injecting an unwanted "Visual Flow Diagram" into ordinary comparison or Q&A exports).
+  const shouldAdd = DIAGRAM_TOPIC_RE.test(combinedText);
   if (!shouldAdd) return list;
 
   // Choose the most appropriate diagram style from the topic
@@ -483,9 +502,9 @@ export function ensureDiagramBlock(title, blocks, request = '') {
       const next = list[idx + 1];
       let sublabel = '';
       if (next?.type === 'paragraph' && next.text) {
-        sublabel = next.text.replace(/\*\*/g, '').split(/[.!?]/)[0].trim().slice(0, 72);
+        sublabel = trimAtWord(cleanDiagramText(next.text).split(/[.!?]/)[0], 72);
       } else if ((next?.type === 'bullets' || next?.type === 'numbered') && next.items?.[0]) {
-        sublabel = next.items[0].replace(/\*\*/g, '').slice(0, 72);
+        sublabel = trimAtWord(next.items[0], 72);
       }
       // Pull a year/era badge like "1950s" or "Phase 1" if present in heading
       const eraMatch = h.text.match(/\b((?:19|20)\d{2}s?(?:\s*[-–]\s*(?:19|20)?\d{2}s?)?|Phase\s+\d+|Stage\s+\d+|Step\s+\d+)\b/i);
@@ -493,18 +512,18 @@ export function ensureDiagramBlock(title, blocks, request = '') {
       return {
         id: `s${i + 1}`,
         badge: eraMatch ? eraMatch[1] : undefined,
-        label: cleanLabel.slice(0, 56),
+        label: trimAtWord(cleanLabel, 56),
         sublabel,
       };
     });
   } else if (numbered) {
     nodes = numbered.items.slice(0, 6).map((item, i) => {
-      const clean = item.replace(/\*\*/g, '').trim();
+      const clean = cleanDiagramText(item);
       const colonIdx = clean.indexOf(':');
       return {
         id: `s${i + 1}`,
-        label: (colonIdx > 2 && colonIdx < 45 ? clean.slice(0, colonIdx) : clean.slice(0, 48)).trim(),
-        sublabel: colonIdx > 2 && colonIdx < 45 ? clean.slice(colonIdx + 1).trim().slice(0, 72) : '',
+        label: trimAtWord(colonIdx > 2 && colonIdx < 45 ? clean.slice(0, colonIdx) : clean, 48),
+        sublabel: colonIdx > 2 && colonIdx < 45 ? trimAtWord(clean.slice(colonIdx + 1), 72) : '',
       };
     });
   }

@@ -76,7 +76,7 @@ routingRouter.get('/intents', requireAuth, (request, response) => {
   });
 });
 
-routingRouter.post('/route', requireAuth, async (request, response) => {
+routingRouter.post('/route', requireAuth, async (request, response, next) => {
   const { message, fallback = false } = request.body || {};
   if (typeof message !== 'string' || !message.trim())
     return response.status(400).json({ error: 'message must be a non-empty string' });
@@ -91,7 +91,7 @@ routingRouter.post('/route', requireAuth, async (request, response) => {
     });
     response.json(result);
   } catch (error) {
-    response.status(500).json({ error: error.message });
+    next(error);
   }
 });
 

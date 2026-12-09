@@ -61,20 +61,23 @@ export function createBackupRouter() {
 
   router.get(
     '/',
-    handle((request, response) =>
+    handle((request, response) => {
+      const allowed = canRestore(request.userId);
       response.json({
-        backups: listBackups(),
-        inProgress: backupInProgress(),
-        pendingRestore: pendingRestore(),
-        lastRestore: lastRestore(),
-        canRestore: canRestore(request.userId),
-      }),
-    ),
+        backups: allowed ? listBackups() : [],
+        inProgress: allowed ? backupInProgress() : false,
+        pendingRestore: allowed ? pendingRestore() : null,
+        lastRestore: allowed ? lastRestore() : null,
+        canRestore: allowed,
+      });
+    }),
   );
 
   router.post(
     '/',
     handle(async (request, response) => {
+      if (!canRestore(request.userId))
+        return response.status(403).json({ error: 'Only an Admin account can create backups.' });
       const backup = await createBackup({ userId: request.userId, note: request.body?.note });
       response.status(201).json({ backup });
     }),
@@ -94,6 +97,8 @@ export function createBackupRouter() {
   router.post(
     '/:id/verify',
     handle((request, response) => {
+      if (!canRestore(request.userId))
+        return response.status(403).json({ error: 'Only an Admin account can verify backups.' });
       if (!isSafeBackupId(request.params.id))
         return response.status(400).json({ error: 'Invalid backup identifier.' });
       const result = verifyBackup(request.params.id);

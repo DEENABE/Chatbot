@@ -1,7 +1,7 @@
-import { BrowserWindow, screen, shell } from 'electron';
+import { BrowserWindow, Menu, screen, shell } from 'electron';
 import path from 'path';
 import { getPreloadPath, isPacked, rootDir } from '../utils/pathHelper.js';
-import { getBackendApiBaseUrl, getApiClientKey } from '../utils/runtimeEndpoint.js';
+import { getBackendApiBaseUrl } from '../utils/runtimeEndpoint.js';
 import { loadCompactBounds, saveCompactBounds } from '../utils/windowState.js';
 import {
   BUBBLE_SIZE,
@@ -100,16 +100,20 @@ export function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
+      devTools: !isPacked,
       preload: getPreloadPath(),
-      additionalArguments: [
-        `--chanakya-api-base=${getBackendApiBaseUrl()}`,
-        `--chanakya-api-client=${getApiClientKey()}`,
-      ],
+      // Do not pass the desktop client secret in additionalArguments (visible in OS process cmdline);
+      // preload retrieves it via the trusted auth:get-api-client-key IPC channel instead.
+      additionalArguments: [`--chanakya-api-base=${getBackendApiBaseUrl()}`],
     },
   });
   windowMode = 'bubble';
   lastExpandedMode = 'full';
 
+  if (isPacked) {
+    Menu.setApplicationMenu(null);
+  }
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(rootDir, 'dist', 'index.html'));
 

@@ -1,3 +1,5 @@
+@import './styles/tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -50,68 +52,10 @@ input {
   outline: none !important;
 }
 
-/* ======================================================================
-   UNIFIED THEME TOKENS
-   - .theme-light: Soft eye-comfortable cool slate-lavender mist (low glare,
-     zero harsh white washout) with deep high-contrast navy-slate ink.
-   - .theme-dark: Deep obsidian-indigo with subtle ambient indigo/violet glow.
-   ====================================================================== */
-.theme-light {
-  color-scheme: light;
-  --app-ink: #0f172a;
-  --app-ink-2: #1e293b;
-  --app-muted: #475569;
-  --app-faint: #64748b;
-  --app-border: rgba(30, 41, 59, 0.14);
-  --app-border-strong: rgba(30, 41, 59, 0.24);
-  --app-surface: rgba(241, 245, 252, 0.92);
-  --app-surface-solid: #f4f6fb;
-  --app-surface-soft: rgba(213, 222, 239, 0.72);
-  --app-surface-hover: rgba(199, 211, 235, 0.88);
-  --app-accent: #435be0;
-  --app-accent-2: #5254d8;
-  --app-sidebar-bg: linear-gradient(180deg, #d3dced 0%, #ccd6ea 58%, #c6d1e8 100%);
-  --app-canvas-bg:
-    radial-gradient(58% 48% at 16% 96%, rgba(129, 162, 230, 0.28) 0%, transparent 66%),
-    radial-gradient(54% 50% at 78% 95%, rgba(167, 146, 224, 0.24) 0%, transparent 68%),
-    linear-gradient(180deg, #e3e9f4 0%, #dce4f2 55%, #d6dff0 100%);
-  --app-navbar-bg: rgba(219, 227, 242, 0.88);
-  --app-composer-bg: #f4f7fc;
-  --app-composer-shadow: 0 10px 28px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.05);
-  --app-ai-bubble-bg: #f2f5fb;
-  --app-ai-bubble-border: rgba(30, 41, 59, 0.14);
-  --app-popover-bg: #f4f7fc;
-  --app-popover-shadow: 0 18px 42px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.08);
-  color: var(--app-ink);
-}
-
+/* Unified Cosmic Theme Override — delegates directly to tokens.css */
+.theme-light,
 .theme-dark {
-  color-scheme: dark;
-  --app-ink: #f1f3f9;
-  --app-ink-2: #cbd2e1;
-  --app-muted: #8b94ab;
-  --app-faint: #646c82;
-  --app-border: rgba(255, 255, 255, 0.08);
-  --app-border-strong: rgba(255, 255, 255, 0.16);
-  --app-surface: rgba(22, 26, 40, 0.76);
-  --app-surface-solid: #151927;
-  --app-surface-soft: rgba(255, 255, 255, 0.045);
-  --app-surface-hover: rgba(255, 255, 255, 0.09);
-  --app-accent: #6366f1;
-  --app-accent-2: #818cf8;
-  --app-sidebar-bg: linear-gradient(180deg, #101320 0%, #0d101b 100%);
-  --app-canvas-bg:
-    radial-gradient(60% 50% at 16% 96%, rgba(79, 70, 229, 0.24) 0%, transparent 66%),
-    radial-gradient(56% 52% at 80% 95%, rgba(139, 92, 246, 0.18) 0%, transparent 68%),
-    linear-gradient(180deg, #0b0d14 0%, #0e111c 100%);
-  --app-navbar-bg: rgba(13, 16, 27, 0.74);
-  --app-composer-bg: rgba(22, 26, 41, 0.92);
-  --app-composer-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
-  --app-ai-bubble-bg: rgba(23, 27, 42, 0.86);
-  --app-ai-bubble-border: rgba(255, 255, 255, 0.07);
-  --app-popover-bg: rgba(20, 24, 38, 0.97);
-  --app-popover-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-  color: var(--app-ink);
+  color: var(--text-primary);
 }
 
 .theme-dark ::-webkit-scrollbar-thumb {
@@ -700,22 +644,193 @@ input {
 .theme-light [class~='text-amber-200'] { color: #b45309 !important; }
 
 /* ======================================================================
-   Auth Portal (Login & Register split-screen experience)
+   COSMIC INDIGO GLASSMORPHISM COMPONENTS & UTILITIES
+   ====================================================================== */
+.ch-surface {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+  color: var(--text-primary);
+}
+
+.ch-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ch-cosmic-card {
+  position: relative;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  transition: border-color 0.2s var(--ease-apple),
+    box-shadow 0.2s var(--ease-apple),
+    transform 0.2s var(--ease-apple),
+    background-color 0.2s var(--ease-apple);
+}
+.theme-dark .ch-cosmic-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    rgba(165, 180, 252, 0.26) 0%,
+    rgba(99, 102, 241, 0.08) 45%,
+    rgba(139, 92, 246, 0.20) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.ch-cosmic-card-interactive:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+.theme-dark .ch-cosmic-card-interactive:hover {
+  background: var(--bg-surface-elevated);
+  box-shadow: 0 14px 36px rgba(4, 8, 30, 0.56), 0 0 22px rgba(99, 102, 241, 0.22);
+}
+.theme-light .ch-cosmic-card-interactive:hover {
+  box-shadow: 0 12px 30px rgba(79, 70, 229, 0.14);
+}
+
+.ch-btn-gradient {
+  background: var(--accent-gradient);
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: var(--shadow-glow-indigo);
+  transition: filter 0.18s var(--ease-apple), transform 0.16s var(--ease-apple), box-shadow 0.18s var(--ease-apple);
+}
+.ch-btn-gradient,
+.ch-btn-gradient * {
+  color: #ffffff !important;
+}
+.ch-btn-gradient:hover:not(:disabled) {
+  background: var(--accent-gradient-hover);
+  filter: brightness(1.06);
+  box-shadow: 0 10px 30px rgba(99, 102, 241, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.ch-btn-gradient:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.ch-btn-gradient:disabled {
+  opacity: 0.48;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.ch-brand-mark {
+  background: var(--accent-gradient);
+  color: #ffffff;
+  box-shadow: var(--shadow-glow-indigo);
+}
+
+.ch-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  padding: 0.25rem 0.65rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.theme-dark .ch-offline-badge {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  color: #6ee7b7;
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.16);
+}
+.theme-light .ch-offline-badge {
+  background: rgba(4, 120, 87, 0.10);
+  border: 1px solid rgba(4, 120, 87, 0.24);
+  color: #047857;
+}
+
+.ch-cosmic-input {
+  background: var(--bg-input);
+  border: 1px solid var(--border-default);
+  color: var(--text-primary);
+  transition: border-color 0.18s var(--ease-apple), box-shadow 0.18s var(--ease-apple), background-color 0.18s var(--ease-apple);
+}
+.ch-cosmic-input::placeholder {
+  color: var(--text-faint);
+}
+.ch-cosmic-input:focus {
+  border-color: var(--accent-indigo-hover);
+  box-shadow: 0 0 0 3px var(--accent-indigo-soft);
+}
+
+.ch-artwork-blend {
+  border-radius: 1.25rem;
+}
+.theme-dark .ch-artwork-blend {
+  mix-blend-mode: lighten;
+}
+
+@keyframes chCosmicSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ch-cosmic-spinner {
+  position: relative;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    #38bdf8 0deg,
+    #60a5fa 95deg,
+    #818cf8 190deg,
+    #a855f7 270deg,
+    rgba(56, 189, 248, 0.14) 320deg,
+    #38bdf8 360deg
+  );
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.55)) drop-shadow(0 0 18px rgba(139, 92, 246, 0.42));
+  animation: chCosmicSpin 1.05s linear infinite;
+}
+
+.ch-hero-wave {
+  background:
+    radial-gradient(64% 55% at 50% 45%, rgba(99, 102, 241, 0.22) 0%, rgba(139, 92, 246, 0.10) 42%, transparent 74%),
+    radial-gradient(40% 35% at 72% 35%, rgba(56, 189, 248, 0.18) 0%, transparent 66%);
+}
+.theme-light .ch-hero-wave {
+  background:
+    radial-gradient(64% 55% at 50% 45%, rgba(99, 102, 241, 0.10) 0%, rgba(139, 92, 246, 0.05) 42%, transparent 74%),
+    radial-gradient(40% 35% at 72% 35%, rgba(56, 189, 248, 0.08) 0%, transparent 66%);
+}
+
+/* ======================================================================
+   Auth Portal (Cosmic Indigo Glassmorphism split-screen experience)
    ====================================================================== */
 .auth-portal-light {
   background:
-    radial-gradient(46% 58% at 27% 52%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0) 70%),
-    radial-gradient(42% 52% at 78% 48%, rgba(203, 213, 225, 0.45) 0%, rgba(203, 213, 225, 0) 72%),
-    linear-gradient(135deg, #ebf0f7 0%, #e1e8f2 48%, #d7e1ee 100%);
-  color: #0f172a;
+    radial-gradient(56% 58% at 20% 42%, rgba(99, 102, 241, 0.14) 0%, transparent 68%),
+    radial-gradient(48% 52% at 84% 24%, rgba(139, 92, 246, 0.12) 0%, transparent 70%),
+    radial-gradient(50% 46% at 62% 94%, rgba(56, 189, 248, 0.10) 0%, transparent 70%),
+    linear-gradient(135deg, #f6f8ff 0%, #eef2ff 50%, #e8edfe 100%);
+  color: #141933;
 }
 
 .auth-portal-dark {
   background:
-    radial-gradient(46% 58% at 27% 52%, rgba(79, 110, 247, 0.2) 0%, rgba(56, 189, 248, 0.06) 40%, transparent 72%),
-    radial-gradient(42% 52% at 78% 55%, rgba(99, 102, 241, 0.14) 0%, transparent 70%),
-    linear-gradient(135deg, #080b13 0%, #0d1220 50%, #11182b 100%);
-  color: #f1f5f9;
+    radial-gradient(54% 58% at 18% 45%, rgba(59, 130, 246, 0.24) 0%, rgba(99, 102, 241, 0.10) 46%, transparent 72%),
+    radial-gradient(48% 52% at 82% 20%, rgba(139, 92, 246, 0.24) 0%, transparent 68%),
+    radial-gradient(56% 42% at 52% 96%, rgba(56, 189, 248, 0.16) 0%, transparent 70%),
+    linear-gradient(135deg, #040715 0%, #090f2b 52%, #0d153c 100%);
+  color: #f1f5ff;
 }
 
 @keyframes authOrbitSpin {
@@ -744,9 +859,305 @@ input {
   animation: authOrbitSpinReverse 56s linear infinite;
 }
 
+/* ======================================================================
+   Panoramic Blue Animated Chanakya Login Portal
+   ====================================================================== */
+@keyframes authKenBurns {
+  0% {
+    transform: scale(1.03) translate3d(0%, 0%, 0);
+  }
+  50% {
+    transform: scale(1.08) translate3d(-1.1%, -0.7%, 0);
+  }
+  100% {
+    transform: scale(1.05) translate3d(0.7%, -0.3%, 0);
+  }
+}
+
+@keyframes authAuroraDrift {
+  0% {
+    transform: translate3d(-4%, -2%, 0) scale(1);
+    opacity: 0.62;
+  }
+  50% {
+    transform: translate3d(4%, 2.5%, 0) scale(1.08);
+    opacity: 0.88;
+  }
+  100% {
+    transform: translate3d(-2%, 1%, 0) scale(1.02);
+    opacity: 0.68;
+  }
+}
+
+@keyframes authParticleFloat {
+  0% {
+    transform: translate3d(0, 14px, 0) scale(0.7);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.92;
+  }
+  80% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translate3d(18px, -110px, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes authBlueBeamSlide {
+  0% {
+    background-position: -180% 0;
+  }
+  100% {
+    background-position: 180% 0;
+  }
+}
+
+@keyframes authBtnSheen {
+  0%, 62% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  74% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes authWaveFlow {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -760;
+  }
+}
+
+@keyframes authAvatarPulseGlow {
+  0%, 100% {
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.52), 0 0 44px rgba(37, 99, 235, 0.34);
+  }
+  50% {
+    box-shadow: 0 0 32px rgba(56, 189, 248, 0.82), 0 0 60px rgba(37, 99, 235, 0.52);
+  }
+}
+
+.auth-scene-kenburns {
+  animation: authKenBurns 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.auth-blue-aurora {
+  background:
+    radial-gradient(48% 42% at 24% 24%, rgba(37, 99, 235, 0.34) 0%, transparent 68%),
+    radial-gradient(52% 46% at 78% 18%, rgba(14, 165, 233, 0.30) 0%, transparent 70%),
+    radial-gradient(44% 38% at 56% 82%, rgba(59, 130, 246, 0.28) 0%, transparent 68%);
+  animation: authAuroraDrift 14s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.auth-blue-aurora-2 {
+  background:
+    radial-gradient(42% 36% at 68% 64%, rgba(56, 189, 248, 0.22) 0%, transparent 68%),
+    radial-gradient(38% 34% at 14% 78%, rgba(29, 78, 216, 0.28) 0%, transparent 66%);
+  animation: authAuroraDrift 19s ease-in-out infinite alternate-reverse;
+  will-change: transform, opacity;
+}
+
+.auth-blue-particle {
+  position: absolute;
+  border-radius: 9999px;
+  background: radial-gradient(circle, #e0f2fe 0%, #38bdf8 45%, rgba(37, 99, 235, 0) 74%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.85), 0 0 22px rgba(37, 99, 235, 0.55);
+  animation: authParticleFloat var(--dur, 9s) ease-in-out var(--delay, 0s) infinite;
+  pointer-events: none;
+}
+
+.auth-blue-wave-line {
+  stroke-dasharray: 560 200;
+  animation: authWaveFlow 12s linear infinite;
+}
+
+.auth-blue-wave-line-slow {
+  stroke-dasharray: 640 240;
+  animation: authWaveFlow 18s linear infinite reverse;
+}
+
+.auth-blue-glass-card {
+  position: relative;
+  background: linear-gradient(155deg, rgba(11, 22, 56, 0.72) 0%, rgba(7, 14, 38, 0.80) 100%);
+  border: 1px solid rgba(96, 165, 250, 0.36);
+  backdrop-filter: blur(22px) saturate(155%);
+  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  box-shadow:
+    0 24px 64px rgba(2, 8, 30, 0.68),
+    0 0 42px rgba(37, 99, 235, 0.24),
+    inset 0 1px 0 rgba(186, 230, 253, 0.24),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.16);
+}
+
+.auth-portal-light .auth-blue-glass-card {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.84) 0%, rgba(239, 246, 255, 0.88) 100%);
+  border: 1px solid rgba(59, 130, 246, 0.34);
+  box-shadow:
+    0 24px 60px rgba(15, 23, 42, 0.20),
+    0 0 36px rgba(59, 130, 246, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.auth-blue-glass-card::before,
+.auth-blue-glass-card::after {
+  content: '';
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  height: 1.5px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(37, 99, 235, 0.4) 22%,
+    rgba(56, 189, 248, 0.95) 50%,
+    rgba(37, 99, 235, 0.4) 78%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  animation: authBlueBeamSlide 5.5s linear infinite;
+  pointer-events: none;
+}
+
+.auth-blue-glass-card::before {
+  top: 0;
+}
+
+.auth-blue-glass-card::after {
+  bottom: 0;
+  animation-direction: reverse;
+  animation-duration: 7s;
+}
+
+.auth-blue-avatar-halo {
+  background: conic-gradient(
+    from 0deg,
+    #38bdf8 0deg,
+    #2563eb 100deg,
+    #93c5fd 180deg,
+    #0284c7 270deg,
+    #38bdf8 360deg
+  );
+  animation: authOrbitSpin 8s linear infinite, authAvatarPulseGlow 3.2s ease-in-out infinite;
+}
+
+.auth-blue-input {
+  background: rgba(8, 17, 44, 0.72);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  color: #f8fafc;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.auth-blue-input::placeholder {
+  color: rgba(186, 208, 245, 0.62);
+}
+
+.auth-blue-input:focus {
+  outline: none;
+  background: rgba(11, 23, 58, 0.86);
+  border-color: rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22), 0 0 18px rgba(37, 99, 235, 0.28);
+}
+
+.auth-portal-light .auth-blue-input {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(59, 130, 246, 0.26);
+  color: #0f172a;
+}
+
+.auth-portal-light .auth-blue-input::placeholder {
+  color: #64748b;
+}
+
+.auth-portal-light .auth-blue-input:focus {
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.auth-btn-blue {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(95deg, #1d4ed8 0%, #2563eb 44%, #0ea5e9 100%);
+  color: #ffffff !important;
+  border: 1px solid rgba(186, 230, 253, 0.36);
+  box-shadow:
+    0 10px 28px rgba(37, 99, 235, 0.52),
+    0 0 22px rgba(14, 165, 233, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, filter 0.18s ease;
+}
+
+.auth-btn-blue,
+.auth-btn-blue * {
+  color: #ffffff !important;
+}
+
+.auth-btn-blue::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  animation: authBtnSheen 4.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.auth-btn-blue:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow:
+    0 14px 34px rgba(37, 99, 235, 0.65),
+    0 0 30px rgba(56, 189, 248, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44);
+}
+
+.auth-btn-blue:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.auth-btn-blue:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.auth-blue-feature-bar {
+  background: linear-gradient(135deg, rgba(8, 19, 48, 0.72) 0%, rgba(12, 28, 68, 0.64) 100%);
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  backdrop-filter: blur(16px) saturate(145%);
+  -webkit-backdrop-filter: blur(16px) saturate(145%);
+  box-shadow:
+    0 14px 36px rgba(2, 8, 28, 0.56),
+    0 0 26px rgba(37, 99, 235, 0.22),
+    inset 0 1px 0 rgba(186, 230, 253, 0.22);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .auth-orbit-cw,
-  .auth-orbit-ccw {
+  .auth-orbit-ccw,
+  .auth-scene-kenburns,
+  .auth-blue-aurora,
+  .auth-blue-aurora-2,
+  .auth-blue-particle,
+  .auth-blue-wave-line,
+  .auth-blue-wave-line-slow,
+  .auth-blue-glass-card::before,
+  .auth-blue-glass-card::after,
+  .auth-blue-avatar-halo,
+  .auth-btn-blue::after {
     animation: none !important;
   }
 }

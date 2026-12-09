@@ -503,10 +503,14 @@ function csvOutputs(doc) {
     expectations: { records: t.rows.length },
   }));
 }
-const csvCell = (v) =>
-  /[",\r\n]/.test(String(v)) || /^\s|\s$/.test(String(v))
-    ? `"${String(v).replace(/"/g, '""')}"`
-    : String(v);
+const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const csvCell = (v) => {
+  let s = String(v ?? '');
+  if (typeof v !== 'number' && CSV_FORMULA_PREFIX.test(s) && !/^-?\d+(?:\.\d+)?$/.test(s.trim())) {
+    s = `'${s}`;
+  }
+  return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
 
 async function rendered(format, doc, expect = {}, pdfOptions) {
   const maxTableRows = format === 'xlsx' ? 0 : format === 'pptx' ? 120 : MAX_VISUAL_TABLE_ROWS;

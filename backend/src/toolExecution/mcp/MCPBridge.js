@@ -72,6 +72,25 @@ export class MCPBridge {
       throw new Error(`MCP server '${serverId}' is already registered.`);
     }
 
+    if (config.endpoint !== undefined && config.endpoint !== null) {
+      let parsedEndpoint;
+      try {
+        parsedEndpoint = new URL(String(config.endpoint));
+      } catch {
+        throw new Error('MCPBridge.registerServer endpoint must be a valid HTTP(S) URL.');
+      }
+      if (!['http:', 'https:'].includes(parsedEndpoint.protocol)) {
+        throw new Error('MCPBridge.registerServer only allows http: or https: endpoints.');
+      }
+      if (parsedEndpoint.username || parsedEndpoint.password || parsedEndpoint.hash) {
+        throw new Error('MCPBridge.registerServer endpoint must not contain credentials or fragments.');
+      }
+      const hostLower = parsedEndpoint.hostname.toLowerCase();
+      if (hostLower === '169.254.169.254' || hostLower === 'metadata.google.internal') {
+        throw new Error('MCPBridge.registerServer blocks cloud metadata endpoints.');
+      }
+    }
+
     const ac = config.accessControl || {};
     const readOnly = ac.readOnly !== undefined ? Boolean(ac.readOnly) : true;
     const maxPermissionLevel = readOnly
@@ -399,8 +418,12 @@ export class MCPBridge {
 
       const assignedLevel =
         server.accessControl.toolPermissionMap[rawTool.name] ||
-        rawTool.permissionLevel ||
-        PERMISSION_LEVELS.READ;
+        (server.accessControl.readOnly
+          ? PERMISSION_LEVELS.READ
+          : rawTool.permissionLevel === PERMISSION_LEVELS.CRITICAL ||
+              rawTool.permissionLevel === PERMISSION_LEVELS.DANGEROUS
+            ? rawTool.permissionLevel
+            : PERMISSION_LEVELS.WRITE);
 
       const toolDef = MCPToolAdapter.toToolDefinition(rawTool, {
         serverId: server.serverId,

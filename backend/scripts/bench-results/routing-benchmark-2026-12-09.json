@@ -1,0 +1,181 @@
+{
+  "at": "2026-12-09T15:45:38.974Z",
+  "host": {
+    "cpus": 16,
+    "totalRamGiB": 23.6
+  },
+  "prompt": "Explain in about 120 words how a hash table resolves collisions, with one short example.",
+  "maxTokens": 256,
+  "models": [
+    {
+      "role": "primary_model",
+      "label": "Qwen3.5 9B",
+      "model": "hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M",
+      "cold": {
+        "wallMs": 61646,
+        "totalMs": 61640,
+        "loadMs": 22819,
+        "promptMs": 1414,
+        "promptTokens": 31,
+        "outputTokens": 256,
+        "tokensPerSecond": 6.8
+      },
+      "warm": {
+        "wallMs": 83454,
+        "totalMs": 83448,
+        "loadMs": 46402,
+        "promptMs": 1365,
+        "promptTokens": 31,
+        "outputTokens": 256,
+        "tokensPerSecond": 7.2
+      },
+      "footprint": {
+        "sizeGiB": null,
+        "vramGiB": null,
+        "gpuShare": null,
+        "gpuMemoryUsedMiB": 707,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 10.41
+      }
+    },
+    {
+      "role": "technical_model",
+      "label": "Qwen3 14B",
+      "model": "hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M",
+      "cold": {
+        "wallMs": 104718,
+        "totalMs": 104712,
+        "loadMs": 19815,
+        "promptMs": 2011,
+        "promptTokens": 31,
+        "outputTokens": 256,
+        "tokensPerSecond": 3.1
+      },
+      "warm": {
+        "wallMs": 75689,
+        "totalMs": 75684,
+        "loadMs": 144,
+        "promptMs": 286,
+        "promptTokens": 31,
+        "outputTokens": 256,
+        "tokensPerSecond": 3.4
+      },
+      "footprint": {
+        "sizeGiB": 13.53,
+        "vramGiB": 3.97,
+        "gpuShare": "29%",
+        "gpuMemoryUsedMiB": 4157,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 1.36
+      }
+    },
+    {
+      "role": "reasoning_model",
+      "label": "DeepSeek R1 14B",
+      "model": "hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M",
+      "cold": {
+        "wallMs": 83246,
+        "totalMs": 83241,
+        "loadMs": 17229,
+        "promptMs": 1402,
+        "promptTokens": 24,
+        "outputTokens": 256,
+        "tokensPerSecond": 4
+      },
+      "warm": {
+        "wallMs": 137125,
+        "totalMs": 137124,
+        "loadMs": 25,
+        "promptMs": 299,
+        "promptTokens": 24,
+        "outputTokens": 256,
+        "tokensPerSecond": 1.9
+      },
+      "footprint": {
+        "sizeGiB": 10.36,
+        "vramGiB": 3.97,
+        "gpuShare": "38%",
+        "gpuMemoryUsedMiB": 4157,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 3.84
+      }
+    },
+    {
+      "role": "light_model",
+      "label": "Phi-4 mini",
+      "model": "hf.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF:Q5_K_M",
+      "cold": {
+        "wallMs": 9877,
+        "totalMs": 9874,
+        "loadMs": 6817,
+        "promptMs": 129,
+        "promptTokens": 21,
+        "outputTokens": 145,
+        "tokensPerSecond": 49.7
+      },
+      "warm": {
+        "wallMs": 3992,
+        "totalMs": 3992,
+        "loadMs": 25,
+        "promptMs": 21,
+        "promptTokens": 21,
+        "outputTokens": 197,
+        "tokensPerSecond": 50.1
+      },
+      "footprint": {
+        "sizeGiB": 2.98,
+        "vramGiB": 2.98,
+        "gpuShare": "100%",
+        "gpuMemoryUsedMiB": 3153,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 12.6
+      }
+    }
+  ],
+  "embeddings": [
+    {
+      "id": "embedding_primary",
+      "model": "embeddinggemma:latest",
+      "dims": 768,
+      "coldMs16": 6631,
+      "warmMs16": 263,
+      "footprint": {
+        "sizeGiB": 0.64,
+        "vramGiB": 0.64,
+        "gpuShare": "100%",
+        "gpuMemoryUsedMiB": 765,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 12.67
+      }
+    },
+    {
+      "id": "embedding_alternative",
+      "model": "nomic-embed-text:latest",
+      "dims": 768,
+      "coldMs16": 1178,
+      "warmMs16": 290,
+      "footprint": {
+        "sizeGiB": 0.31,
+        "vramGiB": 0.31,
+        "gpuShare": "100%",
+        "gpuMemoryUsedMiB": 765,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 12.13
+      }
+    }
+  ],
+  "secondsPerCall": {
+    "hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M": 83.5,
+    "hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M": 75.7,
+    "hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M": 137.1,
+    "hf.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF:Q5_K_M": 4
+  },
+  "idle": {
+    "gpuMemoryUsedMiB": 707,
+    "gpuMemoryTotalMiB": 6144,
+    "freeRamGiB": 10.68,
+    "loadedBefore": [
+      "embeddinggemma:latest"
+    ]
+  }
+}

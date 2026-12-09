@@ -193,17 +193,19 @@ export async function sofficeConvert(
           }),
         ),
       );
-      child.on('close', (code) =>
-        code === 0
-          ? done()
-          : done(
-              new DocIntelError(
-                'CONVERTER_FAILED',
-                `LibreOffice could not convert this file (exit ${code}).`,
-                { status: 422, details: { stderr: stderr.slice(-300) } },
-              ),
-            ),
-      );
+      child.on('close', (code) => {
+        if (code === 0) return done();
+        if (stderr.trim()) {
+          console.warn('[docintel/libreoffice] conversion failed:', stderr.slice(-300));
+        }
+        return done(
+          new DocIntelError(
+            'CONVERTER_FAILED',
+            `LibreOffice could not convert this file (exit ${code}).`,
+            { status: 422 },
+          ),
+        );
+      });
     });
     const produced = (await fs.readdir(outDir)).find((n) => n.toLowerCase().endsWith(`.${outExt}`));
     if (!produced)

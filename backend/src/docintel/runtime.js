@@ -162,7 +162,7 @@ export async function loadParsedDocuments(
  * Also exposes `extractChat` for 2-model Document Intelligence (complementary reader/note-taker
  * + primary synthesizer, controlled by DOCINTEL_MULTI_MODEL=auto|always|off).
  */
-export async function docintelDeps({ routing, resolveRouting, signal, keepAlive } = {}) {
+export async function docintelDeps({ routing, resolveRouting, signal, keepAlive, secondModel = true, extractorModel = null } = {}) {
   const { fileAgentDeps, outputStore } = await import('../fileagent/runtime.js');
   const { discoverModels } = await import('../services/modelRouter.js');
   const { resolveRoleFromModels } = await import('../intelligence/modelRoles.js');
@@ -188,11 +188,23 @@ export async function docintelDeps({ routing, resolveRouting, signal, keepAlive 
   };
   const resolveExtractorModel = async () => {
     if (resolvedExtractor !== undefined) return resolvedExtractor;
-    if (String(process.env.DOCINTEL_MULTI_MODEL || 'auto').toLowerCase() === 'off') {
+    // `secondModel: false` — the query router chose a single-model mode for this turn.
+    if (!secondModel || String(process.env.DOCINTEL_MULTI_MODEL || 'auto').toLowerCase() === 'off') {
       resolvedExtractor = null;
       return null;
     }
     await lazy();
+    if (extractorModel && extractorModel !== (activeRouting?.model || base?.model)) {
+      // The router's second model for this turn (never an embedding model).
+      try {
+        const installed = await discoverModels();
+        const hit = installed.find((m) => m.id === extractorModel);
+        resolvedExtractor = hit && hit.capabilities?.includes('completion') ? hit : null;
+      } catch {
+        resolvedExtractor = null;
+      }
+      if (resolvedExtractor) return resolvedExtractor;
+    }
     const primaryId = activeRouting?.model || base?.model || '';
     try {
       const installed = await discoverModels();

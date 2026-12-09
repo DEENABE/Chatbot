@@ -6,29 +6,35 @@ export default function ConfirmationModal() {
   const pendingConfirmations = useAppStore((state) => state.pendingConfirmations);
   const resolveConfirmation = useAppStore((state) => state.resolveConfirmation);
   const renewConfirmation = useAppStore((state) => state.renewConfirmation);
+  const theme = useAppStore((state) => state.settings.theme);
 
   if (!pendingConfirmations || pendingConfirmations.length === 0) return null;
 
-  const currentConf = pendingConfirmations[0]; // Show the oldest one first
+  const currentConf = pendingConfirmations[0];
+  const themeClass = theme === 'dark' ? 'theme-dark' : 'theme-light';
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+    <div className={`${themeClass} fixed inset-0 z-[9999] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm`}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Review requested action"
-        className="bg-[#121214] border border-red-500/30 w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl p-6 shadow-2xl flex flex-col shadow-red-900/20 text-white animate-in zoom-in-95 duration-200"
+        className="ch-glass-strong border border-[var(--border-strong)] w-full max-w-md max-h-[90vh] overflow-y-auto rounded-[var(--radius-xl)] p-6 shadow-2xl flex flex-col text-[var(--text-primary)]"
       >
-        <div className="flex items-center space-x-3 text-red-400 mb-4">
-          <ShieldAlert size={28} className="animate-pulse" />
-          <h2 className="text-xl font-bold tracking-wide">Action Required</h2>
+        <div className="flex items-center space-x-3 text-[var(--status-danger)] mb-4">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--status-danger-soft)]">
+            <ShieldAlert size={22} />
+          </span>
+          <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+            Action Required
+          </h2>
         </div>
 
-        <p className="text-sm text-stone-300 mb-4 leading-relaxed font-medium">
+        <p className="text-xs text-[var(--text-secondary)] mb-3 leading-relaxed font-medium">
           Review the requested action before allowing it once:
         </p>
 
-        <div className="bg-black/50 border border-stone-800 rounded-lg p-4 mb-6 font-mono text-sm text-red-200 shadow-inner break-words">
+        <div className="bg-[var(--bg-surface-subtle)] border border-[var(--border-default)] rounded-xl p-3.5 mb-5 font-mono text-xs text-[var(--text-primary)] break-words">
           {currentConf.message || 'No description provided.'}
         </div>
 
@@ -61,14 +67,16 @@ export default function ConfirmationModal() {
                 currentConf.approvalDetails.software.sha256 || 'Will be checked after download',
             }).map(([label, value]) => (
               <React.Fragment key={label}>
-                <dt className="text-stone-500">{label}</dt>
-                <dd className="min-w-0 break-words text-stone-200">{String(value || 'Unknown')}</dd>
+                <dt className="text-[var(--text-muted)]">{label}</dt>
+                <dd className="min-w-0 break-words text-[var(--text-primary)]">
+                  {String(value || 'Unknown')}
+                </dd>
               </React.Fragment>
             ))}
           </dl>
         )}
         {currentConf.approvalDetails && !currentConf.approvalDetails.software && (
-          <p className="text-sm text-stone-300 mb-4">
+          <p className="text-xs text-[var(--text-secondary)] mb-4 leading-relaxed">
             Action: {currentConf.approvalDetails.action}
             <br />
             Risk: Changes current system state
@@ -78,29 +86,32 @@ export default function ConfirmationModal() {
         )}
 
         {currentConf.renewalError && (
-          <p className="text-sm text-red-300 mb-3">{currentConf.renewalError}</p>
+          <p className="text-xs text-[var(--status-danger)] mb-3">{currentConf.renewalError}</p>
         )}
         <button
+          type="button"
           disabled={currentConf.renewing}
           onClick={() => renewConfirmation(currentConf.confirmationId)}
-          className="text-sm text-stone-300 underline mb-4 text-left disabled:opacity-50"
+          className="text-xs text-[var(--accent-indigo)] underline mb-4 text-left disabled:opacity-50 cursor-pointer"
         >
           {currentConf.renewing ? 'Renewing request…' : 'Renew request for a fresh approval'}
         </button>
-        <div className="flex justify-end space-x-3">
+        <div className="flex justify-end gap-2.5">
           <button
+            type="button"
             disabled={currentConf.renewing}
             onClick={() => resolveConfirmation(currentConf.confirmationId, false)}
-            className="flex items-center px-4 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-semibold transition-colors duration-200"
+            className="app-pill flex items-center px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
           >
-            <X size={16} className="mr-2" /> Cancel
+            <X size={14} className="mr-1.5" /> Cancel
           </button>
           <button
+            type="button"
             disabled={currentConf.renewing}
             onClick={() => resolveConfirmation(currentConf.confirmationId, true)}
-            className="flex items-center px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold transition-colors duration-200 shadow-lg shadow-red-600/30 hover:shadow-red-500/50"
+            className="flex items-center px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white keep-white text-xs font-bold transition-colors shadow-md cursor-pointer"
           >
-            <Check size={16} className="mr-2" /> Allow once
+            <Check size={14} className="mr-1.5" /> Allow once
           </button>
         </div>
       </div>

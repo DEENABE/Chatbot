@@ -28,7 +28,7 @@ import {
   wantedFormat,
 } from './router.js';
 import { convertDocument, documentBlocks } from './conversion.js';
-import { renderDocument, writeXlsx } from './generation.js';
+import { blocksToText, renderDocument, writeXlsx } from './generation.js';
 import { verifyOutput, verificationSummary } from './verify.js';
 import { compareDocuments } from './compare.js';
 import { draftDocumentSpec, explainComparison, explainDocument } from './explainer.js';
@@ -1140,22 +1140,226 @@ export function markdownBlocks(text) {
 // ------------------------------------------------- export of the previous chat answer
 
 const EXPORT_VERB =
-  /^\s*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|export|download|save|give(?:\s+me)?|convert|send|prepare|get)\b/i;
+  /^\s*(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|export|download|save|give(?:\s+me)?|convert|send|prepare|get|compare|evaluate|review|pick|choose|select|combine|merge|consolidate|synthesize)\b/i;
 // "PDF venum", "pdf la kudu", "I need this in Word": a wish instead of a verb.
 // "above response give to pdf format", "this ah pdf ah maathu", "output as pdf": the verb need not come first.
 const EXPORT_WISH =
-  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|send|give|convert|export|save|download|change|maathu|maathi|mathu|maattru|output|share|provide)\b/i;
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|send|give|convert|export|save|download|change|maathu|maathi|mathu|maattru|output|share|provide|generate|create|make)\b/i;
 const EXPORT_FILLER =
-  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|change|maathu|maathi|mathu|maattru|oru|about|la|le|ah|aa|i|my|code|vba|macro|script|program|content|details|info|information|please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|answer|answers|result|results|response|responses|reply|replies|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|single|only|thing|things|everything|stuff|points|steps|guide|notes|parts|combined|combine|together|ellam|ella|ellame|ellaam|serthu|sertthu|ms|query|question|otherwise|instead|or|then|just|kindly|chat|conversation|message|messages|explanation|whole|entire|complete|share|provide|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page)\b/gi;
+  /\b(?:need|want|venum|vendum|veenum|kudu|kodu|kudunga|kodunga|pannu|pannunga|podu|thaa|tha|change|maathu|maathi|mathu|maattru|oru|about|la|le|ah|aa|i|my|code|vba|macro|script|program|content|details|info|information|please|pls|can|could|would|will|you|me|us|a|an|the|this|that|it|these|those|them|above|previous|last|latest|recent|answer|answers|result|results|response|responses|reply|replies|output|table|data|records|rows|list|as|to|in|into|of|for|file|document|doc|report|version|copy|format|generate|create|make|export|download|save|give|convert|send|prepare|get|now|again|same|also|and|with|all|full|one|single|only|thing|things|everything|stuff|points|steps|guide|notes|parts|combined|combine|together|ellam|ella|ellame|ellaam|serthu|sertthu|ms|query|question|otherwise|instead|or|then|just|kindly|chat|conversation|message|messages|explanation|whole|entire|complete|share|provide|word|docx|pdf|excel|xlsx|spreadsheet|workbook|sheet|csv|json|markdown|md|txt|text|plain|html|web|page|pptx|ppt|powerpoint)\b/gi;
 const REFERS_TO_ANSWER =
-  /\b(?:this|that|it|above|previous|last|same|everything|entire|whole|combined|together|ellam|ellame)\b|\ball\s+(?:things|parts|answers|responses|steps|points|above)\b|\b(?:the|your) (?:answer|answers|result|results|response|responses|reply|table|output|data|records|rows)\b/i;
+  /\b(?:this|that|it|above|previous|last|latest|same|everything|entire|whole|combined|together|ellam|ellame)\b|\ball\s+(?:things|parts|answers|responses|steps|points|above)\b|\b(?:the|your|first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)?)\s+(?:answer|answers|result|results|response|responses|reply|replies|table|output|data|records|rows)\b|\b(?:response|answer|reply)\s*#?\s*\d+\b/i;
+
+const ORDINAL_MAP = {
+  first: 1,
+  '1st': 1,
+  second: 2,
+  '2nd': 2,
+  third: 3,
+  '3rd': 3,
+  fourth: 4,
+  '4th': 4,
+  fifth: 5,
+  '5th': 5,
+  sixth: 6,
+  '6th': 6,
+  seventh: 7,
+  '7th': 7,
+  eighth: 8,
+  '8th': 8,
+  ninth: 9,
+  '9th': 9,
+  tenth: 10,
+  '10th': 10,
+};
+
+/** Extract explicit 1-based response indices mentioned in a prompt (e.g. "response 1", "second answer"). */
+function extractMentionedResponseIndices(text) {
+  const found = [];
+  const push = (n) => {
+    if (Number.isInteger(n) && n >= 1 && n <= 50 && !found.includes(n)) found.push(n);
+  };
+  const s = String(text || '');
+  // "response 1 and 2" / "responses 1, 2 and 3" / "response #2"
+  for (const m of s.matchAll(
+    /\b(?:response|responses|answer|answers|reply|replies)\s*#?\s*((?:\d+(?:\s*(?:,|and|&|to|-)\s*)?)+)/gi,
+  )) {
+    for (const num of m[1].matchAll(/\d+/g)) push(Number(num[0]));
+  }
+  // "1st response", "first answer", "second response"
+  for (const m of s.matchAll(
+    /\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th))\s+(?:response|answer|reply|result)\b/gi,
+  )) {
+    const key = m[1].toLowerCase();
+    push(ORDINAL_MAP[key] || Number(key.replace(/[^0-9]/g, '')));
+  }
+  return found;
+}
 
 /**
- * "Generate PDF", "export this to Excel", "save the above as Word": a file made from the
- * previous chat answer (or the full rows behind its table) rather than a new document.
- * Only bare requests qualify — anything describing new content goes to the normal router.
+ * Strips token-limit / context-window footers appended to chat messages.
+ */
+export function stripLimitFooter(text) {
+  return String(text || '')
+    .replace(/\n*---\n+\*(?:Response reached the token limit|Context window notice:)[\s\S]*?\*\s*$/i, '')
+    .trim();
+}
+
+const EXPORT_RECEIPT_PHRASE_RE =
+  /—\s*(?:the previous answer as|response\s+\d+\s+as|all\s+\d+\s+rows?\s+exported\s+as|\d+\s+rows?\s+exported\s+as|compared\s+\d+\s+responses?\s+and\s+generated\s+the\s+best|converted\s+to|excel\s+(?:workbook|template)\s+(?:created|with)|csv\s+created\s+with)\b/i;
+
+const COMPARE_BEST_RECEIPT_RE =
+  /—\s*compared\s+\d+\s+responses?\s+and\s+generated\s+the\s+best\b/i;
+
+export function isCompareBestReceiptMessage(content) {
+  const s = String(content || '');
+  return COMPARE_BEST_RECEIPT_RE.test(s) && /#chanakya-output=/i.test(s);
+}
+
+/**
+ * Returns true when an assistant chat message is a file-export confirmation receipt,
+ * verification stub, name-update acknowledgment, or trivial error/clarification — NOT
+ * a substantive content response that should be re-exported on "save as pdf" / "save as word".
+ */
+export function isExportReceiptMessage(content) {
+  const raw = stripLimitFooter(content);
+  if (!raw) return true;
+  if (/^_?No file was made\b/i.test(raw)) return true;
+  if (/^Got it!\s+I'll remember to call you\b/i.test(raw)) return true;
+  if (/^Which language should I translate\b/i.test(raw)) return true;
+  if (EXPORT_RECEIPT_PHRASE_RE.test(raw) && /#chanakya-output=/i.test(raw)) return true;
+
+  // Any message containing a download link whose non-UI/non-verification body is short is a receipt.
+  if (/#chanakya-output=/i.test(raw)) {
+    const stripped = raw
+      .split(/\r?\n/)
+      .filter((line) => {
+        const t = line.trim();
+        if (!t) return false;
+        if (/\[[^\]]*\]\(#chanakya-output=[^)]*\)/i.test(t)) return false;
+        if (/^_[✓ℹ⚠]/u.test(t)) return false;
+        if (/^\*\*[^*\n]+\*\*\s*—\s*/.test(t)) return false;
+        return true;
+      })
+      .join(' ')
+      .trim();
+    if (stripped.length < 120) return true;
+  }
+
+  // Short single-line warning/error replies are not exportable content.
+  if (/^⚠️\s/.test(raw) && raw.length < 240 && !raw.includes('\n\n')) return true;
+  return false;
+}
+
+/**
+ * Extracts all substantive assistant responses in chronological order (1-based),
+ * skipping file-export confirmation receipts so consecutive exports like
+ * "save as word" -> "save as pdf" always export the real content response.
+ */
+export function extractSubstantiveResponses(history) {
+  const list = Array.isArray(history) ? history : [];
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (item?.role !== 'assistant' || typeof item.content !== 'string') continue;
+    const cleaned = stripLimitFooter(item.content);
+    if (!cleaned || isExportReceiptMessage(cleaned)) continue;
+    let userPrompt = '';
+    for (let j = i - 1; j >= 0; j--) {
+      if (list[j]?.role === 'user' && typeof list[j].content === 'string' && list[j].content.trim()) {
+        userPrompt = list[j].content.trim();
+        break;
+      }
+    }
+    out.push({
+      index: out.length + 1,
+      historyIndex: i,
+      content: cleaned,
+      userPrompt,
+    });
+  }
+  return out;
+}
+
+// Lightweight per-conversation cache of the most recent "compare every response -> best" synthesis,
+// so an immediate follow-up like "save as word" after "compare every response -> best pdf" exports
+// that same synthesized best document in the new format (invalidated as soon as a new Q&A arrives).
+const recentSynthesizedExports = new Map();
+const MAX_SYNTH_CACHE = 64;
+
+function synthKey(userId, conversationId) {
+  return `${userId || 'anon'}:${conversationId || 'default'}`;
+}
+
+function rememberSynthesizedExport(userId, conversationId, content, responseCount) {
+  if (!conversationId || !content) return;
+  const key = synthKey(userId, conversationId);
+  recentSynthesizedExports.delete(key);
+  recentSynthesizedExports.set(key, { content, responseCount });
+  if (recentSynthesizedExports.size > MAX_SYNTH_CACHE) {
+    const oldest = recentSynthesizedExports.keys().next().value;
+    if (oldest) recentSynthesizedExports.delete(oldest);
+  }
+}
+
+export function getRecentSynthesizedExport(userId, conversationId, currentResponseCount) {
+  if (!conversationId) return null;
+  const entry = recentSynthesizedExports.get(synthKey(userId, conversationId));
+  if (!entry || entry.responseCount !== currentResponseCount) return null;
+  return entry.content;
+}
+
+const COMPARE_BEST_VERB_RE =
+  /\b(?:compare|comparing|evaluate|evaluating|review|reviewing|analyze|analyzing|check|checking|pick|choose|select|consolidate|synthesize|combine|merge)\b/i;
+const COMPARE_BEST_TARGET_RE = /\b(?:response|responses|answer|answers|reply|replies)\b/i;
+const COMPARE_BEST_QUALIFIER_RE =
+  /\b(?:best|strongest|most\s+(?:accurate|complete|helpful)|better|top|every|all\s+(?:the\s+)?(?:responses|answers|replies)|each\s+(?:response|answer|reply))\b/i;
+const COMPARE_BEST_EXPORT_ACTION_RE =
+  /\b(?:generate|create|make|export|save|give|convert|download|prepare|output|produce|build|send|want|need|venum|kudu)\b/i;
+
+function compareBestRequest(message) {
+  const text = String(message || '').trim();
+  if (!text || text.length > 260) return null;
+  if (!COMPARE_BEST_TARGET_RE.test(text)) return null;
+  if (!COMPARE_BEST_QUALIFIER_RE.test(text)) return null;
+  const hasCompare = COMPARE_BEST_VERB_RE.test(text);
+  const hasBest = /\b(?:best|strongest|top|most\s+(?:accurate|complete|helpful))\b/i.test(text);
+  if (!hasCompare && !hasBest) return null;
+  const output = wantedFormat(text);
+  if (!['pdf', 'docx', 'pptx', 'md', 'txt', 'html'].includes(output)) return null;
+  if (!COMPARE_BEST_EXPORT_ACTION_RE.test(text) && !/\b(?:as|in|into|to)\s+(?:a\s+)?(?:pdf|word|docx|pptx|md|txt|html)\b/i.test(text))
+    return null;
+  // Require clear reference to the chat's own responses (not a general topic question mentioning "best response").
+  const indices = extractMentionedResponseIndices(text);
+  const refersToChatResponses =
+    indices.length > 0 ||
+    /\b(?:every|all|each|above|previous|earlier|these|those|my|your|our)\s+(?:\w+\s+){0,2}(?:response|responses|answer|answers|reply|replies)\b/i.test(
+      text,
+    ) ||
+    /\b(?:compare|evaluate|review|pick|choose|select)\s+(?:every|all|each|the|these|those|my|your)?\s*(?:response|responses|answer|answers|reply|replies)\b/i.test(
+      text,
+    ) ||
+    /\bbest\s+(?:response|answer|reply)\b/i.test(text);
+  if (!refersToChatResponses) return null;
+  return {
+    action: 'export',
+    output,
+    referential: true,
+    convertVerb: false,
+    compareBest: true,
+    ...(indices.length ? { responseIndices: indices } : {}),
+  };
+}
+
+/**
+ * "Generate PDF", "export this to Excel", "save the above as Word", "save response 1 as PDF",
+ * "compare every response and generate the best response as PDF": a file made from chat answer(s)
+ * rather than a brand-new topic document.
+ * Only bare/referential export requests qualify — anything describing new content goes to the normal router.
  */
 export function routeAnswerExport(message) {
+  const compared = compareBestRequest(message);
+  if (compared) return compared;
   const whole = exportRequest(message);
   if (whole) return whole;
   // "what is this!!! i want this as a word doc": the request is the last sentence.
@@ -1163,29 +1367,50 @@ export function routeAnswerExport(message) {
     .split(/[.!?]+\s*|\n+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  return sentences.length > 1 ? exportRequest(sentences.at(-1)) : null;
+  if (sentences.length > 1) {
+    const lastCompared = compareBestRequest(sentences.at(-1));
+    if (lastCompared) return lastCompared;
+    return exportRequest(sentences.at(-1));
+  }
+  return null;
 }
 
 function exportRequest(message) {
   const text = String(message || '').trim();
+  const indices = extractMentionedResponseIndices(text);
+  const startsWithIndexedResponse =
+    indices.length === 1 &&
+    /^\W*(?:response|answer|reply|first|second|third|fourth|fifth|\d+(?:st|nd|rd|th))\b/i.test(text);
   if (
     !text ||
     text.length > 160 ||
     !(
       EXPORT_VERB.test(text) ||
       EXPORT_WISH.test(text) ||
+      startsWithIndexedResponse ||
       /^\W*(?:pdf|word|docx|excel|xlsx|csv)\b/i.test(text)
     )
   )
     return null;
   const output = wantedFormat(text);
   if (!['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'json', 'md', 'txt', 'html'].includes(output)) return null;
-  if (text.replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '')) return null;
+  // Strip explicit response index markers before checking that no unknown topic words remain.
+  const cleanedForFiller =
+    indices.length === 1
+      ? text
+          .replace(
+            /\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d+(?:st|nd|rd|th)?)\b/gi,
+            ' ',
+          )
+          .replace(/#/g, ' ')
+      : text;
+  if (cleanedForFiller.replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '')) return null;
   return {
     action: 'export',
     output,
     referential: REFERS_TO_ANSWER.test(text),
     convertVerb: /\bconvert\b/i.test(text),
+    ...(indices.length === 1 ? { responseIndex: indices[0] } : {}),
   };
 }
 
@@ -1201,43 +1426,150 @@ const plainText = (text) =>
     .replace(/(^|\s)_([^_]+)_(?=\s|$)/g, '$1$2')
     .trim();
 
-/** Chat Markdown → rich structured document blocks (preserves headings, lists, bold, callouts, kv, code, tables; strips references). */
-export function answerBlocks(markdown) {
-  const blocks = parseRichBlocks(markdown, { stripChatUi: true });
+/** Chat Markdown → rich structured document blocks (preserves headings, lists, bold, callouts, kv, code, tables; strips greetings, user names, emojis, & references). */
+export function answerBlocks(markdown, { userNames = [] } = {}) {
+  const blocks = parseRichBlocks(markdown, { stripChatUi: true, userNames });
   const tables = blocks.filter((b) => b.type === 'table');
   return { blocks, tables };
 }
 
+function pickBestResponseFallback(candidates) {
+  const score = (c) => {
+    const text = String(c.content || '');
+    const { blocks, tables } = answerBlocks(text);
+    const headings = blocks.filter((b) => b.type === 'heading').length;
+    const lists = blocks.filter((b) => b.type === 'bullets' || b.type === 'numbered').length;
+    const lenScore = Math.min(text.length, 3500) / 100;
+    const hedgingPenalty =
+      /\b(?:i(?:'m| am) not sure|cannot answer|no information available|error occurred)\b/i.test(text)
+        ? -12
+        : 0;
+    return lenScore + headings * 4 + tables.length * 8 + lists * 3 + hedgingPenalty;
+  };
+  return [...candidates].sort((a, b) => score(b) - score(a))[0];
+}
+
+async function synthesizeBestResponse(candidates, ctx) {
+  if (!ctx.chat) return pickBestResponseFallback(candidates).content;
+  const maxEach = Math.max(1200, Math.floor(14_000 / Math.max(1, candidates.length)));
+  const bundle = candidates
+    .map((c) => {
+      const cleanedBody = blocksToText(
+        { title: '', blocks: answerBlocks(c.content, { userNames: ctx.userNames }).blocks },
+        { markdown: true },
+      ).trim() || c.content;
+      const header = c.userPrompt
+        ? `### Response ${c.index} (User asked: "${c.userPrompt.slice(0, 180)}")`
+        : `### Response ${c.index}`;
+      return `${header}\n${cleanedBody.slice(0, maxEach)}`;
+    })
+    .join('\n\n---\n\n');
+
+  const system = [
+    'You are an intelligent enterprise document editor.',
+    `Compare all ${candidates.length} candidate responses below on accuracy, completeness, clarity, depth, and usefulness.`,
+    'Produce ONE single, publication-ready Markdown document representing the best, strongest consolidated response.',
+    'Rules:',
+    '- Start directly with `# <Clear Descriptive Title>` (no greetings or preamble before the title).',
+    '- Organize with clean `##` section headings, concise paragraphs, bullet lists with **Bold Lead-in:** descriptions, and Markdown tables when structured comparisons fit.',
+    '- Combine the strongest verified facts and insights from the best responses without repetition or contradictions; never invent facts not present in the responses.',
+    '- STRICTLY REMOVE all personal greetings ("Hi", "Hello", "Hey"), user names, conversational openers ("Sure!", "Great question!", "Let me clarify"), emojis, chat sign-offs ("Would you like me to...", "Just say save as Word"), and meta-comments.',
+    '- Output ONLY the final clean Markdown document.',
+  ].join('\n');
+
+  try {
+    const synthesized = await ctx.chat([
+      { role: 'system', content: system },
+      {
+        role: 'user',
+        content: `User request: ${ctx.message || 'Compare all responses and produce the best document.'}\n\n<responses>\n${bundle}\n</responses>`,
+      },
+    ]);
+    const clean = stripReferenceTags(String(synthesized || '')).trim();
+    if (clean.length >= 40) return clean;
+  } catch (error) {
+    if (ctx.signal?.aborted) throw error;
+  }
+  return pickBestResponseFallback(candidates).content;
+}
+
+function deriveExportTitle(answer, blocks) {
+  const firstHeading = blocks.find((b) => b.type === 'heading' && b.text)?.text;
+  const regexHeading =
+    answer.match(/^\s*#{1,6}\s+(.+)$/m)?.[1] ||
+    answer.match(/^\s*\*\*([^*\n]{3,80})\*\*\s*$/m)?.[1];
+  const raw = firstHeading || regexHeading || 'Chanakya response';
+  return stripDecorativeEmojis(plainText(raw)).slice(0, 80) || 'Chanakya response';
+}
+
 async function doExport(task, docs, ctx) {
-  const answer = String(task.answer || '');
   const output = task.output;
-  const heading =
-    answer.match(/^\s*#{1,6}\s+(.+)$/m)?.[1] || answer.match(/^\s*\*\*([^*\n]{3,80})\*\*/m)?.[1];
-  const title =
-    stripDecorativeEmojis(plainText(heading || 'Chanakya response')).slice(0, 80) ||
-    'Chanakya response';
+  const formatLabel = output === 'docx' ? 'Word' : output.toUpperCase();
+  const allResponses = Array.isArray(task.responses) ? task.responses : [];
+  let answer = String(task.answer || '');
+  let receiptSummary = `the previous answer as ${formatLabel}`;
+
+  if (task.compareBest) {
+    const candidates = task.responseIndices?.length
+      ? task.responseIndices
+          .map((idx) => allResponses[idx - 1])
+          .filter(Boolean)
+      : allResponses;
+    if (!candidates.length) {
+      throw new DocIntelError(
+        'NOTHING_TO_EXPORT',
+        'There are no previous responses in this chat to compare yet.',
+      );
+    }
+    if (candidates.length === 1) {
+      answer = candidates[0].content;
+      receiptSummary = `the available response as ${formatLabel}`;
+    } else {
+      ctx.status?.(`Comparing ${candidates.length} responses to generate the best ${formatLabel}`);
+      answer = await synthesizeBestResponse(candidates, ctx);
+      rememberSynthesizedExport(ctx.userId, ctx.conversationId, answer, allResponses.length);
+      receiptSummary = `compared ${candidates.length} responses and generated the best consolidated document as ${formatLabel}`;
+    }
+  } else if (Number.isInteger(task.responseIndex)) {
+    const picked = allResponses[task.responseIndex - 1];
+    if (!picked) {
+      throw new DocIntelError(
+        'NOTHING_TO_EXPORT',
+        allResponses.length
+          ? `Response ${task.responseIndex} was not found — there ${allResponses.length === 1 ? 'is only 1 response' : `are ${allResponses.length} responses`} in this chat.`
+          : 'There is no previous response to export yet.',
+      );
+    }
+    answer = picked.content;
+    receiptSummary = `response ${task.responseIndex} as ${formatLabel}`;
+  }
+
   // A paged result: export every row behind the table, not only the rows shown in chat.
   const pager = answer.match(/#chanakya-docintel=([0-9a-f-]{36})/i);
   const stored = pager && ctx.results?.get(ctx.userId, pager[1]);
   if (stored) {
+    const storedTitle =
+      stripDecorativeEmojis(plainText(stored.title || deriveExportTitle(answer, []))).slice(0, 80) ||
+      'Chanakya response';
     const out = await tableOutput(ctx, {
       output,
-      title: stored.title || title,
+      title: stored.title || storedTitle,
       columns: stored.columns,
       rows: stored.rows,
       source: stored.source,
-      fileBase: title,
+      fileBase: storedTitle,
     });
     return {
-      markdown: `**${title}** — all ${plural(stored.rows.length, 'row')} exported as ${output.toUpperCase()}.\n\n${out.line}`,
+      markdown: `**${storedTitle}** — all ${plural(stored.rows.length, 'row')} exported as ${output.toUpperCase()}.\n\n${out.line}`,
     };
   }
-  const { blocks, tables } = answerBlocks(answer);
+  const { blocks, tables } = answerBlocks(answer, { userNames: ctx.userNames });
   if (!blocks.length)
     throw new DocIntelError(
       'NOTHING_TO_EXPORT',
       'The previous answer has no content to put in a file.',
     );
+  const title = deriveExportTitle(answer, blocks);
   if (['xlsx', 'csv', 'json'].includes(output)) {
     if (!tables.length)
       throw new DocIntelError(
@@ -1278,7 +1610,7 @@ async function doExport(task, docs, ctx) {
     },
   });
   return {
-    markdown: `**${title}** — the previous answer as ${output === 'docx' ? 'Word' : output.toUpperCase()}.\n\n${out.line}`,
+    markdown: `**${title}** — ${receiptSummary}.\n\n${out.line}`,
   };
 }
 
@@ -1627,6 +1959,7 @@ async function doGenerate(task, docs, ctx) {
           language: task.language,
           completeJSON: ctx.completeJSON,
           signal: ctx.signal,
+          userNames: ctx.userNames,
         });
       } catch (error) {
         if (ctx.signal?.aborted) throw error;
@@ -1642,7 +1975,7 @@ async function doGenerate(task, docs, ctx) {
           {
             role: 'system',
             content:
-              'Write a clean, well-structured document in Markdown for the user request. Start with a `# Title`, then 3–5 clear `##` sections with concise paragraphs, bullet points, and a table when helpful. Do NOT include emojis, citation tags, or chat instructions like "save as PDF".' +
+              'Write a clean, publication-ready document in Markdown for the user request. Start directly with a `# Title`, then 3–5 clear `##` sections with concise paragraphs, bullet points, and a table when helpful. NEVER include personal greetings (Hi/Hello/Hey), the user\'s name, conversational openers ("Sure!", "Let me explain"), closing chat offers ("Would you like me to...", "Let me know if..."), emojis, citation tags, or chat instructions like "save as PDF".' +
               langNote,
           },
           { role: 'user', content: ctx.message },
@@ -1651,7 +1984,7 @@ async function doGenerate(task, docs, ctx) {
         const fallbackTitle =
           stripDecorativeEmojis(plainText(heading || 'Document')).slice(0, 80) || 'Document';
         const fallbackBlocks = stripDuplicateTitleHeading(
-          parseRichBlocks(draftMd, { stripChatUi: true }),
+          parseRichBlocks(draftMd, { stripChatUi: true, userNames: ctx.userNames }),
           fallbackTitle,
         );
         if (fallbackBlocks.length) {
@@ -2202,41 +2535,59 @@ export async function runDocumentIntelligence({
   deps,
   previousAnswer,
   previousRequest,
+  substantiveResponses = [],
+  userNames = [],
+  conversationId = null,
 }) {
+  const responses = Array.isArray(substantiveResponses) ? substantiveResponses : [];
+  const effectivePreviousAnswer =
+    previousAnswer || (responses.length ? responses.at(-1)?.content : undefined);
+  const commonCtx = {
+    message,
+    userId,
+    emit,
+    status,
+    signal,
+    deps,
+    userNames,
+    conversationId,
+  };
   // "Generate PDF" right after an answer exports that answer. With attached files, a plain
   // "convert to PDF" still converts the file itself.
-  const exportTask = previousAnswer ? routeAnswerExport(message) : null;
+  const exportTask =
+    effectivePreviousAnswer || responses.length ? routeAnswerExport(message) : null;
   const answerHasTable =
-    /^\s*\|.*\|\s*$/m.test(previousAnswer || '') ||
-    /#chanakya-docintel=/.test(previousAnswer || '');
+    /^\s*\|.*\|\s*$/m.test(effectivePreviousAnswer || '') ||
+    /#chanakya-docintel=/.test(effectivePreviousAnswer || '');
   if (
     exportTask &&
-    (!documentIds.length || exportTask.referential || (!exportTask.convertVerb && answerHasTable))
+    (exportTask.compareBest ||
+      Number.isInteger(exportTask.responseIndex) ||
+      !documentIds.length ||
+      exportTask.referential ||
+      (!exportTask.convertVerb && answerHasTable))
   )
-    return runTask({ ...exportTask, answer: previousAnswer }, [], {
-      message,
-      userId,
-      emit,
-      status,
-      signal,
-      deps,
-    });
+    return runTask(
+      { ...exportTask, answer: effectivePreviousAnswer, responses },
+      [],
+      commonCtx,
+    );
   const docs = documentIds.length
     ? await deps.loadDocuments(userId, documentIds, { signal, status })
     : [];
   if (documentIds.length && !docs.length) return null;
   let task = routeTask(message, docs);
   // A follow-up stays on the sheet the previous answer used instead of asking "which sheet?".
-  const previousSheet = String(previousAnswer || '').match(/_Source: [^\n]*› sheet "([^"]+)"/)?.[1];
+  const previousSheet = String(effectivePreviousAnswer || '').match(/_Source: [^\n]*› sheet "([^"]+)"/)?.[1];
   if (task?.action === 'clarify' && previousSheet && !/\bsheet\b/i.test(message)) {
     const retry = routeTask(`${message} in sheet "${previousSheet}"`, docs);
     if (retry && retry.action !== 'clarify') task = retry;
   }
   if (!task) {
     if (!docs.length) return null;
-    const ctx = { message, userId, emit, status, signal, deps };
     // "give to pdf" after an answer, with nothing in the files to convert: that answer as a file.
-    if (exportTask) return runTask({ ...exportTask, answer: previousAnswer }, [], ctx);
+    if (exportTask)
+      return runTask({ ...exportTask, answer: effectivePreviousAnswer, responses }, [], commonCtx);
     // "how claude code works, give to pdf" while unrelated files are attached: a new document on that
     // topic, written without them.
     const topic = String(message).replace(EXPORT_FILLER, ' ').replace(/[\s.,!?:;'"()-]+/g, '');
@@ -2244,7 +2595,7 @@ export async function runDocumentIntelligence({
       topic && !REFERS_TO_FILES.test(message) && !pickNamed(message, docs)
         ? newFileRequest(message)
         : null;
-    return fresh ? runTask({ ...fresh, intent: 'GENERATE_DOCUMENT' }, [], ctx) : null;
+    return fresh ? runTask({ ...fresh, intent: 'GENERATE_DOCUMENT' }, [], commonCtx) : null;
   }
   // "Create a PDF with all the skills from resume.pdf", "add the projects point by point": copy
   // that part of a text document (checked against it) instead of summarising the whole file.
@@ -2262,9 +2613,9 @@ export async function runDocumentIntelligence({
       };
   }
   task.intent ||= ACTION_INTENT[task.action] || 'QA';
-  const carried = followUpRange(task, message, previousRequest, previousAnswer);
+  const carried = followUpRange(task, message, previousRequest, effectivePreviousAnswer);
   if (carried) task = { ...task, ids: carried };
-  return runTask(task, docs, { message, userId, emit, status, signal, deps });
+  return runTask(task, docs, commonCtx);
 }
 
 /**
@@ -2285,7 +2636,11 @@ function followUpRange(task, message, previousRequest, previousAnswer) {
     : null;
 }
 
-async function runTask(task, docs, { message, userId, emit, status, signal, deps }) {
+async function runTask(
+  task,
+  docs,
+  { message, userId, emit, status, signal, deps, userNames = [], conversationId = null },
+) {
   status?.(statusText(task));
   let streamed = '';
   const ctx = {
@@ -2293,6 +2648,8 @@ async function runTask(task, docs, { message, userId, emit, status, signal, deps
     message,
     signal,
     status,
+    userNames,
+    conversationId,
     emit: (t) => {
       streamed += t;
       emit(t);

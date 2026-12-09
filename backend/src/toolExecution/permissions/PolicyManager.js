@@ -7,14 +7,18 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config as appConfig } from '../../config.js';
 import { PERMISSION_LEVELS, PERMISSION_RANK } from '../registry/ToolDefinition.js';
 import { validateWindowsPath } from '../validation/SchemaValidator.js';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
 const PROTECTED_SYSTEM_DIRS =
   /^[a-z]:[\\/](?:windows|program files(?: \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|boot)(?:[\\/]|$)/i;
 
 const SENSITIVE_FILE_PATTERNS =
-  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|credentials?|secrets?|tokens?|vault|sam|security|protect|login data|local state|cookies|web data|key[34]\.db|logins\.json|\.env(?:\..*)?|id_rsa|id_ed25519)(?:[\\/]|$)|\.(?:pem|key|pfx|p12|kdbx)$/i;
+  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|credentials?|secrets?|tokens?|vault|sam|security|protect|login data|local state|cookies|web data|key[34]\.db|logins\.json|\.env(?:\..*)?|id_rsa|id_ed25519|id_ecdsa|id_dsa|\.npmrc|\.pypirc|\.netrc|\.git-credentials|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|db_store\.json|confirmations\.json|explorer-approved-roots\.json|app-permissions\.json|app-registry\.json)(?:[\\/]|$)|[\\/]start menu[\\/]programs[\\/]startup(?:[\\/]|$)|\.(?:pem|key|pfx|p12|kdbx|jks|keystore)$/i;
 
 const PROTECTED_SERVICES = new Set([
   'windefend',
@@ -86,6 +90,14 @@ export class PolicyManager {
   constructor(options = {}) {
     this.readRoots = Array.isArray(options.readRoots) ? [...options.readRoots] : [];
     this.writeRoots = Array.isArray(options.writeRoots) ? [...options.writeRoots] : [];
+    this.requireRoots = Boolean(options.requireRoots);
+    this.protectedRoots = Array.isArray(options.protectedRoots)
+      ? [...options.protectedRoots]
+      : [
+          path.join(appConfig.appDataPath, 'storage'),
+          path.join(REPO_ROOT, 'backend'),
+          path.join(REPO_ROOT, 'frontend'),
+        ];
     this.requireModifyConfirmation = Boolean(options.requireModifyConfirmation);
   }
 
@@ -108,6 +120,15 @@ export class PolicyManager {
       };
     }
 
+    // Reject Windows 8.3 short names (~) and environment variable syntax (%) which can evade path filters
+    if (/[~%]/.test(inputPath)) {
+      return {
+        allowed: false,
+        reasonCode: 'DISALLOWED_PATH',
+        message: 'Short 8.3 file names and environment variable placeholders are not permitted.',
+      };
+    }
+
     const resolved = path.win32.resolve(inputPath);
 
     if (SENSITIVE_FILE_PATTERNS.test(resolved)) {
@@ -126,7 +147,15 @@ export class PolicyManager {
       };
     }
 
-    // Check symlink traversal on existing path components when on Windows
+    if (this.protectedRoots.some((root) => root && isInsideRoot(root, resolved))) {
+      return {
+        allowed: false,
+        reasonCode: 'PROTECTED_DIRECTORY',
+        message: 'Access to application code or internal storage directories is denied.',
+      };
+    }
+
+    // Check symlink, realpath containment, and hardlink traversal on existing path components
     if (process.platform === 'win32') {
       let current = path.win32.parse(resolved).root;
       const parts = resolved.slice(current.length).split(/[\\/]/).filter(Boolean);
@@ -139,6 +168,21 @@ export class PolicyManager {
               allowed: false,
               reasonCode: 'DISALLOWED_PATH',
               message: 'Symbolic links are not permitted in tool file paths.',
+            };
+          }
+          if (stat.isFile() && stat.nlink > 1) {
+            return {
+              allowed: false,
+              reasonCode: 'DISALLOWED_PATH',
+              message: 'Hard-linked files are not permitted in tool file paths.',
+            };
+          }
+          const real = fs.realpathSync.native(current);
+          if (real.toLowerCase() !== current.toLowerCase()) {
+            return {
+              allowed: false,
+              reasonCode: 'DISALLOWED_PATH',
+              message: 'Aliased or reparse-point file paths are not permitted.',
             };
           }
         } catch (err) {
@@ -154,6 +198,13 @@ export class PolicyManager {
     }
 
     const roots = write ? this.writeRoots : this.readRoots;
+    if (this.requireRoots && roots.length === 0) {
+      return {
+        allowed: false,
+        reasonCode: 'DISALLOWED_PATH',
+        message: 'No approved workspace or document roots are configured for filesystem access.',
+      };
+    }
     if (roots.length > 0 && !roots.some((root) => isInsideRoot(root, resolved))) {
       return {
         allowed: false,

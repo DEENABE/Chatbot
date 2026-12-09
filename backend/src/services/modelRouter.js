@@ -12,6 +12,14 @@ import {
 } from './gpuProfile.js';
 import { isFeatureEnabled } from '../optimization/config.js';
 import { selectDynamicModelForTask } from '../optimization/ModelRoutingPolicy.js';
+import {
+  AUTO_THINKING_KEY,
+  DEFAULT_THINKING_LEVEL,
+  parseExplicitThinkingLevel,
+  plainModelThinkingLevels,
+  resolveThinkingLevel,
+  thinkingLevelToBoolean,
+} from './thinkingLevel.js';
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const TAG = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
@@ -21,6 +29,9 @@ export const DEFAULT_MODEL_PREFERENCES = Object.freeze({
   keepAlive: '30s',
   contextWindow: 8192,
   thinking: true,
+  thinkingLevel: DEFAULT_THINKING_LEVEL,
+  // Per-model thinking level overrides ({ "auto": "medium", "qwen3.5:9b": "low", "phi4-mini:latest": "high" }).
+  modelThinkingLevels: Object.freeze({}),
   // Explicit per-agent choices ({ "document-intelligence": "some-tag", ... }). Empty = decided automatically.
   agentModels: Object.freeze({}),
 });
@@ -176,13 +187,23 @@ export function modelPreferencesRepository(db = getDb()) {
         .prepare('SELECT preferences FROM model_preferences WHERE user_id=?')
         .get(userId);
       try {
+        const raw = JSON.parse(row?.preferences || '{}');
         const merged = {
           ...DEFAULT_MODEL_PREFERENCES,
-          ...JSON.parse(row?.preferences || '{}'),
+          ...raw,
         };
-        return { ...merged, agentModels: plainAgentModels(merged.agentModels) };
+        const explicitLevel = parseExplicitThinkingLevel(raw?.thinkingLevel);
+        const thinkingLevel =
+          explicitLevel || (raw?.thinking === false ? 'low' : DEFAULT_THINKING_LEVEL);
+        return {
+          ...merged,
+          thinkingLevel,
+          thinking: thinkingLevelToBoolean(thinkingLevel),
+          modelThinkingLevels: plainModelThinkingLevels(merged.modelThinkingLevels),
+          agentModels: plainAgentModels(merged.agentModels),
+        };
       } catch {
-        return { ...DEFAULT_MODEL_PREFERENCES, agentModels: {} };
+        return { ...DEFAULT_MODEL_PREFERENCES, modelThinkingLevels: {}, agentModels: {} };
       }
     },
     save(userId, preferences) {
@@ -205,8 +226,32 @@ export function validateModelPreferences(value, models) {
   const preferences = { ...DEFAULT_MODEL_PREFERENCES, ...value };
   if (!KEEP_ALIVE.has(preferences.keepAlive))
     throw fail('Choose a supported model keep-alive duration.');
-  if (typeof preferences.thinking !== 'boolean')
+  if (Object.hasOwn(value, 'thinking') && typeof value.thinking !== 'boolean')
     throw fail('Thinking must be enabled or disabled.');
+  if (Object.hasOwn(value, 'thinkingLevel')) {
+    const parsedLevel = parseExplicitThinkingLevel(value.thinkingLevel);
+    if (!parsedLevel) throw fail('Thinking level must be low, medium, or high.');
+    preferences.thinkingLevel = parsedLevel;
+    preferences.thinking = thinkingLevelToBoolean(parsedLevel);
+  } else if (Object.hasOwn(value, 'thinking')) {
+    preferences.thinkingLevel = value.thinking ? DEFAULT_THINKING_LEVEL : 'low';
+    preferences.thinking = value.thinking;
+  } else {
+    preferences.thinkingLevel = DEFAULT_THINKING_LEVEL;
+    preferences.thinking = true;
+  }
+  const rawModelLevels = value.modelThinkingLevels ?? {};
+  if (!rawModelLevels || typeof rawModelLevels !== 'object' || Array.isArray(rawModelLevels))
+    throw fail('Invalid model settings.');
+  const modelThinkingLevels = {};
+  for (const [key, rawLevel] of Object.entries(rawModelLevels)) {
+    if (key !== AUTO_THINKING_KEY && !TAG.test(key)) throw fail('Invalid model settings.');
+    if (rawLevel === '' || rawLevel == null) continue;
+    const parsed = parseExplicitThinkingLevel(rawLevel);
+    if (!parsed) throw fail('Thinking level must be low, medium, or high.');
+    modelThinkingLevels[key] = parsed;
+  }
+  preferences.modelThinkingLevels = modelThinkingLevels;
   if (
     !Number.isSafeInteger(preferences.contextWindow) ||
     preferences.contextWindow < 2048 ||
@@ -284,6 +329,7 @@ export function selectModelRoute({
   complexity = null,
   willMerge = false,
   isTeaching = false,
+  thinkingLevel = null,
   totalMemory = os.totalmem(),
   freeMemory = os.freemem(),
   hardware,
@@ -327,6 +373,16 @@ export function selectModelRoute({
   // Always verified against fitting local installed models.
   const keepSpecialistHint =
     specialistHinted && !['os-control', 'software-install'].includes(agent?.id);
+  const pinnedRouteModel =
+    preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] || '';
+  const agentPin = agent ? preferences.agentModels?.[agent.id] || '' : '';
+  const isAutoSelection = !agentPin && !pinnedRouteModel && !requestedModel;
+  const preRouteThinkingLevel = resolveThinkingLevel({
+    preferences,
+    modelId: agentPin || pinnedRouteModel || requestedModel || '',
+    requestedLevel: thinkingLevel,
+    automatic: isAutoSelection,
+  });
   const dynamicPick =
     isFeatureEnabled('modelRouter') &&
     !keepSpecialistHint &&
@@ -337,8 +393,9 @@ export function selectModelRoute({
           complexity: complexity || 'NORMAL',
           hasTools: route === 'windows',
           hasImages,
-          willMerge,
+          willMerge: willMerge && preRouteThinkingLevel !== 'low',
           isTeaching,
+          thinkingLevel: preRouteThinkingLevel,
           agentId: agent?.id || null,
         })
       : null;
@@ -347,11 +404,7 @@ export function selectModelRoute({
     (route === 'general' && !hasImages && !specialistHinted
       ? fitting.find((item) => defaultChatRank(item) === 0)?.id || ''
       : '');
-  const routePin =
-    preferences[route === 'windows' ? 'windowsModel' : 'generalModel'] ||
-    requestedModel ||
-    defaultPin;
-  const agentPin = agent ? preferences.agentModels?.[agent.id] || '' : '';
+  const routePin = pinnedRouteModel || requestedModel || defaultPin;
   // Explicit choices win, most specific first: the agent's own pin, then the General / Windows model.
   const pins = [agentPin, routePin].filter(Boolean);
   const desired = pins[0];
@@ -377,7 +430,7 @@ export function selectModelRoute({
   // instructions poorly and refuses ordinary requests, so it ranks after general models. When reasoning is on, a
   // model that declares thinking is preferred next. Neither rule can make an ineligible model eligible.
   const thinkingRank = (item) =>
-    preferences.thinking !== false && item.capabilities.includes('thinking') ? 0 : 1;
+    preRouteThinkingLevel !== 'low' && item.capabilities.includes('thinking') ? 0 : 1;
   // Prefer the agent's recommended families (when any is installed AND declares the needed capabilities), then
   // discovered Qwen capabilities, then the smallest local completion model. Never assume a tag exists.
   const ranked = [...fitting].sort(
@@ -442,6 +495,13 @@ export function selectModelRoute({
     generalCandidates.find((item) => item.id === preferences.generalModel) || generalCandidates[0];
   const resourceFallback =
     desired && eligible.some((item) => matches(item, desired) && !withinBudget(item));
+  const isPinnedSelection = source === 'pinned' || source === 'pinned-agent';
+  const resolvedThinkingLevel = resolveThinkingLevel({
+    preferences,
+    modelId: selected.id,
+    requestedLevel: thinkingLevel,
+    automatic: !isPinnedSelection,
+  });
   // Disk size is not a VRAM estimate. Report actual host memory and use short residency by default.
   return {
     route,
@@ -468,7 +528,8 @@ export function selectModelRoute({
     modelLayers: selected.layers || null,
     kvBytesPerToken: selected.kvBytesPerToken || null,
     capabilities: selected.capabilities,
-    thinking: preferences.thinking !== false,
+    thinkingLevel: resolvedThinkingLevel,
+    thinking: thinkingLevelToBoolean(resolvedThinkingLevel),
     // Agent routing (additive): which agent asked, how the model was chosen, and the next-best eligible model.
     agentId: agent?.id || null,
     selection: source,

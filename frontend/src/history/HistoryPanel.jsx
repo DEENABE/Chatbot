@@ -100,7 +100,7 @@ function InlineEditor({ initial = '', placeholder, onSubmit, onCancel, label }) 
             onCancel();
           }
         }}
-        className="min-w-0 flex-1 rounded-md border border-white/10 bg-black/30 px-2 py-1 text-xs text-white outline-none focus:border-white/30"
+        className="min-w-0 flex-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-input)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-indigo)]"
       />
       <button type="submit" className={iconButton} aria-label="Save">
         <Check size={13} />
@@ -136,8 +136,8 @@ function ChatItem({ chat, active, folders, accent, onOpen, nested = false, onArc
     <div
       className={`group flex items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors ${nested ? 'ml-4' : ''}`}
       style={{
-        borderColor: active ? `${accent}45` : 'rgba(255,255,255,0.04)',
-        background: active ? `${accent}10` : 'rgba(255,255,255,0.015)',
+        borderColor: active ? `${accent}55` : 'var(--border-subtle)',
+        background: active ? `${accent}14` : 'var(--bg-surface)',
       }}
     >
       <MessageSquare size={14} className="shrink-0 text-stone-500" />
@@ -463,7 +463,7 @@ export default function HistoryPanel() {
         </div>
 
         {creatingFolder && (
-          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-2.5">
+          <div className="ch-surface rounded-xl p-2.5">
             <InlineEditor
               label="New folder name"
               placeholder="Folder name"
@@ -478,14 +478,14 @@ export default function HistoryPanel() {
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[180px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-600" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search titles and messages…"
               aria-label="Search history"
-              className="w-full rounded-xl border border-white/[0.06] bg-[#09090a]/50 py-2 pl-8 pr-3 text-xs text-stone-200 outline-none placeholder:text-stone-600 focus:border-white/20"
+              className="w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-input)] py-2 pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent-indigo)]"
             />
           </div>
           <div className="flex gap-1" role="group" aria-label="Filter conversations">
@@ -495,7 +495,11 @@ export default function HistoryPanel() {
                 type="button"
                 aria-pressed={filter === item.id}
                 onClick={() => setFilter(item.id)}
-                className={`rounded-lg px-3 py-2 text-xs transition-colors ${filter === item.id ? 'bg-white/10 text-white' : 'text-stone-500 hover:text-white'}`}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  filter === item.id
+                    ? 'app-pill-active text-[var(--accent-indigo)]'
+                    : 'text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                }`}
               >
                 {item.label}
               </button>
@@ -504,16 +508,16 @@ export default function HistoryPanel() {
         </div>
 
         {conversations.length === 0 && (
-          <div className="rounded-2xl border border-white/[0.05] bg-[#121214]/30 p-8 text-center">
-            <MessageSquare size={24} className="mx-auto mb-2 text-stone-700" />
-            <div className="text-xs font-medium text-stone-400">
+          <div className="ch-surface rounded-2xl p-8 text-center">
+            <MessageSquare size={24} className="mx-auto mb-2 text-[var(--text-faint)]" />
+            <div className="text-xs font-medium text-[var(--text-muted)]">
               {isHistoryLoading ? 'Loading conversations…' : 'No conversations yet'}
             </div>
             {!isHistoryLoading && (
               <button
                 type="button"
                 onClick={startNewChat}
-                className="mt-3 rounded-lg border border-white/10 px-3 py-2 text-xs text-stone-300 hover:bg-white/10"
+                className="app-pill mt-3 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer"
               >
                 Start a chat
               </button>

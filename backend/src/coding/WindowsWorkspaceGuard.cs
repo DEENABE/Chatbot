@@ -37,7 +37,7 @@ namespace ChanakyaCoding {
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetFilePointerEx(SafeFileHandle file, long distance, out long position, uint method);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetEndOfFile(SafeFileHandle file);
     static readonly Regex Device = new Regex(@"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", RegexOptions.IgnoreCase);
-    static readonly Regex Sensitive = new Regex(@"^(?:\.git|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.codex|\.agents|\.chanakya-.*|\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|id_rsa|id_ed25519)$|\.(?:pem|key|pfx|p12|kdbx)$", RegexOptions.IgnoreCase);
+    static readonly Regex Sensitive = new Regex(@"^(?:\.git|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.codex|\.agents|\.chanakya-.*|\.env(?:\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|id_rsa|id_ed25519|id_ecdsa|id_dsa|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|db_store\.json|confirmations\.json)$|\.(?:pem|key|pfx|p12|kdbx|jks|keystore)$", RegexOptions.IgnoreCase);
     sealed class Failure : Exception { public string Code; public Failure(string code, string message) : base(message) { Code = code; } }
     static Failure Fail(string code, string message) { return new Failure(code, message); }
     static Failure NativeFailure(string operation) {

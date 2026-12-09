@@ -433,7 +433,32 @@ test('ModelRoutingPolicy routes by complexity/intent and falls back cleanly', ()
   process.env.OPT_MODEL_NORMAL = 'qwen3:14b';
   process.env.OPT_MODEL_TEACHING = 'qwen3:14b';
   process.env.OPT_MODEL_COMPLEX = 'deepseek-r1:14b';
+  const previousSimpleTier = process.env.OPT_TEACHING_SIMPLE_TIER;
+  const previousSimpleModel = process.env.OPT_MODEL_SIMPLE;
+  process.env.OPT_TEACHING_SIMPLE_TIER = 'teaching';
   try {
+    // OPT_TEACHING_SIMPLE_TIER=fast keeps SIMPLE teaching on the fast tier; NORMAL teaching still uses the 14B teacher.
+    process.env.OPT_TEACHING_SIMPLE_TIER = 'fast';
+    process.env.OPT_MODEL_SIMPLE = 'qwen3:8b';
+    assert.equal(
+      selectDynamicModelForTask({
+        models: with14b,
+        intent: CANONICAL_INTENTS.GENERAL_QA,
+        complexity: COMPLEXITY_LEVELS.SIMPLE,
+        isTeaching: true,
+      })?.model,
+      'qwen3:8b',
+    );
+    assert.equal(
+      selectDynamicModelForTask({
+        models: with14b,
+        intent: CANONICAL_INTENTS.GENERAL_QA,
+        complexity: COMPLEXITY_LEVELS.NORMAL,
+        isTeaching: true,
+      })?.model,
+      'qwen3:14b',
+    );
+    process.env.OPT_TEACHING_SIMPLE_TIER = 'teaching';
     assert.equal(
       selectDynamicModelForTask({
         models: with14b,
@@ -457,6 +482,10 @@ test('ModelRoutingPolicy routes by complexity/intent and falls back cleanly', ()
     delete process.env.OPT_MODEL_NORMAL;
     delete process.env.OPT_MODEL_TEACHING;
     delete process.env.OPT_MODEL_COMPLEX;
+    if (previousSimpleModel === undefined) delete process.env.OPT_MODEL_SIMPLE;
+    else process.env.OPT_MODEL_SIMPLE = previousSimpleModel;
+    if (previousSimpleTier === undefined) delete process.env.OPT_TEACHING_SIMPLE_TIER;
+    else process.env.OPT_TEACHING_SIMPLE_TIER = previousSimpleTier;
   }
 
   // Explicit user pin still wins in selectModelRoute

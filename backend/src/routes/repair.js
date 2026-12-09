@@ -94,13 +94,13 @@ repairRouter.post('/', memoryRequest, async (request, response) => {
   )
     return response.status(400).json({ error: 'Invalid repair conversation identity.' });
   let boundedMaxSteps;
+  let result;
   try {
     if (conversationId)
       await appendHistory(
         { conversationId, role: 'user', content: goal.trim(), userMessageId },
         request.userId,
       );
-    let result;
     boundedMaxSteps = boundedInt(maxSteps, 'maxSteps', {
       min: 1,
       max: MAX_STEPS_CEILING,
@@ -116,7 +116,11 @@ repairRouter.post('/', memoryRequest, async (request, response) => {
   response.setHeader('X-Accel-Buffering', 'no');
 
   const signal = executionRequestSignal(request, response);
-  const send = (event) => response.write(`${JSON.stringify(event)}\n`);
+  const send = (event) => {
+    if (!response.writableEnded && !response.destroyed) {
+      response.write(`${JSON.stringify(event)}\n`);
+    }
+  };
 
   try {
     const options = {
@@ -151,8 +155,13 @@ repairRouter.post('/', memoryRequest, async (request, response) => {
         request.userId,
       );
   } catch (error) {
-    send({ type: 'error', payload: { message: error.message } });
+    console.error(`[${request.id || '-'}] repair route error:`, error);
+    const safeMsg =
+      Number.isInteger(error?.status) && error.status >= 400 && error.status < 500
+        ? error.message
+        : 'Repair workflow failed.';
+    send({ type: 'error', payload: { message: safeMsg } });
   } finally {
-    response.end();
+    if (!response.writableEnded) response.end();
   }
 });

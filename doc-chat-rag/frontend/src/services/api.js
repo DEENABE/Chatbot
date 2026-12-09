@@ -193,6 +193,8 @@ export async function streamChat(
 
 // Auth API calls
 export const auth = {
+  // { organizationSignIn, selfRegistration, loginHint }: company sign-in hides Register.
+  options: () => api.get('/auth/options'),
   login: (credentials) => api.post('/auth/login', credentials),
   register: (userData) => api.post('/auth/register', userData),
   logout: () => api.post('/auth/logout'),

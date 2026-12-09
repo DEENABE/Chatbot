@@ -10,7 +10,7 @@ export class CommandExecutionService {
     signal?.throwIfAborted();
     if (
       !/^[A-Za-z0-9._+-]{1,100}$/.test(params.executable) ||
-      /^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32)(?:\.exe)?$/i.test(
+      /^(?:cmd|powershell|pwsh|wscript|cscript|mshta|rundll32|regsvr32|msiexec|wsl|bash|sh)(?:\.exe)?$/i.test(
         params.executable,
       )
     )
@@ -19,13 +19,21 @@ export class CommandExecutionService {
         'Shells, elevation and OS administration are not coding executables.',
         403,
       );
-    if (params.args.some((a) => /[\0\r\n]/.test(a)) || /\.(?:cmd|bat)$/i.test(params.executable))
-      throw fail('COMMAND_DENIED', 'Unsupported command wrapper or arguments.', 403);
     if (
-      /^(?:npm|pnpm|yarn|pip|pip3|uv|cargo|dotnet|go)$/i.test(params.executable) &&
-      params.args.some((a) =>
-        /^(?:install|add|update|upgrade|restore|download|publish|push|login)$/i.test(a),
-      )
+      params.args.some((a) => /[\0\r\n]/.test(a)) ||
+      /\.(?:cmd|bat|vbs|vbe|ps1|psm1|js|jse|wsf|wsh)$/i.test(params.executable)
+    )
+      throw fail('COMMAND_DENIED', 'Unsupported command wrapper or arguments.', 403);
+    const baseExecutable = params.executable.replace(/\.exe$/i, '');
+    if (
+      /^(?:npm|npx|pnpm|yarn|pip|pip3|uv|uvx|cargo|dotnet|go)$/i.test(baseExecutable) &&
+      (/^(?:npx|uvx)$/i.test(baseExecutable) ||
+        params.args.length === 0 ||
+        params.args.some((a) =>
+          /^(?:i|ci|install|add|update|upgrade|restore|download|publish|push|login|get|fetch|sync|run)$/i.test(
+            a,
+          ),
+        ))
     )
       throw fail(
         'DEPENDENCY_INSTALL_BLOCKED',

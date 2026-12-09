@@ -417,6 +417,8 @@ export class ProjectRuntime {
           for (const [name, version] of Object.entries({
             ...manifest.dependencies,
             ...manifest.devDependencies,
+            ...manifest.optionalDependencies,
+            ...manifest.peerDependencies,
           }))
             if (
               !npmPackage.test(name) ||
@@ -427,6 +429,21 @@ export class ProjectRuntime {
                 'PACKAGE_SPEC_DENIED',
                 'The manifest contains a dependency outside named registry packages.',
               );
+          const checkOverrides = (obj) => {
+            if (!obj || typeof obj !== 'object') return;
+            for (const value of Object.values(obj)) {
+              if (typeof value === 'string') {
+                if (/(?:https?:|git[+:]|file:|link:|[\\/])/.test(value))
+                  throw fail(
+                    'PACKAGE_SPEC_DENIED',
+                    'The manifest contains an override outside named registry packages.',
+                  );
+              } else if (value && typeof value === 'object') {
+                checkOverrides(value);
+              }
+            }
+          };
+          checkOverrides(manifest.overrides);
         }
         plan.args = [
           runtimes.npm.path,
@@ -555,13 +572,24 @@ export class ProjectRuntime {
       plan.display = [commandName, ...params.args].join(' ');
       plan.toolchain = toolchain;
       // Bind approval to the project manifest when there is one.
-      const manifest = { cargo: 'Cargo.toml', go: 'go.mod', mvn: 'pom.xml' }[commandName];
-      if (manifest) {
-        try {
-          const file = await context.files.read({ path: path.posix.join(cwdRelative, manifest) });
-          plan.observedFiles.push({ path: file.path, version: file.version });
-        } catch (error) {
-          if (!['FILE_NOT_FOUND', 'ENOENT'].includes(error.code)) throw error;
+      const manifestCandidates = {
+        cargo: ['Cargo.toml'],
+        go: ['go.mod'],
+        mvn: ['pom.xml'],
+        gradle: ['build.gradle.kts', 'build.gradle'],
+        cmake: ['CMakeLists.txt'],
+        conan: ['conanfile.py', 'conanfile.txt'],
+        'mingw32-make': ['Makefile'],
+      }[commandName];
+      if (manifestCandidates) {
+        for (const manifest of manifestCandidates) {
+          try {
+            const file = await context.files.read({ path: path.posix.join(cwdRelative, manifest) });
+            plan.observedFiles.push({ path: file.path, version: file.version });
+            break;
+          } catch (error) {
+            if (!['FILE_NOT_FOUND', 'ENOENT'].includes(error.code)) throw error;
+          }
         }
       }
     } else {
@@ -577,17 +605,47 @@ export class ProjectRuntime {
       plan.executable = runtime === 'npm' ? runtimes.node.path : runtimes[runtime].path;
       if (params.args.some((arg) => /[\x00\r\n]/.test(arg)))
         throw fail('COMMAND_DENIED', 'Command arguments cannot contain control characters.');
-      if (runtime === 'npm' && !['run', 'test', 'start'].includes(params.args[0]))
-        throw fail(
-          'COMMAND_DENIED',
-          'Use deps.install for packages. npm commands support run, test and start.',
-        );
-      if (
-        runtime === 'python' &&
-        params.args[0] === '-m' &&
-        ['pip', 'ensurepip', 'venv'].includes(params.args[1])
-      )
-        throw fail('COMMAND_DENIED', 'Use deps.install to install Python packages.');
+      if (runtime === 'npm') {
+        if (!['run', 'test', 'start'].includes(params.args[0]))
+          throw fail(
+            'COMMAND_DENIED',
+            'Use deps.install for packages. npm commands support run, test and start.',
+          );
+        // Reject npm CLI flags before `--` that could override --prefix, --script-shell, --userconfig, or --workspaces.
+        const sepIdx = params.args.indexOf('--');
+        const npmOwnArgs = sepIdx === -1 ? params.args.slice(1) : params.args.slice(1, sepIdx);
+        const startCheckIdx = params.args[0] === 'run' ? 1 : 0;
+        if (npmOwnArgs.slice(startCheckIdx).some((arg) => arg.startsWith('-')))
+          throw fail(
+            'COMMAND_DENIED',
+            'Pass script arguments after "--". Direct npm configuration flags are not allowed.',
+          );
+        if (params.args[0] === 'run' && (!params.args[1] || params.args[1].startsWith('-')))
+          throw fail('COMMAND_DENIED', 'Provide a script name for npm run.');
+      }
+      if (runtime === 'python') {
+        for (let i = 0; i < params.args.length; i++) {
+          const a = params.args[i];
+          if (
+            (a === '-m' && /^(?:pip|ensurepip|venv)$/i.test(params.args[i + 1] || '')) ||
+            /^-m(?:pip|ensurepip|venv)$/i.test(a)
+          )
+            throw fail('COMMAND_DENIED', 'Use deps.install to install Python packages.');
+        }
+      }
+      if (runtime === 'node') {
+        if (
+          params.args.some((a) =>
+            /^--(?:env-file|require|import|loader|experimental-loader|conditions)(?:=|$)|^-r$/i.test(
+              a,
+            ),
+          )
+        )
+          throw fail(
+            'COMMAND_DENIED',
+            'Node preload and environment-file flags are not allowed in project commands.',
+          );
+      }
       plan.args =
         runtime === 'npm'
           ? [runtimes.npm.path, '--prefix', cwd, '--workspaces=false', ...params.args]
@@ -705,21 +763,24 @@ export class ProjectRuntime {
   }
   /** psql meta-commands can run programs, so scripts containing them are refused. */
   async checkPsqlScript(argv, cwdRelative, context, plan) {
-    const at = argv.indexOf('-f');
-    if (at < 0) return;
-    const file = await context.files.read({
-      path: codingWorkspacePath(
-        path.posix.join(cwdRelative, argv[at + 1].replace(/\\/g, '/')),
-        context.root,
-      ),
-    });
-    if (PSQL_FILE_DENIED.test(file.content))
-      throw fail(
-        'COMMAND_DENIED',
-        'The SQL script uses a psql meta-command that can run programs or write files; remove it.',
-        403,
-      );
-    plan.observedFiles.push({ path: file.path, version: file.version });
+    for (let i = 0; i < argv.length; i++) {
+      if (argv[i] !== '-f' && argv[i] !== '--file') continue;
+      const target = argv[i + 1];
+      if (!target) continue;
+      const file = await context.files.read({
+        path: codingWorkspacePath(
+          path.posix.join(cwdRelative, target.replace(/\\/g, '/')),
+          context.root,
+        ),
+      });
+      if (PSQL_FILE_DENIED.test(file.content))
+        throw fail(
+          'COMMAND_DENIED',
+          'The SQL script uses a psql meta-command that can run programs or write files; remove it.',
+          403,
+        );
+      plan.observedFiles.push({ path: file.path, version: file.version });
+    }
   }
   async initialize(plan) {
     await fs.mkdir(path.join(this.storage, 'bin'), { recursive: true });
@@ -810,7 +871,7 @@ export class ProjectRuntime {
           ',FileProtocolHandler',
         url,
       ],
-      { windowsHide: true, timeout: 10000 },
+      { windowsHide: true, timeout: 10000, env: this.environment() },
     );
     return { opened: true, previewUrl: url };
   }

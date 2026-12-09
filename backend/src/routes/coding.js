@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.js';
 import { CodingAgentService } from '../coding/CodingAgentService.js';
 import { askLimiter } from '../middleware/rateLimiter.js';
@@ -11,7 +12,16 @@ export function createCodingRouter({
   createProject = createProjectWorkspace,
 } = {}) {
   const router = Router();
+  const codingOpsLimit = rateLimit({
+    windowMs: 60 * 1000,
+    max: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req) => req.userId || req.ip,
+    message: { error: 'Too many coding workspace requests. Slow down and try again.' },
+  });
   router.use(auth);
+  router.use(codingOpsLimit);
   const handle = (fn) => async (req, res, next) => {
     try {
       res.setHeader('Cache-Control', 'no-store');

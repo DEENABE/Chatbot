@@ -201,13 +201,19 @@ async function archiveKind(filePath) {
   }
 }
 
-/** `tar -tv` lines → entry count and declared expanded size; rejects links. */
+/** `tar -tv` lines → entry count and declared expanded size; rejects links and unparseable lines. */
 export function parseListing(stdout) {
   let entries = 0;
   let expanded = 0;
-  for (const line of String(stdout).split(/\r?\n/)) {
+  for (const rawLine of String(stdout).split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
+    if (!line.trim()) continue;
     const m = line.match(/^([-dlhbcps?])\S*\s+\S+\s+\S+\s+\S+\s+(\d+)\s/);
-    if (!m) continue;
+    if (!m) {
+      throw new ValidationError(
+        'The archive listing contains an unrecognized entry format and was not opened for safety.',
+      );
+    }
     entries++;
     if (m[1] === 'l' || m[1] === 'h' || / (?:->|link to) /.test(line))
       throw new ValidationError('The archive contains links, which are not opened for safety.');
@@ -233,7 +239,8 @@ function assertWithinLimits({ entries, expanded }) {
     );
 }
 
-async function extractWithTool(tool, archivePath, dir, signal) {
+async function extractWithTool(tool, archivePath, dir, signal, maxBytes = ARCHIVE_LIMITS.maxExpandedBytes) {
+  const budget = Math.min(ARCHIVE_LIMITS.maxExpandedBytes, Math.max(0, maxBytes));
   const listing = await run(tool, ['-tvf', archivePath], { signal, timeoutMs: 60_000 });
   if (listing.code !== 0)
     throw new ValidationError(
@@ -241,16 +248,21 @@ async function extractWithTool(tool, archivePath, dir, signal) {
         ? 'Password-protected archives are not supported. Extract it and upload the files.'
         : 'The archive is damaged or in an unsupported variant and could not be opened.',
     );
-  assertWithinLimits(parseListing(listing.stdout));
+  const parsed = parseListing(listing.stdout);
+  assertWithinLimits(parsed);
+  if (parsed.expanded > budget)
+    throw new ValidationError(
+      `The archive expands to more than ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB — too large to open safely.`,
+    );
   // Declared sizes can lie: watch the real bytes written and stop extraction past the limit.
   const stop = new AbortController();
   let overflow = false;
   const watch = setInterval(async () => {
-    if ((await folderBytes(dir)) > ARCHIVE_LIMITS.maxExpandedBytes) {
+    if ((await folderBytes(dir)) > budget) {
       overflow = true;
       stop.abort(new ValidationError('size limit'));
     }
-  }, 500);
+  }, 200);
   let result;
   try {
     result = await run(tool, ['-xf', archivePath, '-C', dir], {
@@ -265,7 +277,7 @@ async function extractWithTool(tool, archivePath, dir, signal) {
   } finally {
     clearInterval(watch);
   }
-  if ((await folderBytes(dir)) > ARCHIVE_LIMITS.maxExpandedBytes)
+  if ((await folderBytes(dir)) > budget)
     throw new ValidationError(
       `The archive expands to more than ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB — too large to open safely.`,
     );
@@ -280,7 +292,8 @@ async function extractWithTool(tool, archivePath, dir, signal) {
       ];
 }
 
-async function extractZipInMemory(archivePath, dir, size) {
+async function extractZipInMemory(archivePath, dir, size, maxBytes = ARCHIVE_LIMITS.maxExpandedBytes) {
+  const budget = Math.min(ARCHIVE_LIMITS.maxExpandedBytes, Math.max(0, maxBytes));
   if (size > ARCHIVE_LIMITS.maxInMemoryZipBytes)
     throw new ValidationError(
       'Large ZIP files need libarchive (bsdtar / Windows tar.exe), which was not found on this computer.',
@@ -295,14 +308,38 @@ async function extractZipInMemory(archivePath, dir, size) {
   // JSZip exposes the central-directory size; checked before anything is inflated.
   const expanded = files.reduce((n, entry) => n + (entry._data?.uncompressedSize || 0), 0);
   assertWithinLimits({ entries: files.length, expanded });
+  let writtenBytes = 0;
+  const resolvedDir = path.resolve(dir);
   for (const entry of files) {
     const name = entry.name.replace(/\\/g, '/');
-    if (name.startsWith('/') || /^[a-z]:/i.test(name) || name.split('/').includes('..'))
+    if (name.startsWith('/') || /^[a-z]:/i.test(name) || name.split('/').includes('..') || unsafeEntryName(name))
       throw new ValidationError('The archive contains an unsafe file path.');
     if ((entry.unixPermissions & 0o170000) === 0o120000) continue; // symlink
-    const target = path.join(dir, ...name.split('/'));
+    const target = path.resolve(resolvedDir, ...name.split('/'));
+    const rel = path.relative(resolvedDir, target);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel))
+      throw new ValidationError('The archive contains an unsafe file path.');
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, await entry.async('nodebuffer'));
+    // Stream-inflate with a hard byte counter so spoofed central-directory sizes cannot OOM or fill disk.
+    const chunks = [];
+    await new Promise((resolve, reject) => {
+      const stream = entry.nodeStream('nodebuffer');
+      stream.on('data', (chunk) => {
+        writtenBytes += chunk.length;
+        if (writtenBytes > budget) {
+          stream.destroy(
+            new ValidationError(
+              `The archive expanded past ${Math.round(ARCHIVE_LIMITS.maxExpandedBytes / 1048576)} MB while opening. It was not opened.`,
+            ),
+          );
+          return;
+        }
+        chunks.push(chunk);
+      });
+      stream.on('error', reject);
+      stream.on('end', resolve);
+    });
+    await fs.writeFile(target, Buffer.concat(chunks));
   }
   return [];
 }
@@ -335,9 +372,10 @@ async function expandSingleLayer(file, dir, { signal, remainingBytes } = {}) {
   if (kind === 'zip') await inspectZipDirectory(file.path);
 
   const tool = await findArchiveTool();
+  const budget = remainingBytes ?? ARCHIVE_LIMITS.maxExpandedBytes;
   let warnings;
-  if (tool) warnings = await extractWithTool(tool, file.path, dir, signal);
-  else if (kind === 'zip') warnings = await extractZipInMemory(file.path, dir, stat.size);
+  if (tool) warnings = await extractWithTool(tool, file.path, dir, signal, budget);
+  else if (kind === 'zip') warnings = await extractZipInMemory(file.path, dir, stat.size, budget);
   else
     throw new ValidationError(
       'RAR files need libarchive (Windows 10+ tar.exe or bsdtar), which was not found on this computer.',

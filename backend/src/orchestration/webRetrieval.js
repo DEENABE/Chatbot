@@ -12,6 +12,8 @@
  * most relevant chunks within WEB_MAX_CONTEXT_CHARS, each with its source metadata.
  */
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { getOrchestrationConfig } from './config.js';
 import { overlapScore, terms } from './context.js';
@@ -95,10 +97,39 @@ export function validateSources(results = [], cfg = getOrchestrationConfig()) {
 }
 
 // ---- SSRF guard -------------------------------------------------------------------------------------------------
+function expandIpv6Groups(ip) {
+  const clean = ip.split('%')[0].toLowerCase();
+  const parts = clean.split('::');
+  if (parts.length > 2) return null;
+  const parseHalf = (half) => {
+    if (!half) return [];
+    const tokens = half.split(':');
+    const out = [];
+    for (const tok of tokens) {
+      if (tok.includes('.')) {
+        if (!net.isIPv4(tok)) return null;
+        const octets = tok.split('.').map(Number);
+        out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
+        out.push(parseInt(tok, 16));
+      }
+    }
+    return out;
+  };
+  const left = parseHalf(parts[0]);
+  const right = parts.length === 2 ? parseHalf(parts[1]) : [];
+  if (!left || !right) return null;
+  if (parts.length === 1) return left.length === 8 ? left : null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0) return null;
+  return [...left, ...new Array(missing).fill(0), ...right];
+}
+
 export function isPrivateAddress(address) {
-  const ip = String(address || '');
+  const ip = String(address || '').trim();
   if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
+    const [a, b, c] = ip.split('.').map(Number);
     return (
       a === 10 ||
       a === 127 ||
@@ -107,13 +138,38 @@ export function isPrivateAddress(address) {
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
       (a === 100 && b >= 64 && b <= 127) ||
+      (a === 192 && b === 0 && c === 0) ||
+      (a === 192 && b === 0 && c === 2) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113) ||
       a >= 224
     );
   }
   if (net.isIPv6(ip)) {
-    const v = ip.toLowerCase();
-    if (v.startsWith('::ffff:')) return isPrivateAddress(v.slice(7));
-    return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
+    const groups = expandIpv6Groups(ip);
+    if (!groups) return true;
+    const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
+    // :: and ::1 (unspecified / loopback)
+    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0 && g6 === 0 && g7 <= 1)
+      return true;
+    // ::ffff:0:0/96 (IPv4-mapped) and ::ffff:0:0:0/96 (IPv4-translated)
+    if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && (g4 === 0 || g4 === 0xffff) && (g5 === 0xffff || g5 === 0)) {
+      const v4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
+      if (g5 === 0xffff || (g4 === 0xffff && g5 === 0)) return isPrivateAddress(v4);
+    }
+    // 64:ff9b::/96 (NAT64) & 64:ff9b:1::/48
+    if (g0 === 0x0064 && g1 === 0xff9b) return true;
+    // 100::/64 (discard), 2001:db8::/32 (documentation), 2002::/16 (6to4)
+    if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
+    if (g0 === 0x2001 && g1 === 0x0db8) return true;
+    if (g0 === 0x2002) return true;
+    // fc00::/7 (ULA), fe80::/10 (link-local fe80..febf), fec0::/10 (site-local), ff00::/8 (multicast)
+    if ((g0 & 0xfe00) === 0xfc00) return true;
+    if ((g0 & 0xffc0) === 0xfe80) return true;
+    if ((g0 & 0xffc0) === 0xfec0) return true;
+    if ((g0 & 0xff00) === 0xff00) return true;
+    return false;
   }
   return true;
 }
@@ -122,9 +178,16 @@ async function assertPublicUrl(raw, lookup) {
   const url = new URL(raw);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('blocked URL');
   const host = url.hostname.replace(/^\[|\]$/g, '');
-  const addresses = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  const addresses = net.isIP(host)
+    ? [{ address: host, family: net.isIP(host) }]
+    : await lookup(host, { all: true });
   if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw new Error('blocked non-public address');
-  return url;
+  const pinned = addresses[0];
+  return {
+    url,
+    pinnedAddress: pinned.address,
+    pinnedFamily: pinned.family || net.isIP(pinned.address) || 4,
+  };
 }
 
 // ---- extraction / chunking --------------------------------------------------------------------------------------
@@ -206,23 +269,89 @@ async function readLimited(response, maxBytes) {
   return out;
 }
 
+function pinnedRequest(url, { pinnedAddress, pinnedFamily, signal, headers, maxBytes }) {
+  return new Promise((resolve, reject) => {
+    const mod = url.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      url,
+      {
+        method: 'GET',
+        headers,
+        signal,
+        lookup: (_hostname, _opts, cb) => cb(null, pinnedAddress, pinnedFamily),
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        const location = res.headers.location || null;
+        const contentType = String(res.headers['content-type'] || '');
+        if (status >= 300 && status < 400 && location) {
+          res.resume();
+          return resolve({ status, location, contentType, body: '' });
+        }
+        const chunks = [];
+        let bytes = 0;
+        res.on('data', (chunk) => {
+          if (bytes < maxBytes) {
+            const slice = chunk.subarray(0, maxBytes - bytes);
+            chunks.push(slice);
+            bytes += slice.length;
+          }
+          if (bytes >= maxBytes) res.destroy();
+        });
+        res.on('end', () =>
+          resolve({ status, location, contentType, body: Buffer.concat(chunks).toString('utf8') }),
+        );
+        res.on('close', () =>
+          resolve({ status, location, contentType, body: Buffer.concat(chunks).toString('utf8') }),
+        );
+        res.on('error', reject);
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 async function fetchPage(rawUrl, { cfg, signal, fetchImpl, lookup }) {
-  let url = await assertPublicUrl(rawUrl, lookup);
+  let target = await assertPublicUrl(rawUrl, lookup);
+  const reqHeaders = {
+    'User-Agent': 'LocalAssistant/1.0 (+offline-first desktop app)',
+    Accept: 'text/html,text/plain;q=0.9',
+  };
   for (let hop = 0; hop < 4; hop++) {
     const timeout = AbortSignal.timeout(cfg.web.fetchTimeoutMs);
-    const response = await fetchImpl(url, {
+    const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    // When using default fetch, pin the validated IP directly in node:http(s) to prevent DNS rebinding TOCTOU.
+    if (fetchImpl === fetch) {
+      const res = await pinnedRequest(target.url, {
+        pinnedAddress: target.pinnedAddress,
+        pinnedFamily: target.pinnedFamily,
+        signal: combinedSignal,
+        headers: reqHeaders,
+        maxBytes: cfg.web.maxBytes,
+      });
+      if (res.status >= 300 && res.status < 400 && res.location) {
+        target = await assertPublicUrl(new URL(res.location, target.url).toString(), lookup);
+        continue;
+      }
+      if (res.status < 200 || res.status >= 300) throw new Error(`HTTP ${res.status}`);
+      if (!/text\/html|text\/plain|application\/xhtml/i.test(res.contentType))
+        throw new Error('unsupported content type');
+      return { url: target.url.toString(), body: res.body, type: res.contentType };
+    }
+    const response = await fetchImpl(target.url, {
       redirect: 'manual',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { 'User-Agent': 'LocalAssistant/1.0 (+offline-first desktop app)', Accept: 'text/html,text/plain;q=0.9' },
+      signal: combinedSignal,
+      headers: reqHeaders,
     });
     if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
-      url = await assertPublicUrl(new URL(response.headers.get('location'), url).toString(), lookup);
+      target = await assertPublicUrl(new URL(response.headers.get('location'), target.url).toString(), lookup);
       continue;
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const type = String(response.headers.get('content-type') || '');
     if (!/text\/html|text\/plain|application\/xhtml/i.test(type)) throw new Error('unsupported content type');
-    return { url: url.toString(), body: await readLimited(response, cfg.web.maxBytes), type };
+    return { url: target.url.toString(), body: await readLimited(response, cfg.web.maxBytes), type };
   }
   throw new Error('too many redirects');
 }

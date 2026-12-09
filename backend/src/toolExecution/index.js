@@ -83,10 +83,19 @@ export function createToolExecutionSystem(options = {}) {
   const metrics = new MetricsCollector();
   const registry = new DynamicToolRegistry();
 
+  const hasExplicitRoots =
+    (Array.isArray(options.policyOptions?.readRoots) && options.policyOptions.readRoots.length > 0) ||
+    (Array.isArray(options.policyOptions?.writeRoots) && options.policyOptions.writeRoots.length > 0);
+  const allowLocalFsFallback =
+    options.allowLocalFsFallback !== undefined
+      ? Boolean(options.allowLocalFsFallback)
+      : hasExplicitRoots;
+
   if (options.registerBuiltins !== false) {
     const builtins = createBuiltinToolDefinitions({
       bridgeInvoker: options.bridgeInvoker,
       customHandlers: options.customHandlers,
+      allowLocalFsFallback,
     });
     for (const def of builtins) {
       registry.register(def);
@@ -157,9 +166,16 @@ let defaultSystem = null;
  * @param {Object} [options]
  * @returns {ReturnType<typeof createToolExecutionSystem>}
  */
-export function getDefaultToolExecutionSystem(options) {
+export function getDefaultToolExecutionSystem(options = {}) {
   if (!defaultSystem) {
-    defaultSystem = createToolExecutionSystem(options);
+    defaultSystem = createToolExecutionSystem({
+      ...options,
+      allowLocalFsFallback: options.allowLocalFsFallback ?? false,
+      policyOptions: {
+        requireRoots: true,
+        ...(options.policyOptions || {}),
+      },
+    });
   }
   return defaultSystem;
 }

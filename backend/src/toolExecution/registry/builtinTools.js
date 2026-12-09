@@ -19,7 +19,24 @@ import { PERMISSION_LEVELS } from './ToolDefinition.js';
  * @param {Object} [options.customHandlers] - Optional map of `toolName -> handler(params, context)` overrides.
  * @returns {Array<Object>}
  */
-export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandlers = {} } = {}) {
+const MAX_LOCAL_FILE_READ_BYTES = 2 * 1024 * 1024;
+const ALLOWED_GENERATED_EXTENSIONS = new Set(['.txt', '.md', '.json', '.csv']);
+
+export function createBuiltinToolDefinitions({
+  bridgeInvoker = null,
+  customHandlers = {},
+  allowLocalFsFallback = false,
+} = {}) {
+  const requireLocalFs = (toolName) => {
+    if (!allowLocalFsFallback) {
+      const err = new Error(
+        `Direct filesystem execution for '${toolName}' is disabled without an approved workspace bridge.`,
+      );
+      err.code = 'TOOL_NOT_AVAILABLE';
+      throw err;
+    }
+  };
+
   const invoke = async (canonicalName, legacyTool, legacyAction, params, context, fallbackFn) => {
     if (typeof customHandlers[canonicalName] === 'function') {
       return customHandlers[canonicalName](params, context);
@@ -190,6 +207,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       description: 'List files and directories inside an approved Windows directory path.',
       executionCategory: 'file',
       permissionLevel: PERMISSION_LEVELS.READ,
+      mcpExposed: false,
       timeout: 20000,
       confirmationRequired: false,
       idempotent: true,
@@ -210,6 +228,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       ),
       handler: async (params, ctx) =>
         invoke('file.list', 'file', 'listDir', params, ctx, async () => {
+          requireLocalFs('file.list');
           const items = await fs.readdir(params.path, { withFileTypes: true });
           return {
             path: params.path,
@@ -225,6 +244,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       description: 'Read text contents from a file in an approved Windows path.',
       executionCategory: 'file',
       permissionLevel: PERMISSION_LEVELS.READ,
+      mcpExposed: false,
       timeout: 20000,
       confirmationRequired: false,
       idempotent: true,
@@ -245,6 +265,14 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       ),
       handler: async (params, ctx) =>
         invoke('file.read', 'file', 'readFile', params, ctx, async () => {
+          requireLocalFs('file.read');
+          const stat = await fs.stat(params.path);
+          if (!stat.isFile()) {
+            throw new Error('Target path is not a regular file.');
+          }
+          if (stat.size > MAX_LOCAL_FILE_READ_BYTES) {
+            throw new Error(`File exceeds maximum read limit of ${MAX_LOCAL_FILE_READ_BYTES} bytes.`);
+          }
           const content = await fs.readFile(params.path, { encoding: params.encoding || 'utf8' });
           return {
             path: params.path,
@@ -258,6 +286,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       description: 'Copy a file from source path to destination path.',
       executionCategory: 'file',
       permissionLevel: PERMISSION_LEVELS.WRITE,
+      mcpExposed: false,
       timeout: 30000,
       confirmationRequired: false,
       idempotent: false,
@@ -278,6 +307,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       ),
       handler: async (params, ctx) =>
         invoke('file.copy', 'file', 'copyFile', params, ctx, async () => {
+          requireLocalFs('file.copy');
           await fs.mkdir(path.dirname(params.destination), { recursive: true });
           await fs.copyFile(params.source, params.destination);
           return {
@@ -292,6 +322,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       description: 'Move or rename a file from source path to destination path.',
       executionCategory: 'file',
       permissionLevel: PERMISSION_LEVELS.DANGEROUS,
+      mcpExposed: false,
       timeout: 30000,
       confirmationRequired: true,
       idempotent: false,
@@ -312,6 +343,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       ),
       handler: async (params, ctx) =>
         invoke('file.move', 'file', 'moveFile', params, ctx, async () => {
+          requireLocalFs('file.move');
           await fs.mkdir(path.dirname(params.destination), { recursive: true });
           await fs.rename(params.source, params.destination);
           return {
@@ -326,6 +358,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       description: 'Delete a file at the specified Windows path. Requires user confirmation.',
       executionCategory: 'file',
       permissionLevel: PERMISSION_LEVELS.DANGEROUS,
+      mcpExposed: false,
       timeout: 30000,
       confirmationRequired: true,
       idempotent: false,
@@ -345,6 +378,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       ),
       handler: async (params, ctx) =>
         invoke('file.delete', 'file', 'deleteFile', params, ctx, async () => {
+          requireLocalFs('file.delete');
           await fs.rm(params.path, { recursive: Boolean(params.recursive), force: false });
           return {
             path: params.path,
@@ -546,6 +580,7 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       description: 'Generate a structured document (txt, md, json, csv) with validated content.',
       executionCategory: 'document',
       permissionLevel: PERMISSION_LEVELS.WRITE,
+      mcpExposed: false,
       timeout: 30000,
       confirmationRequired: false,
       idempotent: false,
@@ -570,6 +605,14 @@ export function createBuiltinToolDefinitions({ bridgeInvoker = null, customHandl
       handler: async (params, ctx) =>
         invoke('document.generate', 'file', 'createTextFile', params, ctx, async () => {
           if (params.path) {
+            requireLocalFs('document.generate');
+            const ext = path.extname(params.path).toLowerCase();
+            const expectedExt = `.${params.format || 'md'}`;
+            if (!ALLOWED_GENERATED_EXTENSIONS.has(ext) || ext !== expectedExt) {
+              throw new Error(
+                `Generated document path extension '${ext || '(none)'}' must match format '${expectedExt}'.`,
+              );
+            }
             await fs.mkdir(path.dirname(params.path), { recursive: true });
             await fs.writeFile(params.path, params.content, 'utf8');
           }

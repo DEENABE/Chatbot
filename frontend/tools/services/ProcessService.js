@@ -200,7 +200,7 @@ export class ProcessService extends BaseToolService {
         : await this._runPS(
             `$deadline=[DateTime]::UtcNow.AddSeconds(10);do{$p=Get-Process -ErrorAction SilentlyContinue | Where-Object {$_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.IndexOf('${label}',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.Path -eq '${executable}'}|Select-Object -First 1 Id,MainWindowTitle;` +
               (targetPath
-                ? `if(!$p){$c=Get-CimInstance Win32_Process -Filter "Name='${exeName}'" -ErrorAction SilentlyContinue | Where-Object {$_.ExecutablePath -eq '${executable}' -and $_.CommandLine -and $_.CommandLine.IndexOf('${targetPath}',[StringComparison]::OrdinalIgnoreCase) -ge 0}|Select-Object -First 1 ProcessId;if($c){$q=Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue;if($q -and $q.MainWindowHandle -ne 0 -and $q.MainWindowTitle){$p=[pscustomobject]@{Id=$q.Id;MainWindowTitle=$q.MainWindowTitle;Criterion='launched_with_target'}}}};`
+                ? `if(!$p){$exe='${exeName}';$c=Get-CimInstance Win32_Process -Filter ('Name='''+$exe.Replace('''','''''')+'''') -ErrorAction SilentlyContinue | Where-Object {$_.ExecutablePath -eq '${executable}' -and $_.CommandLine -and $_.CommandLine.IndexOf('${targetPath}',[StringComparison]::OrdinalIgnoreCase) -ge 0}|Select-Object -First 1 ProcessId;if($c){$q=Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue;if($q -and $q.MainWindowHandle -ne 0 -and $q.MainWindowTitle){$p=[pscustomobject]@{Id=$q.Id;MainWindowTitle=$q.MainWindowTitle;Criterion='launched_with_target'}}}};`
                 : '') +
               `if($p){$p|ConvertTo-Json -Compress;break};Start-Sleep -Milliseconds 300}while([DateTime]::UtcNow -lt $deadline)`,
             15000,
@@ -555,9 +555,17 @@ export class ProcessService extends BaseToolService {
         `(Get-Process -Id ${Number(pid)} -ErrorAction Stop).ProcessName`,
       );
       processName = typeof raw === 'string' ? raw.trim().toLowerCase() : null;
-    } catch {
-      // Already gone, or couldn't be resolved — fall through and let
-      // taskkill itself report "not found" rather than failing validation.
+    } catch (lookupErr) {
+      // Only allow proceeding when the process genuinely no longer exists; otherwise fail closed so
+      // protected system processes cannot be terminated when Get-Process fails.
+      const msg = String(lookupErr?.message || '');
+      if (!/cannot find a process|no process with process identifier/i.test(msg)) {
+        const error = new Error(
+          `Refusing to terminate PID ${pid}: unable to verify process identity safely.`,
+        );
+        error.code = 'PROTECTED_PROCESS';
+        throw error;
+      }
     }
     if (processName && isProtectedProcessName(processName)) {
       const error = new Error(

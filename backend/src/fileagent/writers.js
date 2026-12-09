@@ -3,9 +3,14 @@ import zlib from 'node:zlib';
 /** File writers with no extra npm dependency: CSV, XLSX (Office Open XML), Markdown. */
 
 // ---------- CSV ----------
+const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
 const csvCell = (v) => {
   if (v === null || v === undefined) return '';
-  const s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+  let s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+  // Neutralize spreadsheet formula injection (CWE-1236) for non-numeric strings.
+  if (typeof v !== 'number' && CSV_FORMULA_PREFIX.test(s) && !/^-?\d+(?:\.\d+)?$/.test(s.trim())) {
+    s = `'${s}`;
+  }
   return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

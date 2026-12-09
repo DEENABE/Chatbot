@@ -95,8 +95,7 @@ test('planTranslatorLaunch overrides stale .env model paths with local modelsDir
     appDataPath: '',
     backendDir: path.resolve('D:/office/doc-chat-rag/backend'),
   });
-  assert.ok(candidates.some((c) => c.source === 'bundle indictrans-service'));
-  assert.ok(candidates.some((c) => c.source === 'parent checkout indictrans-service'));
+  assert.ok(candidates.some((c) => c.source === 'development checkout'));
 
   const located = locateTranslatorService({
     platform: 'win32',

@@ -211,10 +211,13 @@ export function blocksToHtml({ title, blocks, header, footer = true }) {
     else if (b.type === 'divider') body.push('<hr class="divider"/>');
     else if (b.type === 'pagebreak') body.push('<div class="pb"></div>');
   }
-  const headerCss = cleanHeader
-    ? `@top-right { content: "${String(cleanHeader)
-        .replace(/["\\\n]/g, ' ')
-        .slice(0, 80)}"; font-size: 8pt; color: #64748b; }`
+  const safeHeaderCss = String(cleanHeader || '')
+    .replace(/[<>&"'\\;{}\r\n]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+  const headerCss = safeHeaderCss
+    ? `@top-right { content: "${safeHeaderCss}"; font-size: 8pt; color: #64748b; }`
     : '';
   const footerCss = footer
     ? '@bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #64748b; }'
@@ -224,7 +227,7 @@ export function blocksToHtml({ title, blocks, header, footer = true }) {
   const wideCss = layout.landscape
     ? `@page { size: A4 landscape; margin: 10mm 8mm 12mm; ${headerCss} ${footerCss} }\ntable:not(.kv-table) { table-layout: fixed; width: 100%; font-size: ${tableFont}; line-height: 1.25; }\ntable:not(.kv-table) th, table:not(.kv-table) td { vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; padding: 2.5pt 4pt; }\ntr { page-break-inside: avoid; break-inside: avoid; }`
     : `@page { ${headerCss} ${footerCss} }\ntable:not(.kv-table) { table-layout: fixed; width: 100%; }\ntable:not(.kv-table) th, table:not(.kv-table) td { vertical-align: top; overflow-wrap: break-word; word-wrap: break-word; }`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(cleanTitle || 'Document')}</title><style>${DOCUMENT_HTML_CSS}\n${wideCss}\n</style></head><body>${body.join('\n')}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;"><title>${esc(cleanTitle || 'Document')}</title><style>${DOCUMENT_HTML_CSS}\n${wideCss}\n</style></head><body>${body.join('\n')}</body></html>`;
 }
 
 /** Plain text / Markdown rendering of blocks. */

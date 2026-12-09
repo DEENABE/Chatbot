@@ -129,8 +129,16 @@ export function compareCells(a, b) {
   return aText.localeCompare(bText, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+function neutralizeSpreadsheetCell(raw) {
+  const text = String(raw ?? '');
+  if (!text) return '';
+  if (/^[+-]?\d+(?:[.,]\d+)?%?$/.test(text.trim())) return text;
+  if (/^[\s]*[=+\-@\t\r]/.test(text)) return `'${text}`;
+  return text;
+}
+
 function csvCell(value) {
-  return `"${String(value ?? '').replace(/"/g, '""')}"`;
+  return `"${neutralizeSpreadsheetCell(value).replace(/"/g, '""')}"`;
 }
 
 /** CSV with a BOM so Excel opens Tamil / ₹ text correctly. */
@@ -140,6 +148,7 @@ export function tableToCsv(header, rows) {
 
 /** Tab-separated text: pastes straight into Excel / Sheets cells. */
 export function tableToTsv(header, rows) {
-  const clean = (value) => String(value ?? '').replace(/[\t\r\n]+/g, ' ');
+  const clean = (value) =>
+    neutralizeSpreadsheetCell(String(value ?? '').replace(/[\t\r\n]+/g, ' '));
   return [header, ...rows].map((row) => row.map(clean).join('\t')).join('\n');
 }

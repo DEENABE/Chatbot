@@ -14,6 +14,7 @@
  */
 import { streamChat } from '../services/ollamaService.js';
 import { recordModelFailure, recordModelSuccess } from './modelRoles.js';
+import { normalizeThinkingLevel } from '../services/thinkingLevel.js';
 
 const seconds = (name, fallback) => {
   const value = Number(process.env[name]);
@@ -215,6 +216,7 @@ export async function mergeAnswers({
   options = {},
   keepAlive,
   thinking = true,
+  thinkingLevel = null,
   grounded = false,
   signal,
   onStage = () => {},
@@ -223,7 +225,19 @@ export async function mergeAnswers({
   limits = mergeLimits(),
 }) {
   onStage('thinking');
-  const common = { chat, messages, options, signal, numPredict: limits.candidateTokens, think: false };
+  const effort = normalizeThinkingLevel(thinkingLevel, thinking === false ? 'low' : 'medium');
+  const effectiveCandidateTokens =
+    effort === 'high' ? Math.min(1200, Math.round(limits.candidateTokens * 1.3)) : limits.candidateTokens;
+  const effectiveJudgeTokens =
+    effort === 'high' ? Math.min(1200, Math.round(limits.judgeTokens * 1.3)) : limits.judgeTokens;
+  const common = {
+    chat,
+    messages,
+    options,
+    signal,
+    numPredict: effectiveCandidateTokens,
+    think: false,
+  };
   const results = [];
 
   const uniquePanel = [];
@@ -288,7 +302,13 @@ export async function mergeAnswers({
       Boolean(judge) &&
       (panelMode || trace.agreement < limits.agreementThreshold);
     if (shouldJudge) {
-      const judgeThinkHeadroom = judge?.capabilities?.includes('thinking') ? 1024 : 0;
+      const judgeThink = effort !== 'low';
+      const judgeThinkHeadroom =
+        judgeThink && judge?.capabilities?.includes('thinking')
+          ? effort === 'high'
+            ? 1280
+            : 1024
+          : 0;
       const reviewMessages =
         good.length === 2 && !panelMode
           ? judgePrompt(question, good[0].text, good[1].text, limits.maxDraftChars, { grounded })
@@ -306,8 +326,8 @@ export async function mergeAnswers({
         keepAlive: '30s',
         signal,
         timeoutMs: limits.judgeTimeoutMs,
-        numPredict: limits.judgeTokens + judgeThinkHeadroom,
-        think: true,
+        numPredict: effectiveJudgeTokens + judgeThinkHeadroom,
+        think: judgeThink,
       });
       if (verdict.ok) {
         review = verdict.text;
@@ -333,7 +353,7 @@ export async function mergeAnswers({
       ),
       keepAlive,
       options,
-      ...thinkOption(primary, thinking),
+      ...thinkOption(primary, effort !== 'low' && Boolean(thinking)),
       signal,
       onToken: (token) => {
         streamed = true;

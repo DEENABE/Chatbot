@@ -130,6 +130,10 @@ exit 1
  * @returns {RegExp} Compiled regular expression.
  */
 function globToRegex(pattern) {
+  const starCount = (String(pattern).match(/\*/g) || []).length;
+  if (starCount > 4) {
+    throw new Error('Search pattern may contain at most 4 wildcard (*) characters.');
+  }
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   const regexStr = escaped.replace(/\*/g, '.*').replace(/\?/g, '.');
   return new RegExp(`^${regexStr}$`, 'i');
@@ -615,7 +619,7 @@ export class FileService extends BaseToolService {
     const regex = globToRegex(params.pattern);
     const matches = [];
 
-    await this._searchWalk(searchPath, regex, matches);
+    await this._searchWalk(searchPath, regex, matches, maxResults, { visited: 0 });
 
     return {
       matches: matches.slice(0, maxResults),
@@ -680,7 +684,8 @@ export class FileService extends BaseToolService {
    * @param {Array} matches - Accumulator for matches.
    * @private
    */
-  async _searchWalk(dirPath, regex, matches) {
+  async _searchWalk(dirPath, regex, matches, maxResults = DEFAULT_MAX_RESULTS, budget = { visited: 0 }) {
+    if (matches.length >= maxResults || budget.visited >= 25_000) return;
     let dirEntries;
     try {
       dirEntries = await fs.readdir(dirPath, { withFileTypes: true });
@@ -689,6 +694,8 @@ export class FileService extends BaseToolService {
     }
 
     for (const dirent of dirEntries) {
+      if (matches.length >= maxResults || budget.visited >= 25_000) return;
+      budget.visited++;
       const fullPath = path.join(dirPath, dirent.name);
 
       try {
@@ -699,7 +706,7 @@ export class FileService extends BaseToolService {
       if (dirent.isSymbolicLink()) continue;
 
       if (dirent.isDirectory()) {
-        await this._searchWalk(fullPath, regex, matches);
+        await this._searchWalk(fullPath, regex, matches, maxResults, budget);
       } else if (regex.test(dirent.name)) {
         try {
           const stat = await fs.stat(fullPath);

@@ -3,12 +3,11 @@ import { Minus, Maximize2, Minimize2, CircleDot, X } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
 
 const buttonClass =
-  'h-7 w-7 flex items-center justify-center rounded-lg text-stone-500 transition-colors cursor-pointer';
+  'h-7 w-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)] cursor-pointer';
 
 /**
  * Minimize, full-screen/windowed, bubble and close for the frameless window.
- * Shared by the top bar and the sign-in screen so the window is never without
- * a way to be minimized or closed. Renders nothing outside the desktop app.
+ * Shared by the top bar and the sign-in screen. Renders nothing outside the desktop app.
  */
 export default function WindowControls({ className = '' }) {
   const windowMode = useAppStore((state) => state.windowMode);
@@ -24,7 +23,7 @@ export default function WindowControls({ className = '' }) {
       <button
         type="button"
         onClick={() => window.electronAPI.minimize()}
-        className={`${buttonClass} hover:bg-white/5 hover:text-white`}
+        className={buttonClass}
         title="Minimize"
         aria-label="Minimize"
       >
@@ -34,7 +33,7 @@ export default function WindowControls({ className = '' }) {
       <button
         type="button"
         onClick={() => setWindowMode('bubble')}
-        className={`${buttonClass} hover:bg-white/5 hover:text-white`}
+        className={buttonClass}
         title="Collapse to bubble"
         aria-label="Collapse to bubble"
       >
@@ -44,7 +43,7 @@ export default function WindowControls({ className = '' }) {
       <button
         type="button"
         onClick={() => toggleWindowSize()}
-        className={`${buttonClass} hover:bg-white/5 hover:text-white`}
+        className={buttonClass}
         title={isFull ? 'Switch to windowed' : 'Switch to full screen'}
         aria-label={isFull ? 'Switch to windowed' : 'Switch to full screen'}
       >
@@ -54,7 +53,7 @@ export default function WindowControls({ className = '' }) {
       <button
         type="button"
         onClick={() => window.electronAPI.close()}
-        className={`${buttonClass} hover:bg-red-500/20 hover:text-red-400`}
+        className="h-7 w-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-red-500/15 hover:text-[var(--status-danger)] cursor-pointer"
         title="Close"
         aria-label="Close"
       >

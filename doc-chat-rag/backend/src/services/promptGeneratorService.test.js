@@ -44,11 +44,11 @@ function seedUser(username) {
   return id;
 }
 
-test('Prompt engine formats all 6 platforms and matches reference ChatGPT layout (doc-chat-rag)', () => {
-  assert.equal(PLATFORMS.length, 6);
+test('Prompt engine formats all 5 platforms and matches reference ChatGPT layout (doc-chat-rag)', () => {
+  assert.equal(PLATFORMS.length, 5);
   assert.deepEqual(
     PLATFORMS.map((p) => p.name),
-    ['HAL GPT', 'ChatGPT', 'Gemini', 'Google AI Studio', 'Claude', 'Microsoft Copilot'],
+    ['ChatGPT', 'Gemini', 'Google AI Studio', 'Claude', 'Microsoft Copilot'],
   );
 
   const defaultChatGpt = buildPrompt('chatgpt', { tone: 'Professional' });
@@ -88,7 +88,7 @@ test('PromptGeneratorService CRUD, isolation, export/import, and extraction (doc
   assert.throws(() => deleteHistoryItem(userB, h1.id), /not found/i);
 
   const cat = createCategory(userA, { name: 'Ops', description: 'Operations', color: '#10b981' });
-  const tpl = createTemplate(userA, { name: 'Runbook', platform: 'hal_gpt', category: 'Ops', task: 'Write runbook' });
+  const tpl = createTemplate(userA, { name: 'Runbook', platform: 'gemini', category: 'Ops', task: 'Write runbook' });
   updateCategory(userA, cat.id, { name: 'Operations' });
   updateTemplate(userA, tpl.id, { description: 'Updated runbook' });
   assert.equal(getPromptState(userA).templates.find((t) => t.id === tpl.id).category, 'Operations');

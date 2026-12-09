@@ -14,6 +14,7 @@
 import { getOrchestrationConfig } from './config.js';
 import { registryEntry, scoreModelForRole, selectModelForRole } from './capabilityRegistry.js';
 import { WORKFLOWS as W } from './workflows.js';
+import { resolveRoutingDecision } from './routingPolicy.js';
 
 /** Task type → registry role. Types without a model (deterministic steps) map to null. */
 export const TASK_TYPE_ROLES = Object.freeze({
@@ -103,6 +104,7 @@ function primaryRole(analysis) {
  * Pure over the registry (no I/O), so it is deterministic and testable.
  */
 export function routeQuery(analysis, { registry, cfg = getOrchestrationConfig() } = {}) {
+  if (analysis?.routing && cfg.routing?.enabled !== false) return routeFromDecision(analysis, { registry, cfg });
   const tier = analysis.tier || 'MEDIUM';
   const alloc = new ModelAllocator(registry, { tier, cfg });
   const route = {
@@ -210,6 +212,37 @@ export function routeQuery(analysis, { registry, cfg = getOrchestrationConfig() 
   route.fallbacks = alloc.fallbacks;
   route.reasons = alloc.reasons;
   return route;
+}
+
+/**
+ * Route for a query-routing decision: the decision's roles resolved to installed models. Every model the request may
+ * load is in `allowedModels` (FAST 1, SMART ≤ 2, MULTI 2, EXPERT ≤ 3); nothing outside it is ever called.
+ */
+export function routeFromDecision(analysis, { registry, cfg = getOrchestrationConfig() } = {}) {
+  const res = resolveRoutingDecision(analysis.routing, registry, { routing: cfg.routing });
+  const first = res.models[0] || null;
+  return {
+    workflow: analysis.workflow,
+    tier: analysis.tier || 'MEDIUM',
+    mode: res.mode,
+    planner: null,
+    primary: first,
+    solver: first,
+    workers: [...res.models],
+    verifier: res.verifier,
+    finalizer: res.synthesizer || first,
+    researcher: first,
+    extractor: null,
+    reviewer: first,
+    resolution: res,
+    allowedModels: res.allowed,
+    judgeAllowed: res.mode === 'EXPERT',
+    allocator: { forTaskType: () => first, assign: () => first, models: () => [...res.allowed] },
+    modelsPlanned: [...res.allowed],
+    budget: res.allowed.length,
+    fallbacks: {},
+    reasons: res.fallbacks,
+  };
 }
 
 /** Public, UI/telemetry-safe route view. */

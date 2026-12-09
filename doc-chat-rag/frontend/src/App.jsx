@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect } from 'react';
 import { useAppStore } from './stores/useAppStore.js';
+import { useIdleLogout } from './hooks/useIdleLogout.js';
 
 const MainLayout = React.lazy(() => import('./components/MainLayout.jsx'));
 
@@ -7,6 +8,8 @@ export default function App() {
   const checkAuth = useAppStore((state) => state.checkAuth);
   const fetchModels = useAppStore((state) => state.fetchModels);
   const theme = useAppStore((state) => state.settings.theme);
+
+  useIdleLogout();
 
   useEffect(() => {
     checkAuth();

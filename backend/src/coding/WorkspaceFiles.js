@@ -14,7 +14,7 @@ const applicationRoots = [
 ];
 const MAX_BYTES = 1024 * 1024;
 const forbidden =
-  /^(?:\.git|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.codex|\.agents|\.chanakya-.*|\.env(?:\..*)?|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|id_rsa|id_ed25519)$|\.(?:pem|key|pfx|p12|kdbx)$/i;
+  /^(?:\.git|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.codex|\.agents|\.chanakya-.*|\.env(?:\..*)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|id_rsa|id_ed25519|id_ecdsa|id_dsa|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|db_store\.json|confirmations\.json)$|\.(?:pem|key|pfx|p12|kdbx|jks|keystore)$/i;
 export const workspaceError = (code, message) =>
   Object.assign(new Error(message), {
     code,

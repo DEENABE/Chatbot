@@ -5,10 +5,64 @@
  * headless from the API process or the CLI test harness.
  */
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import path from 'node:path';
 
 const DEFAULT_TIMEOUT = 60_000;
 const MAX_OUTPUT_CHARS = 6_000;
+
+function resolvePowerShellExe() {
+  const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+  return path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+function buildSanitizedEnv() {
+  const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+  const allow = [
+    'SystemRoot',
+    'WINDIR',
+    'COMSPEC',
+    'PATHEXT',
+    'TEMP',
+    'TMP',
+    'SYSTEMDRIVE',
+    'COMPUTERNAME',
+    'NUMBER_OF_PROCESSORS',
+    'PROCESSOR_ARCHITECTURE',
+  ];
+  const env = {};
+  for (const key of allow) {
+    if (typeof process.env[key] === 'string') env[key] = process.env[key];
+  }
+  env.PATH = [
+    path.win32.join(sysRoot, 'System32'),
+    sysRoot,
+    path.win32.join(sysRoot, 'System32', 'Wbem'),
+    path.win32.join(sysRoot, 'System32', 'WindowsPowerShell', 'v1.0'),
+  ].join(';');
+  return env;
+}
+
+function killTree(proc) {
+  if (!proc) return;
+  if (process.platform === 'win32' && Number.isSafeInteger(proc.pid)) {
+    try {
+      execFileSync('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+        timeout: 3000,
+      });
+      return;
+    } catch {
+      /* fall through to proc.kill */
+    }
+  }
+  try {
+    proc.kill('SIGKILL');
+  } catch {
+    /* already gone */
+  }
+}
 
 function truncate(text) {
   if (text.length <= MAX_OUTPUT_CHARS) return text;
@@ -33,18 +87,22 @@ export function runPowerShell(command, { timeout = DEFAULT_TIMEOUT, signal } = {
     let killTimer;
 
     const proc = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal },
+      resolvePowerShellExe(),
+      ['-NoProfile', '-NonInteractive', '-Command', command],
+      {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: buildSanitizedEnv(),
+        signal,
+      },
     );
+
+    const onAbort = () => killTree(proc);
+    signal?.addEventListener('abort', onAbort, { once: true });
 
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        proc.kill('SIGTERM');
-      } catch {
-        /* already gone */
-      }
+      killTree(proc);
       killTimer = setTimeout(() => {
         try {
           proc.kill('SIGKILL');
@@ -65,6 +123,7 @@ export function runPowerShell(command, { timeout = DEFAULT_TIMEOUT, signal } = {
     proc.on('error', (err) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
+      signal?.removeEventListener('abort', onAbort);
       if (!settled) {
         settled = true;
         reject(
@@ -76,6 +135,7 @@ export function runPowerShell(command, { timeout = DEFAULT_TIMEOUT, signal } = {
     proc.on('close', (exitCode) => {
       clearTimeout(timer);
       clearTimeout(killTimer);
+      signal?.removeEventListener('abort', onAbort);
       if (!settled) {
         settled = true;
         resolve({

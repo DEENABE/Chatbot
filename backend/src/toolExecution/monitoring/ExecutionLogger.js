@@ -106,7 +106,7 @@ export class ExecutionLogger {
     });
   }
 
-  getRecentEntries({ correlationId, tool, limit = 100 } = {}) {
+  getRecentEntries({ correlationId, tool, userId, includeInternal = false, limit = 100 } = {}) {
     let filtered = this.entries;
     if (correlationId) {
       filtered = filtered.filter((e) => e.correlationId === correlationId);
@@ -114,6 +114,14 @@ export class ExecutionLogger {
     if (tool) {
       filtered = filtered.filter((e) => e.tool === tool);
     }
-    return filtered.slice(-limit);
+    if (userId) {
+      filtered = filtered.filter((e) => e.userId === userId);
+    }
+    const slice = filtered.slice(-limit);
+    if (includeInternal) return slice;
+    return slice.map((entry) => {
+      const { internalMessage: _omit, ...safe } = entry;
+      return safe;
+    });
   }
 }

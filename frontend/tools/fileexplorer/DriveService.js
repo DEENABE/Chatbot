@@ -104,8 +104,14 @@ export class DriveService {
       disks.map(async (disk) => {
         const root = /^[A-Za-z]:$/.test(disk.DeviceID) ? `${disk.DeviceID}\\` : disk.DeviceID;
         const probe = await this.#accessible(root);
-        const total = Number.isFinite(Number(disk.Size)) ? Number(disk.Size) : null;
-        const free = Number.isFinite(Number(disk.FreeSpace)) ? Number(disk.FreeSpace) : null;
+        const total =
+          disk.Size != null && disk.Size !== '' && Number.isFinite(Number(disk.Size))
+            ? Number(disk.Size)
+            : null;
+        const free =
+          disk.FreeSpace != null && disk.FreeSpace !== '' && Number.isFinite(Number(disk.FreeSpace))
+            ? Number(disk.FreeSpace)
+            : null;
         return {
           letter: /^[A-Za-z]:$/.test(disk.DeviceID) ? disk.DeviceID[0].toUpperCase() : null,
           root,
