@@ -7,6 +7,7 @@ import { migrateMemory } from '../memory/migrations.js';
 import { migrateDocuments } from './documentMigrations.js';
 import { migrateContext } from '../context/state/migrations.js';
 import { migratePromptGenerator } from './promptGeneratorMigrations.js';
+import { migrateOrgData } from './orgDataMigrations.js';
 
 const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.sql');
 
@@ -26,6 +27,7 @@ export function getDb() {
   // Context Orchestrator state (additive; rollback: backend/scripts/context-migrate.mjs --down).
   migrateContext(dbInstance);
   migratePromptGenerator(dbInstance);
+  migrateOrgData(dbInstance);
 
   return dbInstance;
 }

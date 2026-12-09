@@ -55,8 +55,25 @@ function checkTokens(tokens, { denied = new Set(), readOnly = null } = {}) {
         skipNext = read[0].length === token.length;
         continue;
       }
-      const value = token.includes('=') ? token.slice(token.indexOf('=') + 1) : '';
-      if (value && outsideProject(value)) deny('Paths must stay inside the project.');
+      // Check glued output flags (-o<path>) and comma/colon/equals-delimited embedded paths
+      // (e.g., -Wl,-o,C:\out, -Xlog:all=info:file=C:\out, -XX:StartFlightRecording=filename=C:\out).
+      if (/^-o.+/i.test(token) && outsideProject(token.slice(2)))
+        deny('Paths must stay inside the project.');
+      const segments = token.split(/[=,]/);
+      for (const seg of segments.slice(1)) {
+        if (outsideProject(seg)) deny('Paths must stay inside the project.');
+        const colonParts = seg.split(':');
+        if (colonParts.length > 2) {
+          // Reconstruct Windows drive specs embedded after colon-separated suboptions
+          for (let j = 1; j < colonParts.length; j++) {
+            const candidate =
+              colonParts[j].length === 1 && j + 1 < colonParts.length
+                ? `${colonParts[j]}:${colonParts[j + 1]}`
+                : colonParts[j];
+            if (outsideProject(candidate)) deny('Paths must stay inside the project.');
+          }
+        }
+      }
       continue;
     }
     if (outsideProject(token)) deny('Paths must stay inside the project.');
@@ -88,9 +105,10 @@ export function javaCommand(args) {
   checkPlain(args);
   for (const token of args)
     if (
-      /^-XX:[+-]?(?:OnError|OnOutOfMemoryError|ErrorFile|HeapDumpPath|Flags|VMOptionsFile)/i.test(
+      /^-XX:[+-]?(?:OnError|OnOutOfMemoryError|ErrorFile|HeapDumpPath|Flags|VMOptionsFile|LogFile|StartFlightRecording)/i.test(
         token,
-      )
+      ) ||
+      /^-Xlog:/i.test(token)
     )
       deny('This JVM option can run commands or write outside the project.');
   checkTokens(args, {
@@ -199,7 +217,8 @@ export function gradleCommand(args) {
 
 /* --------------------------- C / C++ ---------------------------- */
 
-const CMAKE_DENIED_VARIABLE = /LAUNCHER|EMULATOR|PROJECT_INCLUDE|_COMMAND$|^CMAKE_COMMAND$/i;
+const CMAKE_DENIED_VARIABLE =
+  /LAUNCHER|EMULATOR|PROJECT_INCLUDE|_COMMAND$|^CMAKE_COMMAND$|TOOLCHAIN_FILE|MAKE_PROGRAM|_COMPILER$|_LINKER$|MODULE_PATH|PREFIX_PATH/i;
 const CMAKE_PASSTHROUGH = /^(?:-j\d*|-k\d*|-v|-n|\d+)$/;
 
 export function cmakeCommand(args) {
@@ -324,7 +343,7 @@ export function ninjaCommand(args) {
   return out;
 }
 
-const READ_PATH = /^(?:-I|-L|-isystem|-idirafter|-iquote|-include|-imacros|--sysroot)/;
+const READ_PATH = /^(?:-I|-L|-isystem|-idirafter|-iquote|--sysroot)/;
 const SAFE_SPECS = new Set(['nano.specs', 'nosys.specs', 'rdimon.specs', 'picolibc.specs']);
 
 /** gcc, g++ and the arm-none-eabi compilers. */
@@ -332,19 +351,32 @@ export function compilerCommand(args) {
   checkPlain(args);
   for (const token of args) {
     if (/^-Wl,.*plugin/i.test(token)) deny('Linker plugins are not allowed.');
-    if (/^-B(?!static$|dynamic$|symbolic$)/.test(token))
-      deny('-B can point the compiler at other programs.');
+    if (/^-B(?!static$|dynamic$|symbolic$)/.test(token) || /^--prefix(?:=|$)/i.test(token))
+      deny('-B/--prefix can point the compiler at other programs.');
     const specs = /^-specs=(.*)$/.exec(token);
     if (specs && !SAFE_SPECS.has(specs[1]))
       deny('Only the built-in nano, nosys, rdimon and picolibc specs are allowed.');
   }
   checkTokens(args, {
-    denied: new Set(['wrapper', 'fplugin', 'b', 'fuse-ld', 'plugin', 'specs-file']),
+    denied: new Set(['wrapper', 'fplugin', 'b', 'prefix', 'fuse-ld', 'plugin', 'specs-file']),
     readOnly: READ_PATH,
   });
   if (args.some((token) => /^-fplugin/.test(token))) deny('Compiler plugins are not allowed.');
   return [...args];
 }
+
+const MAKE_DENIED_VARS = new Set([
+  'SHELL',
+  'MAKE',
+  'CC',
+  'CXX',
+  'LD',
+  'AS',
+  'AR',
+  'PATH',
+  'COMSPEC',
+  'MAKESHELL',
+]);
 
 export function makeCommand(args) {
   checkPlain(args);
@@ -361,9 +393,12 @@ export function makeCommand(args) {
       /^-j\d+$/.test(token)
     )
       out.push(token);
-    else if (/^[A-Za-z_][\w]*=[\w./+:-]*$/.test(token) && !outsideProject(token.split('=')[1]))
+    else if (/^[A-Za-z_][\w]*=[\w./+:-]*$/.test(token) && !outsideProject(token.split('=')[1])) {
+      const varName = token.split('=')[0].toUpperCase();
+      if (MAKE_DENIED_VARS.has(varName))
+        deny(`Overriding make variable ${varName} is not allowed.`);
       out.push(token);
-    else if (/^[\w./+-]+$/.test(token) && !token.startsWith('-') && !outsideProject(token))
+    } else if (/^[\w./+-]+$/.test(token) && !token.startsWith('-') && !outsideProject(token))
       out.push(token);
     else deny('make accepts -C, -f, -j, -k, -n, -s, VAR=value and target names.');
   }
@@ -425,11 +460,15 @@ export function sqliteCommand(args) {
     deny('The database must be a file inside the project.');
   const sql = args.slice(index);
   if (
-    sql.some(
-      (statement) =>
-        /^\s*\./.test(statement) &&
-        !/^\s*\.(?:headers|mode|tables|schema|indexes|width|timer|nullvalue|bail|echo)\b/i.test(
-          statement,
+    sql.some((statement) =>
+      statement
+        .split(/\r?\n/)
+        .some(
+          (line) =>
+            /^\s*\./.test(line) &&
+            !/^\s*\.(?:headers|mode|tables|schema|indexes|width|timer|nullvalue|bail|echo)\b/i.test(
+              line,
+            ),
         ),
     )
   )
@@ -440,7 +479,7 @@ export function sqliteCommand(args) {
 }
 
 const PSQL_META =
-  /\\(?:!|o\b|g\b|gx|gexec|gset|w\b|i\b|ir\b|include|c\b|connect|cd\b|copy|setenv|out\b|lo_|sf\b|ef\b|e\b|s\b|r\b|\\)/;
+  /(?:\\(?:!|o\b|g\b|gx|gexec|gset|w\b|i\b|ir\b|include|c\b|connect|cd\b|copy|set\b|setenv|unset|echo|qecho|if\b|watch|out\b|lo_|sf\b|ef\b|e\b|s\b|r\b|\\)|`)/i;
 export const PSQL_FILE_DENIED = PSQL_META;
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -480,6 +519,7 @@ export function psqlCommand(args) {
       if (!command || PSQL_META.test(command)) deny('psql meta-commands are not allowed in -c.');
       out.push(token, command);
     } else if (['-f', '--file'].includes(token)) {
+      if (file) deny('Only one -f script file may be supplied per psql command.');
       file = args[++i] ?? '';
       if (!file || outsideProject(file) || file === '-')
         deny('-f needs a script file inside the project.');

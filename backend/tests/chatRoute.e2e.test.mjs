@@ -139,6 +139,68 @@ test('a plain question streams a route event, the reply tokens and done (no erro
   assert.equal(of(events, 'done').length, 1);
 });
 
+test('"what time is it" is answered from the system clock without asking the model', async () => {
+  const modelCalls = chatBodies.length;
+  const clockTime = () =>
+    new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(
+      new Date(),
+    );
+  const before = clockTime();
+  const { events } = await chat({ message: 'What time is it now?', history: [] });
+  const after = clockTime();
+  assert.deepEqual(of(events, 'error'), []);
+  const reply = of(events, 'token')
+    .map((event) => event.text)
+    .join('');
+  assert.ok(reply.includes(`**${before}**`) || reply.includes(`**${after}**`), reply);
+  assert.equal(of(events, 'done').length, 1);
+  assert.equal(of(events, 'done')[0].message.content, reply, 'the answer is saved in the chat');
+  assert.equal(chatBodies.length, modelCalls, 'no model call');
+});
+
+test('a weekday question and the follow-up "how?" are answered exactly, without asking the model', async () => {
+  const modelCalls = chatBodies.length;
+  const conversationId = crypto.randomUUID();
+  const replyOf = (events) =>
+    of(events, 'token')
+      .map((event) => event.text)
+      .join('');
+  const question = 'Which day is 25 December 2030?';
+  const first = await chat({ message: question, history: [], conversationId });
+  assert.deepEqual(of(first.events, 'error'), []);
+  const answer = replyOf(first.events);
+  assert.match(answer, /^25 December 2030 will be a \*\*Wednesday\*\*\./);
+  const how = await chat({
+    message: 'how?',
+    history: [
+      { role: 'user', content: question },
+      { role: 'assistant', content: answer },
+    ],
+    conversationId,
+  });
+  assert.deepEqual(of(how.events, 'error'), []);
+  const working = replyOf(how.events);
+  assert.match(working, /### Method 1: Zeller’s congruence/);
+  assert.match(working, /200 = 7 × 28 \+ \*\*4\*\*/);
+  assert.equal(of(how.events, 'done')[0].message.content, working, 'the working is saved in the chat');
+  assert.equal(chatBodies.length, modelCalls, 'no model call');
+});
+
+test('a question that depends on today gets the current date as data right before it', async () => {
+  chatReplies = ['27 days.'];
+  const { events } = await chat({ message: 'How many days until new year?', history: [] });
+  assert.deepEqual(of(events, 'error'), []);
+  const sent = chatBodies.at(-1).messages;
+  assert.equal(sent.at(-1).content, 'How many days until new year?');
+  assert.match(sent.at(-2).content, /^CURRENT DATE AND TIME \(read from this computer's clock/);
+  const today = new Date();
+  assert.ok(sent.at(-2).content.includes(`${today.getFullYear()}`), sent.at(-2).content);
+  assert.ok(
+    !sent.slice(0, -2).some((m) => /CURRENT DATE AND TIME/.test(m.content)),
+    'the system prompt and history stay unchanged (cached prompt prefix)',
+  );
+});
+
 test('a client-supplied agentProfile (the prompt style) does not break routing', async () => {
   chatReplies = ['ok'];
   const { events } = await chat({

@@ -1,15 +1,9 @@
 /**
  * Pure deterministic Prompt Generator engine shared across all views.
- * Produces tailored prompt structures for each of the 6 supported AI platforms.
+ * Produces tailored prompt structures for each of the 5 supported AI platforms.
  */
 
 export const PLATFORMS = Object.freeze([
-  {
-    id: 'hal_gpt',
-    name: 'HAL GPT',
-    dotColor: '#6366f1',
-    templateDescription: 'Template: Structured enterprise blocks with clear directives',
-  },
   {
     id: 'chatgpt',
     name: 'ChatGPT',
@@ -233,23 +227,7 @@ export function buildPrompt(platformId, rawFields = {}) {
     return parts.join('\n\n');
   }
 
-  // 2. HAL GPT — Structured enterprise blocks
-  if (platform === 'hal_gpt') {
-    const parts = [];
-    if (role) parts.push(`[ROLE]\n${formatRoleSentence(role, 'You are')}`);
-    if (task) parts.push(`[TASK]\n${task}`);
-    if (context) parts.push(`[CONTEXT]\n${context}`);
-    if (constraintLines.length) {
-      parts.push(`[CONSTRAINTS]\n${constraintLines.map((c) => `- ${c}`).join('\n')}`);
-    }
-    if (example) parts.push(`[EXAMPLE]\n${example}`);
-    if (docs.length) parts.push(`[REFERENCE DOCUMENTS]\n${formatDocsBracket(docs)}`);
-    if (outputFormat) parts.push(`[OUTPUT FORMAT]\n${outputFormat}`);
-    if (tone) parts.push(`Tone: ${tone}.`);
-    return parts.join('\n\n');
-  }
-
-  // 3. Gemini — Persona, goal, context, grounded instructions
+  // 2. Gemini — Persona, goal, context, grounded instructions
   if (platform === 'gemini') {
     const parts = [];
     if (role) parts.push(formatRoleSentence(role, 'Act as'));

@@ -4,9 +4,11 @@ import {
   ArrowLeftRight,
   BookOpen,
   ChevronDown,
+  Gauge,
   Globe,
   Layers,
   Paperclip,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
@@ -39,6 +41,86 @@ const MODE_STYLE = {
     iconClass: 'text-violet-500 dark:text-violet-400',
   },
 };
+
+// Query-based routing (backend/src/orchestration/routingPolicy.js): which execution mode answered and with what.
+// Hidden with localStorage 'chanakya-show-routing' = 'false'. Shows public metadata only, never model reasoning.
+const EXECUTION_MODE_LABELS = { FAST: 'Fast', SMART: 'Smart', MULTI: 'Multi', EXPERT: 'Expert' };
+const VERIFICATION_LABELS = {
+  pass: 'Verified',
+  revised: 'Revised after check',
+  incomplete: 'Check incomplete',
+  fail: 'Check failed',
+  'not-required': 'No check needed',
+};
+
+function showRoutingChip() {
+  try {
+    return localStorage.getItem('chanakya-show-routing') !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+function formatSeconds(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n < 10_000 ? `${(n / 1000).toFixed(1)}s` : `${Math.round(n / 1000)}s`;
+}
+
+function ExecutionChip({ execution }) {
+  const [open, setOpen] = useState(false);
+  if (!execution || typeof execution !== 'object' || !showRoutingChip()) return null;
+  const mode = EXECUTION_MODE_LABELS[execution.mode] || 'Auto';
+  const models = Array.isArray(execution.models) ? execution.models.filter(Boolean) : [];
+  const count = Number(execution.modelsExecuted) || models.length || 1;
+  const verified = execution.verification === 'pass' || execution.verification === 'revised';
+  const parts = [
+    mode,
+    models.length ? (models.length > 1 ? `${models[0]} +${models.length - 1}` : models[0]) : null,
+    `${count} model${count === 1 ? '' : 's'}`,
+    formatSeconds(execution.durationMs),
+  ].filter(Boolean);
+  const score = Number(execution.score);
+  const details = [
+    ['Mode', Number.isFinite(score) ? `${mode} · complexity ${score}/100` : mode],
+    execution.task ? ['Task', String(execution.task).replace(/_/g, ' ')] : null,
+    models.length ? ['Models', models.join(', ')] : null,
+    Number(execution.calls) ? ['Model calls', String(execution.calls)] : null,
+    ['Verification', VERIFICATION_LABELS[execution.verification] || 'Not run'],
+    execution.fallback ? ['Fallback', String(execution.fallback)] : null,
+  ].filter(Boolean);
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        title="How this answer was produced"
+        className="inline-flex items-center gap-1 rounded-full border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[10.5px] font-medium text-sky-700 transition-all hover:brightness-105 cursor-pointer dark:text-sky-300"
+      >
+        {verified ? (
+          <ShieldCheck size={10} className="shrink-0" />
+        ) : (
+          <Gauge size={10} className="shrink-0" />
+        )}
+        <span className="truncate max-w-[260px]">{parts.join(' · ')}</span>
+      </button>
+      {open && (
+        <span
+          role="note"
+          className="absolute left-0 top-full z-20 mt-1 w-max max-w-[320px] rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2.5 py-1.5 text-[10.5px] text-[var(--app-ink-2)] shadow-lg"
+        >
+          {details.map(([label, value]) => (
+            <span key={label} className="flex gap-2 py-0.5">
+              <span className="w-[78px] shrink-0 text-[var(--app-muted)]">{label}</span>
+              <span className="min-w-0 break-words">{value}</span>
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
 
 const OVERRIDE_LABELS = {
   general: 'General AI',
@@ -190,7 +272,9 @@ export default function AnswerProvenance({ message, isStreaming = false }) {
             </span>
           )}
 
-          {provenance.multiModel && (
+          <ExecutionChip execution={provenance.execution} />
+
+          {provenance.multiModel && !provenance.execution && (
             <span
               title="Synthesized using 2 complementary local models"
               className="inline-flex items-center gap-1 rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"

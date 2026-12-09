@@ -7,6 +7,7 @@ import { getFileRelativePath } from '../utils/folderDrop.js';
 import { isImageFile, normalizeImageForUpload } from '../utils/clipboardFiles.js';
 import { isAppBusy } from '../hooks/idlePolicy.js';
 import { useTranslatorStore } from './useTranslatorStore.js';
+import { usePromptGeneratorStore } from './usePromptGeneratorStore.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const isValidUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
@@ -87,6 +88,7 @@ export const useAppStore = create((set, get) => ({
     get().clearAttachments();
     get().stopAllGenerations();
     useTranslatorStore.getState().reset();
+    usePromptGeneratorStore.getState().resetStoreOnLogout?.();
     if (await apiService.getToken()) {
       await apiService.auth.logout().catch(() => {});
     }
@@ -130,6 +132,7 @@ export const useAppStore = create((set, get) => ({
     get().clearAttachments();
     get().stopAllGenerations();
     useTranslatorStore.getState().reset();
+    usePromptGeneratorStore.getState().resetStoreOnLogout?.();
     await apiService.auth.deleteAccount(password);
     await apiService.clearSession();
     set({
@@ -140,9 +143,14 @@ export const useAppStore = create((set, get) => ({
       folders: [],
       activeChatId: null,
       activeMessages: [],
+      backgroundChats: {},
+      generatingChats: {},
       documents: [],
       memories: [],
+      activeWorkspaceId: null,
+      modelPreferences: null,
     });
+    get().loadAvatar();
   },
 
   requestPasswordReset: async (username) => {
@@ -284,9 +292,9 @@ export const useAppStore = create((set, get) => ({
       if ((!currentChoice || !currentChoice.installed) && models.length > 0) {
         const installed = models.filter((m) => m.installed);
         const preferred =
-          installed.find((m) => /^qwen3:14b$/i.test(m.id)) ||
-          installed.find((m) => /^qwen3\.5(?::|$)/i.test(m.id)) ||
-          installed.find((m) => /^qwen/i.test(m.id)) ||
+          installed.find((m) => /(?:^|\/)(?:qwen[_-])?qwen3\.5(?:[:_-]|$)/i.test(m.id)) ||
+          installed.find((m) => /(?:^|\/)(?:qwen[_-])?qwen3[:-]14b/i.test(m.id)) ||
+          installed.find((m) => /^qwen/i.test(m.family || '') || /(?:^|\/)qwen/i.test(m.id)) ||
           installed[0];
         if (preferred) {
           get().selectModel(preferred.id);
@@ -317,12 +325,23 @@ export const useAppStore = create((set, get) => ({
   },
   saveModelPreferences: async (patch) => {
     const previous = get().modelPreferences || (await get().fetchModelPreferences());
-    const next = { ...previous, ...patch };
+    // Merge per-model thinking levels cleanly so updating one model preserves all other models.
+    const mergedModelLevels = patch.modelThinkingLevels
+      ? { ...(previous?.modelThinkingLevels || {}), ...patch.modelThinkingLevels }
+      : previous?.modelThinkingLevels;
+    const syncedPatch = {
+      ...patch,
+      ...(mergedModelLevels ? { modelThinkingLevels: mergedModelLevels } : {}),
+      ...(patch.thinkingLevel && patch.thinking === undefined
+        ? { thinking: patch.thinkingLevel !== 'low' }
+        : {}),
+    };
+    const next = { ...previous, ...syncedPatch };
     delete next.agentModels;
     const installedIds = get().models.map((m) => m.id);
     for (const key of ['generalModel', 'windowsModel'])
       if (next[key] && installedIds.length && !installedIds.includes(next[key])) next[key] = '';
-    set({ modelPreferences: { ...previous, ...patch } });
+    set({ modelPreferences: { ...previous, ...syncedPatch } });
     if (patch.generalModel) get().selectModel(patch.generalModel);
     try {
       const { data } = await apiService.models.saveSettings(next);
@@ -761,13 +780,6 @@ export const useAppStore = create((set, get) => ({
   activeMessages: [],
   isGenerating: false,
   activeSources: [],
-  // Enterprise Phase 1: compact composer source mode ('auto' | 'general' | 'library' | 'hybrid')
-  chatSourceMode: 'auto',
-  setChatSourceMode: (mode) => {
-    if (['auto', 'general', 'library', 'hybrid'].includes(mode)) {
-      set({ chatSourceMode: mode });
-    }
-  },
 
   sendMessage: async (
     content,
@@ -910,11 +922,19 @@ export const useAppStore = create((set, get) => ({
         ...(reuse && hasValidUserUuid ? { regenerate: true } : {}),
       };
 
+      const activePrefs = get().modelPreferences;
+      const activeThinkingKey = activePrefs?.generalModel || 'auto';
+      const activeThinkingLevel =
+        options.thinkingLevel ||
+        activePrefs?.modelThinkingLevels?.[activeThinkingKey] ||
+        activePrefs?.thinkingLevel ||
+        (activePrefs?.thinking === false ? 'low' : 'medium');
       await apiService.streamChat(
         {
           message: content.trim(),
           history: chatHistory,
           model: null,
+          thinkingLevel: activeThinkingLevel,
           conversationId: chatId,
           workspaceId: get().activeWorkspaceId,
           ...(hasValidUserUuid ? { userMessageId: tempUserMessage.id } : {}),
@@ -922,7 +942,9 @@ export const useAppStore = create((set, get) => ({
           attachmentIds,
           screenCapture,
           agentProfile: 'default',
-          sourceMode: options.sourceMode || get().chatSourceMode || 'auto',
+          // The server decides per message whether to use General AI, the Library or both ('auto').
+          // Only an explicit per-answer re-run (regenerateWithMode) asks for a specific source.
+          sourceMode: options.sourceMode || 'auto',
         },
         {
           signal: chatAbortController.signal,
@@ -1524,14 +1546,14 @@ export const useAppStore = create((set, get) => ({
     }
   },
 
-  // Settings State (light by default to match the clean luminous UI, toggleable to dark anytime)
+  // Settings State (dark cosmic indigo by default, toggleable to light anytime)
   settings: {
-    theme: localStorage.getItem('chanakya-theme') || 'light',
+    theme: localStorage.getItem('chanakya-theme') || 'dark',
     transparency: localStorage.getItem('chanakya-transparency') !== 'false',
     accentColor:
       localStorage.getItem('chanakya-accent') ||
       localStorage.getItem('chanakya-accentcolor') ||
-      '#4f6ef7',
+      '#6366f1',
     windowOpacity: Number(
       localStorage.getItem('chanakya-opacity') ||
         localStorage.getItem('chanakya-windowopacity') ||

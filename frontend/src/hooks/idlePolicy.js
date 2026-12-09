@@ -50,6 +50,35 @@ export function shouldCollapse({ idleMs, timeoutMs = IDLE_COLLAPSE_MS, busy = fa
 }
 
 /**
+ * True only while the assistant is actively computing/streaming/recording/running tools —
+ * intentionally excludes unattended human-waiting modals (confirmations, app/software choices,
+ * static OCR crop) so an unattended desktop still logs out after IDLE_LOGOUT_MS.
+ */
+export function isAppActivelyWorking(state = {}, { extraBusy = false } = {}) {
+  if (!state || typeof state !== 'object') return Boolean(extraBusy);
+  const hasGeneratingChats =
+    state.generatingChats &&
+    typeof state.generatingChats === 'object' &&
+    Object.keys(state.generatingChats).length > 0;
+  return Boolean(
+    extraBusy ||
+      state.isGenerating ||
+      hasGeneratingChats ||
+      state.isCodingBusy ||
+      state.isUploadingAttachments ||
+      state.isUploadingDocs ||
+      state.uploadIndexing ||
+      state.softwareOperation ||
+      state.micListening ||
+      state.avatarSpeaking ||
+      state.isOcrProcessing ||
+      state.isScreenRecording ||
+      (Number(state.activeToolExecutions) || 0) > 0 ||
+      (Number(state.activeOperations) || 0) > 0,
+  );
+}
+
+/**
  * Whether an idle signed-in session should now log out automatically (5 minutes
  * with no user interaction and no active work). Never while any operation is
  * running in the client or on the backend.

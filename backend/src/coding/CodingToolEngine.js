@@ -6,8 +6,8 @@ import { ProjectRuntime } from './ProjectRuntime.js';
 import { scanFolderTree, searchFolder, summarizeScan } from '../docintel/project.js';
 
 /** Bounded, JSON-safe project facts for the coding model (no file contents). */
-async function analyzeWorkspace(root, signal) {
-  const s = summarizeScan(await scanFolderTree(root, { signal }));
+async function analyzeWorkspace(root, signal, protectedRoots = []) {
+  const s = summarizeScan(await scanFolderTree(root, { signal, protectedRoots }));
   return {
     success: true,
     name: s.name,
@@ -65,15 +65,15 @@ export class CodingToolEngine {
         },
       };
       signal?.throwIfAborted();
-      // Enabling "Allow package downloads" for a project is the once-per-project
-      // consent for registry package installs: deps.install then runs without a
-      // prompt per call. The runtime still restricts it to named registry
-      // packages with install scripts disabled, and every call is audited.
-      // Runtime installs (Python via winget) keep their per-action approval.
+      // Enabling "Allow package downloads" only auto-approves package managers whose
+      // install phase disables arbitrary build/lifecycle scripts (npm --ignore-scripts,
+      // pip --only-binary=:all:). Build-script toolchains (gradle, conan, dotnet, maven,
+      // cargo, go, vcpkg) always require explicit per-action human approval.
       if (
         request.tool === 'deps.install' &&
         context.executionPolicy.commands &&
-        context.executionPolicy.downloads
+        context.executionPolicy.downloads &&
+        ['npm', 'pip'].includes(request.params?.manager)
       )
         context = { ...context, approved: true };
       if (context.currentBinding !== binding)
@@ -249,10 +249,15 @@ export class CodingToolEngine {
         'checkpoint.create': () => files.checkpoint(scoped),
         'checkpoint.restore': () => files.restore(scoped),
         'checkpoint.list': () => files.checkpoints(scoped),
-        'project.analyze': () => analyzeWorkspace(files.root, scoped.signal),
+        'project.analyze': () =>
+          analyzeWorkspace(files.root, scoped.signal, files.protectedRoots || []),
         'project.search': async () => ({
           success: true,
-          ...(await searchFolder(files.root, request.params.query, { maxHits: 80 })),
+          ...(await searchFolder(files.root, request.params.query, {
+            maxHits: 80,
+            signal: scoped.signal,
+            protectedRoots: files.protectedRoots || [],
+          })),
         }),
         'git.status': () =>
           this.commands.run(

@@ -1,7 +1,9 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { uploadRouter } from './routes/upload.js';
@@ -13,6 +15,7 @@ import { documentsRouter } from './routes/documents.js';
 import { workspaceRouter } from './routes/workspaces.js';
 import { codingRouter } from './routes/coding.js';
 import { authRouter } from './routes/auth.js';
+import { orgDataRouter } from './routes/orgData.js';
 import { memoryRouter } from './routes/memory.js';
 import { statsRouter } from './routes/stats.js';
 import { agentRouter } from './routes/agent.js';
@@ -84,7 +87,8 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+        workerSrc: ["'self'", 'blob:'],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         mediaSrc: ["'self'", 'blob:'],
@@ -135,6 +139,7 @@ app.use(express.json({ limit: '10mb' })); // Increased limit to support annotate
 app.get('/api/health', (_request, response) => response.json({ status: 'ok', localOnly: true }));
 
 app.use('/api/auth', authRouter);
+app.use('/api/org-data', askLimiter, orgDataRouter); // organization HR records (orgdata/); off unless orgdata.json exists
 app.use('/api/upload', uploadRouter);
 // Chat/agent/repair all end up driving the same single local model (or, for
 // agent/repair, unattended PowerShell) — askLimiter was defined but never
@@ -175,6 +180,26 @@ app.use(
   }),
 );
 
+const appRequire = createRequire(import.meta.url);
+function resolveOptionalPackageDir(specifier) {
+  try {
+    return path.dirname(appRequire.resolve(specifier));
+  } catch {
+    return null;
+  }
+}
+const tesseractWorkerDir =
+  resolveOptionalPackageDir('tesseract.js/dist/worker.min.js') ||
+  path.join(config.ocrDir, 'worker');
+const tesseractCoreDir =
+  resolveOptionalPackageDir('tesseract.js-core/package.json') ||
+  path.join(config.ocrDir, 'core');
+if (tesseractWorkerDir && fs.existsSync(tesseractWorkerDir)) {
+  app.use('/ocr/worker', express.static(tesseractWorkerDir));
+}
+if (tesseractCoreDir && fs.existsSync(tesseractCoreDir)) {
+  app.use('/ocr/core', express.static(tesseractCoreDir));
+}
 app.use('/ocr', express.static(config.ocrDir));
 app.use(express.static(config.frontendDist));
 

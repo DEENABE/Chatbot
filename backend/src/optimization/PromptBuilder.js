@@ -15,6 +15,7 @@
  */
 import { ANSWER_MODES } from '../docqa/queryRouter.js';
 import { CANONICAL_INTENTS as I } from './IntentTaxonomy.js';
+import { thinkingPromptGuidance } from '../services/thinkingLevel.js';
 
 /** Static minimal base prompt — identical prefix across requests to maximize Ollama KV-cache reuse. */
 export const CORE_SYSTEM_PROMPT =
@@ -114,6 +115,8 @@ export function buildLayeredSystemPrompt({
   lookupPrefix = '',
   planGuidance = '',
   verificationMode = 'none',
+  thinkingLevel = null,
+  supportsThinking = false,
 } = {}) {
   const layers = [];
 
@@ -175,6 +178,15 @@ export function buildLayeredSystemPrompt({
 
   if (verificationMode === 'self_check' && !planGuidance.includes('check the answer')) {
     policies.push('Verify facts and numbers carefully before answering; state uncertainty plainly.');
+  }
+
+  const thinkingGuidance = thinkingPromptGuidance(thinkingLevel, {
+    hasTools,
+    lookupPrefix: Boolean(lookupPrefix),
+    supportsThinking,
+  });
+  if (thinkingGuidance) {
+    policies.push(thinkingGuidance);
   }
 
   if (policies.length) {

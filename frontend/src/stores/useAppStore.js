@@ -4,6 +4,7 @@ import {
   executeChatCall,
   finishChat,
   executeCancellableTool,
+  clearChatCheckpoints,
 } from '../services/chatExecution.js';
 import { appChoiceEntry, resumeWithChoice, matchTypedAppChoice } from '../services/appChoice.js';
 import * as apiService from '../services/api.js';
@@ -24,8 +25,29 @@ import {
 } from '../../../backend/src/orchestrator/ComputerTaskPolicy.js';
 import { isAppBusy } from '../hooks/idlePolicy.js';
 import { useTranslatorStore } from './useTranslatorStore.js';
+import { usePromptGeneratorStore } from './usePromptGeneratorStore.js';
 import { getFileRelativePath } from '../utils/folderDrop.js';
 import { isImageFile, normalizeImageForUpload } from '../utils/clipboardFiles.js';
+
+function clearSensitiveLocalState() {
+  clearChatCheckpoints();
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.removeItem('chanakya-coding-access');
+    window.localStorage.removeItem('chanakya-projects-parent');
+    for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+      const key = window.localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith('agent-checkpoint:') || key.startsWith('chanakya-coding-task:'))
+      ) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
 
 const EMPTY_PROFILE_STATS = { chats: 0, folders: 0, docs: 0, facts: 0, updatedAt: null };
 
@@ -145,7 +167,9 @@ export const useAppStore = create((set, get) => ({
       await apiService.auth.logout().catch(() => {});
     }
     await apiService.clearSession();
+    clearSensitiveLocalState();
     useTranslatorStore.getState().reset?.();
+    usePromptGeneratorStore.getState().resetStoreOnLogout?.();
     set({
       user: null,
       authWelcomeEvent: null,
@@ -780,17 +804,36 @@ export const useAppStore = create((set, get) => ({
     // account left to be logged in as afterward.
     await apiService.auth.deleteAccount(password);
     await apiService.clearSession();
+    clearSensitiveLocalState();
+    useTranslatorStore.getState().reset?.();
+    usePromptGeneratorStore.getState().resetStoreOnLogout?.();
     set({
       user: null,
+      authWelcomeEvent: null,
+      profileStats: EMPTY_PROFILE_STATS,
+      learningRules: [],
+      totalLearningLessons: 0,
+      lastLearnedNotice: null,
+      tokenUsageByChat: {},
+      sessionTokensTotal: 0,
       conversations: [],
       folders: [],
       activeChatId: null,
       activeMessages: [],
+      backgroundChats: {},
+      generatingChats: {},
       documents: [],
       memories: [],
       pendingConfirmations: [],
       pendingAppChoices: [],
+      pendingSoftwareChoices: [],
+      activeWorkspaceId: null,
+      modelPreferences: null,
+      isCodingBusy: false,
+      activeToolExecutions: 0,
+      isScreenRecording: false,
     });
+    get().loadAvatar();
   },
 
   requestPasswordReset: async (username) => {
@@ -1034,9 +1077,9 @@ export const useAppStore = create((set, get) => ({
       if ((!currentChoice || !currentChoice.installed) && models.length > 0) {
         const installed = models.filter((m) => m.installed);
         const preferred =
-          installed.find((m) => /^qwen3:14b$/i.test(m.id)) ||
-          installed.find((m) => /^qwen3\.5(?::|$)/i.test(m.id)) ||
-          installed.find((m) => /^qwen/i.test(m.id)) ||
+          installed.find((m) => /(?:^|\/)(?:qwen[_-])?qwen3\.5(?:[:_-]|$)/i.test(m.id)) ||
+          installed.find((m) => /(?:^|\/)(?:qwen[_-])?qwen3[:-]14b/i.test(m.id)) ||
+          installed.find((m) => /^qwen/i.test(m.family || '') || /(?:^|\/)qwen/i.test(m.id)) ||
           installed[0];
         if (preferred) {
           get().selectModel(preferred.id);
@@ -1068,14 +1111,25 @@ export const useAppStore = create((set, get) => ({
   },
   saveModelPreferences: async (patch) => {
     const previous = get().modelPreferences || (await get().fetchModelPreferences());
+    // Merge per-model thinking levels cleanly so updating one model preserves all other models.
+    const mergedModelLevels = patch.modelThinkingLevels
+      ? { ...(previous?.modelThinkingLevels || {}), ...patch.modelThinkingLevels }
+      : previous?.modelThinkingLevels;
+    const syncedPatch = {
+      ...patch,
+      ...(mergedModelLevels ? { modelThinkingLevels: mergedModelLevels } : {}),
+      ...(patch.thinkingLevel && patch.thinking === undefined
+        ? { thinking: patch.thinkingLevel !== 'low' }
+        : {}),
+    };
     // agentModels is left out so the server keeps the stored per-agent choices.
-    const next = { ...previous, ...patch };
+    const next = { ...previous, ...syncedPatch };
     delete next.agentModels;
     // A saved model that has since been removed would fail validation; fall back to automatic.
     const installedIds = get().models.map((m) => m.id);
     for (const key of ['generalModel', 'windowsModel'])
       if (next[key] && installedIds.length && !installedIds.includes(next[key])) next[key] = '';
-    set({ modelPreferences: { ...previous, ...patch } });
+    set({ modelPreferences: { ...previous, ...syncedPatch } });
     if (patch.generalModel) get().selectModel(patch.generalModel);
     try {
       const { data } = await apiService.models.saveSettings(next);
@@ -1538,13 +1592,6 @@ export const useAppStore = create((set, get) => ({
   activeMessages: [],
   isGenerating: false,
   activeSources: [],
-  // Enterprise Phase 1: compact composer source mode ('auto' | 'general' | 'library' | 'hybrid')
-  chatSourceMode: 'auto',
-  setChatSourceMode: (mode) => {
-    if (['auto', 'general', 'library', 'hybrid'].includes(mode)) {
-      set({ chatSourceMode: mode });
-    }
-  },
 
   _streamAutoRepair: async (goal, chatId, abortController, userMessageId) => {
     // The repair flow reports its own steps (generationStatus); the chat stage label does not apply.
@@ -1869,6 +1916,13 @@ export const useAppStore = create((set, get) => ({
               ...(reuse ? { regenerate: true } : {}),
             };
         execution.treeSent = true;
+        const activePrefs = get().modelPreferences;
+        const activeThinkingKey = activePrefs?.generalModel || 'auto';
+        const activeThinkingLevel =
+          options.thinkingLevel ||
+          activePrefs?.modelThinkingLevels?.[activeThinkingKey] ||
+          activePrefs?.thinkingLevel ||
+          (activePrefs?.thinking === false ? 'low' : 'medium');
         await apiService.streamChat(
           {
             installedApps: needsDesktopTools ? get().installedApps : [],
@@ -1877,6 +1931,7 @@ export const useAppStore = create((set, get) => ({
             tools: ollamaTools,
             // Model routes are configured in Settings. The first tag from /models is not a user pin.
             model: null,
+            thinkingLevel: activeThinkingLevel,
             conversationId: chatId,
             workspaceId: get().activeWorkspaceId,
             userMessageId: execution.userMessageId,
@@ -1884,7 +1939,9 @@ export const useAppStore = create((set, get) => ({
             attachmentIds: execution.attachmentIds || [],
             screenCapture,
             agentProfile: 'default',
-            sourceMode: options.sourceMode || get().chatSourceMode || 'auto',
+            // The server decides per message whether to use General AI, the Library or both ('auto').
+            // Only an explicit per-answer re-run (regenerateWithMode) asks for a specific source.
+            sourceMode: options.sourceMode || 'auto',
           },
           {
             signal: chatAbortController.signal,

@@ -3,6 +3,12 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { discoverModels, resolveGeneralModel, routeChatModel } from '../services/modelRouter.js';
 import {
+  normalizeThinkingLevel,
+  parseExplicitThinkingLevel,
+  resolveEffectiveThink,
+  thinkingPromptGuidance,
+} from '../services/thinkingLevel.js';
+import {
   MergeUnavailableError,
   directAnswer,
   mergeAnswers,
@@ -33,6 +39,8 @@ import {
 } from '../docqa/ragPipeline.js';
 import { streamChat } from '../services/ollamaService.js';
 import { appendHistory, previousTurn, recentOtherChats } from '../services/historyService.js';
+import { answerOrgDataQuestion } from '../orgdata/chatAnswer.js';
+import { answerClockQuestion, clockContext } from '../services/clockAnswer.js';
 import { buildEmojiToneGuidance, missingMoodEmojiSuffix } from '../intelligence/emojiTone.js';
 import {
   applyDirectNameUpdate,
@@ -98,7 +106,12 @@ import {
   routeIntelligence,
   wantsDatasetMerge,
 } from '../docintel/intents.js';
-import { runDocumentIntelligence } from '../docintel/agent.js';
+import {
+  extractSubstantiveResponses,
+  getRecentSynthesizedExport,
+  isCompareBestReceiptMessage,
+  runDocumentIntelligence,
+} from '../docintel/agent.js';
 import { isSpreadsheetEditMessage } from '../docintel/editParser.js';
 import { folderDocumentIds, knowledgeTaskScope } from '../docintel/knowledgeScope.js';
 import { docintelDeps, loadParsedDocuments } from '../docintel/runtime.js';
@@ -107,7 +120,7 @@ import { detectDocumentTranslationRequest } from '../services/chatTranslationInt
 import { translateParsedDocument } from '../services/documentTranslationService.js';
 import { createReferenceStripStream, stripReferenceTags } from '../lib/cleanReferences.js';
 import { estimateTokens } from '../lib/chunking/index.js';
-import { isFeatureEnabled } from '../optimization/config.js';
+import { getOptimizationConfig, isFeatureEnabled } from '../optimization/config.js';
 import { estimateQueryComplexity } from '../optimization/QueryComplexityEstimator.js';
 import {
   resolveCanonicalIntent,
@@ -139,7 +152,14 @@ import {
   isOrchestratedWorkflow,
   publicAnalysis,
   routeQuery as routeOrchestratedModels,
+  decisionMode,
+  fallbackRoutingDecision,
+  modelLabel,
+  orchestrationTelemetry,
+  publicRoutingDecision,
+  resolveRoutingDecision,
 } from '../orchestration/index.js';
+import { readLiveGpuMetrics } from '../services/gpuProfile.js';
 import { getDefaultToolExecutionSystem } from '../toolExecution/index.js';
 
 export const chatRouter = Router();
@@ -334,8 +354,24 @@ chatRouter.post('/', requireAuth, async (request, response) => {
     regenerate = false,
     // Enterprise Phase 1: optional explicit source routing mode ('auto' | 'general' | 'library' | 'hybrid').
     sourceMode = 'auto',
+    // Optional per-request thinking level override ('low' | 'medium' | 'high'). Falls back to saved per-model/global setting.
+    thinkingLevel = null,
   } = request.body || {};
   const userId = request.userId;
+  const requestedThinkingLevel =
+    thinkingLevel === null || thinkingLevel === undefined || thinkingLevel === ''
+      ? null
+      : parseExplicitThinkingLevel(thinkingLevel);
+  if (
+    thinkingLevel !== null &&
+    thinkingLevel !== undefined &&
+    thinkingLevel !== '' &&
+    !requestedThinkingLevel
+  ) {
+    return response
+      .status(400)
+      .json({ error: 'Invalid thinkingLevel. Expected low, medium, or high.' });
+  }
   const effectiveSourceMode = ['auto', 'general', 'library', 'hybrid'].includes(
     String(sourceMode || '').toLowerCase(),
   )
@@ -720,6 +756,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
     multiModel = false,
     forceMode = null,
     orchestration = null,
+    execution = null,
   } = {}) => {
     const fileSet = new Set(extraFiles.filter(Boolean));
     if (Array.isArray(sourcesList)) {
@@ -757,6 +794,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
       reason: selfCorrectedReason || null,
       // Adaptive orchestration metadata (workflow, complexity, models, duration, verification) — no prompt content.
       ...(orchestration ? { orchestration } : {}),
+      // Query routing: mode, models, verification and time for the optional execution indicator.
+      ...(execution ? { execution } : {}),
     };
   };
 
@@ -829,6 +868,43 @@ chatRouter.post('/', requireAuth, async (request, response) => {
         },
         userId,
       );
+    }
+
+    // Date/time fast path ("what time is it", "today's date", "inniki enna kizhamai"): a local model has no
+    // clock and would guess, so plain date/time questions are answered from this computer's clock. The weekday
+    // of any date is worked out exactly, and with the history a follow-up "how?" gets the worked maths.
+    const clockAnswer =
+      trimmedMessage && !hasAttachments ? answerClockQuestion(trimmedMessage, { history }) : null;
+    if (clockAnswer) {
+      send({ type: 'token', text: clockAnswer.text });
+      const saved = await appendHistory(
+        { conversationId, role: 'assistant', content: clockAnswer.text, sources: [], route: 'general' },
+        userId,
+      );
+      send({ type: 'done', conversationId, hasToolCall: false, toolCalls: [], message: saved });
+      return;
+    }
+
+    // Organization records fast path ("show my attendance from April to now, salary slip and
+    // medical record"): answered from the company database with fixed queries, without the model.
+    // Off unless orgdata.json is configured; returns null for every other message.
+    if (trimmedMessage && !hasAttachments) {
+      let orgAnswer = null;
+      try {
+        orgAnswer = await answerOrgDataQuestion({ userId, message: trimmedMessage });
+      } catch (error) {
+        console.error('[chat] organization records lookup failed:', error.message);
+        orgAnswer = { text: 'I could not read the company records right now. Please try again in a minute.' };
+      }
+      if (orgAnswer) {
+        send({ type: 'token', text: orgAnswer.text });
+        const saved = await appendHistory(
+          { conversationId, role: 'assistant', content: orgAnswer.text, sources: [], route: 'general' },
+          userId,
+        );
+        send({ type: 'done', conversationId, hasToolCall: false, toolCalls: [], message: saved });
+        return;
+      }
     }
 
     // Document Translation: when files are attached (or scoped via an uploaded folder) and the
@@ -1041,6 +1117,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
     // before model routing. Simple turns stay on the single-model path; multi-model workflows run inside the gate.
     const orchestrationConfig = getOrchestrationConfig();
     let orchestrationAnalysis = null;
+    let routingFallbackReason = null;
     if (orchestrationConfig.enabled && trimmedMessage && !computerRequest && !hasImages)
       try {
         orchestrationAnalysis = analyzeQueryDeterministic(trimmedMessage, {
@@ -1055,9 +1132,36 @@ chatRouter.post('/', requireAuth, async (request, response) => {
           queryRoute,
         });
       } catch (error) {
-        console.warn('[orchestrator] analysis failed, using the existing pipeline:', error.message);
+        routingFallbackReason = 'query analysis failed';
+        console.warn('[orchestrator] analysis failed, routing to the primary model:', error.message);
       }
     const orchestrationPlanned = isOrchestratedWorkflow(orchestrationAnalysis, orchestrationConfig);
+    // Query-based model routing (orchestration/routingPolicy.js): FAST/SMART answer with ONE model chosen for the
+    // task; MULTI/EXPERT run inside the orchestrator gate above. When the analysis is missing the router falls back
+    // to the primary model alone — never to every model. The person's own model choice still wins.
+    const routingActive =
+      orchestrationConfig.enabled &&
+      orchestrationConfig.routing?.enabled !== false &&
+      Boolean(trimmedMessage) &&
+      !computerRequest &&
+      !hasImages;
+    const routingDecision = routingActive
+      ? orchestrationAnalysis?.routing || fallbackRoutingDecision(routingFallbackReason || 'no query analysis')
+      : null;
+    const routingMode = routingDecision ? decisionMode(routingDecision) : null;
+    let routingResolution = null;
+    if (routingDecision)
+      try {
+        routingResolution = resolveRoutingDecision(routingDecision, await getCapabilityRegistry());
+        if (!model) {
+          // Single-model turns use the routed model; orchestrated turns keep the synthesis model as the
+          // single-model fallback if the multi-model run cannot start.
+          const routed = orchestrationPlanned ? routingResolution.synthesizer : routingResolution.models[0];
+          if (routed) roleModel = routed;
+        }
+      } catch (error) {
+        console.warn('[router] model resolution failed, using the default model:', error.message);
+      }
     // A single-model specialist answer (coding, mathematics) asks the capability registry for its model. Like the
     // intelligence plan's role hint above, this is only a request: the user's own model choice and the hardware fit
     // check in the router still win.
@@ -1075,8 +1179,9 @@ chatRouter.post('/', requireAuth, async (request, response) => {
       } catch {
         roleModel = null;
       }
-    const willMerge =
-      orchestrationPlanned ||
+    const willMerge = routingDecision
+      ? orchestrationPlanned
+      : orchestrationPlanned ||
       plan?.strategy === 'merge' ||
       (mergeEnv !== 'off' &&
         ['COMPLEX', 'VERY_COMPLEX'].includes(routedComplexity) &&
@@ -1094,7 +1199,10 @@ chatRouter.post('/', requireAuth, async (request, response) => {
       complexity: routedComplexity,
       willMerge,
       isTeaching: Boolean(plan?.teaching),
+      thinkingLevel: requestedThinkingLevel,
     });
+    const effectiveThinkingLevel =
+      routing.thinkingLevel || normalizeThinkingLevel(routing.thinking);
     const taskRoute = toTaskRoute(classification, routing);
     const routeInfo = {
       agent: taskRoute.agentId,
@@ -1103,6 +1211,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
       confidence: taskRoute.confidence,
       fallbackModel: taskRoute.fallbackModel,
       selection: routing.selection,
+      thinkingLevel: effectiveThinkingLevel,
       ...(queryRoute ? { queryType: queryRoute.type, answerMode: queryRoute.mode } : {}),
       ...(plan ? publicPlan(plan) : {}),
       ...(hybridTurn
@@ -1116,7 +1225,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
         : {}),
     };
     // Reasoning effort "Low" means one fast answer, never the multi-model pipeline.
-    if (plan && routing.thinking === false) plan.strategy = 'single';
+    if (plan && (effectiveThinkingLevel === 'low' || routing.thinking === false))
+      plan.strategy = 'single';
     if (plan)
       console.log(
         `[intel] ${plan.classification.category} · ${plan.classification.complexity} · ${plan.strategy} · ${plan.classification.basis} (${plan.classification.confidence})`,
@@ -1140,6 +1250,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
           hardwareMaxCtx: routing.inference?.maxContext || routing.options?.num_ctx || 8192,
           userMaxCtx: routing.options?.num_ctx || 8192,
           thinking: routing.thinking,
+          thinkingLevel: effectiveThinkingLevel,
         })
       : null;
     // Keep one consistent num_ctx across pre-flight tie-break calls and final chat stream to avoid Ollama reloads.
@@ -1626,41 +1737,48 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 !(textDocumentIds.length > 1 && wantsDatasetMerge(trimmedMessage))));
           // Knowledge / workspace uploads answer exact data requests ("Show P110 to P115",
           // "calculate total amount") only when the message names their real IDs or columns.
-          // The last answer and the request that produced it ("Generate PDF" exports that answer;
-          // "calculate total amount" continues its ID range and sheet).
-          const answerIndex = history.findLastIndex(
+          // Skip file-export confirmation receipts so consecutive exports ("save as word" then
+          // "save as pdf") always target the actual substantive response, never the previous receipt.
+          const substantiveResponses = extractSubstantiveResponses(history);
+          const latestSubstantive = substantiveResponses.at(-1) || null;
+          const answerIndex = latestSubstantive ? latestSubstantive.historyIndex : -1;
+          const lastRawAssistant = history.findLast(
             (item) =>
               item?.role === 'assistant' && typeof item.content === 'string' && item.content.trim(),
           );
-          const stripLimitFooter = (text) =>
-            String(text || '')
-              .replace(
-                /\n*---\n+\*(?:Response reached the token limit|Context window notice:)[\s\S]*?\*\s*$/i,
-                '',
-              )
-              .trim();
+          const recentBestDoc =
+            lastRawAssistant && isCompareBestReceiptMessage(lastRawAssistant.content)
+              ? getRecentSynthesizedExport(userId, conversationId, substantiveResponses.length)
+              : null;
+          // Only explicit multi-response aggregation phrases combine multiple responses; single-response
+          // requests ("save as word", "save full answer as pdf", "save entire response") never queue old replies.
           const wantsAllAnswersExport =
-            /\b(?:all\s+(?:things|parts|answers|responses|steps|points|above)|everything|entire|whole|full\s+(?:guide|chat|conversation|answer)|combine|together|ellam|ellame)\b/i.test(
+            /\b(?:all\s+(?:things|parts|answers|responses|above)|everything\s+(?:above|so\s+far)|entire\s+(?:chat|conversation)|whole\s+(?:chat|conversation)|full\s+(?:chat|conversation)|combine\s+(?:all|every|the\s+responses|the\s+answers|them)|put\s+(?:all|them)\s+together|ellam|ellame)\b/i.test(
               trimmedMessage || '',
             );
           const previousAnswer = (() => {
-            if (answerIndex < 0) return undefined;
-            if (!wantsAllAnswersExport) return stripLimitFooter(history[answerIndex]?.content);
-            // Collect recent assistant answers (e.g. Part 1 + "continue" Part 2) into one clean document.
-            const collected = history
-              .slice(0, answerIndex + 1)
-              .filter(
-                (item) =>
-                  item?.role === 'assistant' &&
-                  typeof item.content === 'string' &&
-                  item.content.trim() &&
-                  !/^_?No file was made|#chanakya-output=/i.test(item.content),
-              )
+            if (recentBestDoc && !wantsAllAnswersExport) return recentBestDoc;
+            if (!latestSubstantive) return undefined;
+            if (!wantsAllAnswersExport) return latestSubstantive.content;
+            // Collect recent substantive assistant answers (e.g. Part 1 + "continue" Part 2) into one clean document.
+            const collected = substantiveResponses
               .slice(-6)
-              .map((item) => stripLimitFooter(item.content))
+              .map((item) => item.content)
               .filter(Boolean);
-            return collected.length ? collected.join('\n\n') : stripLimitFooter(history[answerIndex]?.content);
+            return collected.length ? collected.join('\n\n') : latestSubstantive.content;
           })();
+          const exportAccountIdentity = (() => {
+            try {
+              return getAccountIdentity(userId);
+            } catch {
+              return null;
+            }
+          })();
+          const exportUserNames = [
+            exportAccountIdentity?.displayName,
+            exportAccountIdentity?.username,
+            exportAccountIdentity?.preferredName,
+          ].filter((v) => typeof v === 'string' && v.trim());
           let knowledgeIds = [];
           if (!hasAttachments && !computerRequest && !fileAgentFirst && trimmedMessage && effectiveSourceMode !== 'general')
             try {
@@ -1683,22 +1801,33 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             const docResult = await runDocumentIntelligence({
               message: trimmedMessage,
               userId,
+              conversationId,
+              userNames: exportUserNames,
+              substantiveResponses,
               documentIds: hasTextAttachments ? textDocumentIds : knowledgeIds,
               previousAnswer,
               previousRequest:
-                answerIndex > 0
+                latestSubstantive?.userPrompt ||
+                (answerIndex > 0
                   ? history
                       .slice(0, answerIndex)
                       .findLast((item) => item?.role === 'user' && typeof item.content === 'string')
                       ?.content
-                  : undefined,
+                  : undefined),
               signal,
               emit: (text) => {
                 if (text) emittedDocTokens = true;
                 send({ type: 'token', text });
               },
               status: (text) => send({ type: 'status', text }),
-              deps: await docintelDeps({ routing, signal, keepAlive: '5m' }),
+              // A second (note-taking) model only when the router chose a multi-model mode for this turn.
+              deps: await docintelDeps({
+                routing,
+                signal,
+                keepAlive: '5m',
+                secondModel: !routingDecision || ['MULTI', 'EXPERT'].includes(routingMode),
+                extractorModel: routingResolution?.models?.[1] || null,
+              }),
             });
             if (docResult) {
               console.log(
@@ -2331,6 +2460,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 complexityFeatures: complexityReport?.features || {},
                 isHighRisk: complexityReport?.isHighRisk || false,
                 thinking: routing.thinking,
+                thinkingLevel: effectiveThinkingLevel,
                 hasTools,
                 hasImages: images.length > 0,
                 hasDocuments: sources.length > 0,
@@ -2344,6 +2474,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 reason: 'legacy',
               };
 
+          // Today's date and time from this computer's clock, for a message whose answer may depend on it.
+          const clockNote = clockContext(trimmedMessage);
           // Phase 4: Exact + Semantic Response Cache lookup (context-, user-, model-, and version-aware).
           const cacheEligible = isCacheEligible({
             query: trimmedMessage,
@@ -2365,10 +2497,12 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 userId,
                 model,
                 thinking: routing.thinking,
+                thinkingLevel: effectiveThinkingLevel,
                 agentProfile: agentProfile || 'default',
                 docScopeIds: scopedDocumentIds,
                 memoryHash: layeredMemory?.memoryHash || (userProfile ? 'profile' : 'empty'),
-                intent: `${canonicalIntent.intent}:${effectiveSourceMode}:${queryRoute?.mode || 'auto'}`,
+                // A date-dependent answer ("days until Pongal") is only reused on the same day.
+                intent: `${canonicalIntent.intent}:${effectiveSourceMode}:${queryRoute?.mode || 'auto'}${clockNote ? `:${clockNote.day}` : ''}`,
               })
             : null;
           const cacheLookupStartedAt = Date.now();
@@ -2441,6 +2575,12 @@ chatRouter.post('/', requireAuth, async (request, response) => {
 
           // Phase 4: Compact KV-cache-friendly Prompt Layering (CoreSystemPrompt + dynamic policies only).
           const imageNames = imageAttachmentIds.map((id) => getDocument(id, userId)?.name || 'image');
+          const supportsModelThinking = routing.capabilities.includes('thinking');
+          const legacyThinkingGuidance = thinkingPromptGuidance(effectiveThinkingLevel, {
+            hasTools,
+            lookupPrefix: Boolean(lookupPrefix),
+            supportsThinking: supportsModelThinking,
+          });
           const baseSystemContent = isFeatureEnabled('promptLayering')
             ? buildLayeredSystemPrompt({
                 message: trimmedMessage,
@@ -2458,6 +2598,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 lookupPrefix,
                 planGuidance: plan && !hasTools && !lookupPrefix ? plan.guidance : '',
                 verificationMode: verificationPlan.mode,
+                thinkingLevel: effectiveThinkingLevel,
+                supportsThinking: supportsModelThinking,
               })
             : buildSystemMessage(sources, screenCapture, agentProfile, hasTools, documentRoute()) +
               (imageNames.length
@@ -2465,6 +2607,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                 : '') +
               (memory.text || !isFeatureEnabled('memoryRouter') ? `\n\n${MEMORY_GUIDANCE}` : '') +
               (userProfile ? `\n\n${userProfile}` : '') +
+              (legacyThinkingGuidance ? `\n\n${legacyThinkingGuidance}` : '') +
               (lookupPrefix
                 ? '\n\nThe matching spreadsheet rows are ALREADY shown to the user as a table above your reply. Answer in at most 2 short sentences that directly answer the question (e.g. where, when joined, which company). Do not repeat or re-list the table.'
                 : '') +
@@ -2504,6 +2647,8 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             insertOffset += 1;
           }
           if (contextBuilt?.taskMessage) messages.splice(messages.length - 1, 0, contextBuilt.taskMessage);
+          // Right before the current message, so the cached prompt prefix (system + history) stays the same.
+          if (clockNote) messages.splice(messages.length - 1, 0, clockNote.message);
           // "The previous histogram", "what we discussed yesterday": search this user's chats from the
           // past week and give the model the ones that match.
           if (recallEarlier) {
@@ -2526,27 +2671,33 @@ chatRouter.post('/', requireAuth, async (request, response) => {
           let firstTokenAt = 0;
           let streamMetrics = {};
           let llmCallsUsed = 0;
-          // Skip heavy hidden <think> chains on trivial greetings/memory/calculation lookups so 14B
-          // models reply in ~1-2s instead of spending 15-30s thinking on "Hi", while keeping full
-          // thinking active for teaching, document, coding, and complex reasoning turns.
-          const trivialNoThink =
-            Boolean(lookupPrefix) ||
-            (!plan?.teaching &&
-              ['CONVERSATION', 'MEMORY_QA', 'CALCULATION'].includes(canonicalIntent.intent));
-          const effectiveThink = Boolean(routing.thinking) && !trivialNoThink;
-          // Ollama counts hidden <think> reasoning tokens inside `num_predict`. Add thinking headroom
-          // so thinking-capable models (qwen3/qwen3.5/gemma4/deepseek-r1) never run out of visible tokens.
+          // Resolve native Ollama `think` parameter and hidden reasoning headroom from the user's
+          // chosen thinking level ('low' | 'medium' | 'high'):
+          //   - low    : always think=false (zero hidden chain, minimal CPU/latency)
+          //   - medium : skips hidden <think> on trivial & simple queries; bounded moderate headroom otherwise
+          //   - high   : full native <think> with deep headroom on all substantive queries (including simple)
+          const isTrivialIntent =
+            !plan?.teaching &&
+            ['CONVERSATION', 'MEMORY_QA', 'CALCULATION'].includes(canonicalIntent.intent);
+          const simpleDirect =
+            !getOptimizationConfig().latency.simpleThinking &&
+            (complexityReport?.level || plan?.classification?.complexityTier) === 'SIMPLE' &&
+            canonicalIntent.intent !== 'CODING' &&
+            sources.length === 0;
           const isDeepReasoningTurn =
             Boolean(plan?.teaching) ||
             ['COMPLEX', 'VERY_COMPLEX'].includes(
               complexityReport?.level || plan?.classification?.complexityTier,
             );
-          const thinkingHeadroom =
-            !lookupPrefix && routing.capabilities.includes('thinking') && effectiveThink
-              ? isDeepReasoningTurn
-                ? 1536
-                : 1024
-              : 0;
+          const thinkPlan = resolveEffectiveThink({
+            level: effectiveThinkingLevel,
+            capabilities: routing.capabilities,
+            lookupPrefix: Boolean(lookupPrefix),
+            isTrivialIntent,
+            isSimpleDirect: simpleDirect,
+            isDeepReasoning: isDeepReasoningTurn,
+          });
+          const thinkingHeadroom = thinkPlan.headroom;
           const tunedPredict = tokenBudget
             ? Math.min(4096, (tokenBudget.maxOutputTokens || 1024) + thinkingHeadroom)
             : undefined;
@@ -2605,7 +2756,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
               messages: chatMessages,
               keepAlive,
               options: effectiveOptions,
-              ...(routing.capabilities.includes('thinking') ? { think: effectiveThink } : {}),
+              ...(thinkPlan.sendThink !== undefined ? { think: thinkPlan.sendThink } : {}),
               tools: withTools ? llmTools : [],
               signal,
               onToken: (text) => {
@@ -2640,6 +2791,9 @@ chatRouter.post('/', requireAuth, async (request, response) => {
           // the existing single-model path below; simple questions never enter it.
           let orchestration = null;
           let orchestrationStreamed = false;
+          // Compact execution summary for the optional UI indicator and history (no prompts, no reasoning).
+          let executionInfo = null;
+          let orchestrationFallback = null;
           if (
             orchestrationPlanned &&
             (!regenerate || effectiveSourceMode !== 'auto') &&
@@ -2694,10 +2848,13 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                   baseOptions: chatOptions,
                   keepAlive,
                   thinking: routing.thinking,
+                  thinkingLevel: effectiveThinkingLevel,
                   grounded: sources.length > 0,
                   requestId: request.id,
                   userId,
                   toolGateway,
+                  // The chat model stays loaded; specialists loaded only for this answer may be released.
+                  keepModel: model,
                   // Safe, model-free progress labels only (never models, prompts or hidden reasoning).
                   onStatus: (status) =>
                     send({ type: 'stage', stage: 'thinking', phase: status.phase, label: status.label }),
@@ -2723,6 +2880,21 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                   ...(result.web ? { web: { ok: result.web.ok, sources: result.web.sources } } : {}),
                 };
                 llmCallsUsed += result.calls.filter((call) => call.ok).length;
+                if (result.analysis.routing) {
+                  const executedIds = result.telemetry.modelsUsed || [];
+                  executionInfo = {
+                    mode: decisionMode(result.analysis.routing),
+                    score: result.analysis.routing.complexity_score,
+                    task: result.analysis.routing.task_type,
+                    models: executedIds.map((id) => modelLabel(id)),
+                    modelsExecuted: executedIds.length,
+                    calls: result.calls.filter((call) => call.ok).length,
+                    verification: result.verification.status,
+                    verificationKind: result.verification.kind || null,
+                    durationMs: result.telemetry.durationMs,
+                  };
+                  orchestration.execution = executionInfo;
+                }
                 send({
                   type: 'route',
                   route: routing.route,
@@ -2735,12 +2907,14 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                     sourcesList: clientSources,
                     multiModel: true,
                     orchestration,
+                    execution: executionInfo,
                   }),
                 });
               }
             } catch (error) {
               // Part of the answer is already on screen: a second answer would duplicate it.
               if (signal.aborted || orchestrationStreamed) throw error;
+              orchestrationFallback = 'multi-model run unavailable; answered with one model';
               console.warn(
                 '[orchestrator] unavailable, answering with the existing pipeline:',
                 error.message,
@@ -2749,8 +2923,11 @@ chatRouter.post('/', requireAuth, async (request, response) => {
           }
           // The orchestrator owns multi-model decisions when it is on; the legacy answer merger remains for
           // ORCHESTRATOR_ENABLED=false, ANSWER_MERGE=always, or when no orchestration analysis was possible.
+          // With query routing on, the router owns this decision: a failed multi-model run answers with ONE model
+          // (never a second, unrouted panel), and FAST/SMART turns never fan out.
           const legacyMergeAllowed =
-            !orchestrationConfig.enabled || !orchestrationAnalysis || mergeEnv === 'always';
+            !routingDecision &&
+            (!orchestrationConfig.enabled || !orchestrationAnalysis || mergeEnv === 'always');
           if (
             !merged &&
             legacyMergeAllowed &&
@@ -2794,6 +2971,7 @@ chatRouter.post('/', requireAuth, async (request, response) => {
                   options: chatOptions,
                   keepAlive,
                   thinking: routing.thinking,
+                  thinkingLevel: effectiveThinkingLevel,
                   grounded: sources.length > 0,
                   signal,
                   onStage: (stage) => send({ type: 'stage', stage }),
@@ -2936,10 +3114,65 @@ chatRouter.post('/', requireAuth, async (request, response) => {
             send({ type: 'token', text: tokenLimitNotice });
           }
 
+          // Query routing record for a single-model turn (FAST/SMART, or a multi-model plan that fell back).
+          if (routingDecision && !orchestration && !emittedToolCall) {
+            const durationMs = Date.now() - turnStartedAt;
+            const fallbackReasons = [
+              routingFallbackReason,
+              orchestrationPlanned ? orchestrationFallback || 'multi-model run skipped for this turn' : null,
+              ...(routingResolution?.fallbacks || []),
+              routing.fallback ? `requested model unavailable; used ${model}` : null,
+            ].filter(Boolean);
+            executionInfo = {
+              mode: routingMode,
+              score: routingDecision.complexity_score,
+              task: routingDecision.task_type,
+              models: [modelLabel(model)],
+              modelsExecuted: 1,
+              calls: Math.max(1, llmCallsUsed),
+              verification: 'not-required',
+              durationMs,
+              ...(fallbackReasons.length ? { fallback: fallbackReasons[0] } : {}),
+            };
+            const decisionRecord = {
+              requestId: request.id,
+              mode: routingMode,
+              score: routingDecision.complexity_score,
+              taskType: routingDecision.task_type,
+              intent: routingDecision.intent,
+              domain: routingDecision.domain,
+              selectedModels: routingResolution?.models || [],
+              executedModels: [model],
+              calls: Math.max(1, llmCallsUsed),
+              durationMs,
+              modelMs: durationMs,
+              firstTokenMs: firstTokenAt ? firstTokenAt - turnStartedAt : null,
+              promptTokens: Number(streamMetrics.prompt_eval_count) || null,
+              outputTokens: Number(streamMetrics.eval_count) || null,
+              loadMs: Number(streamMetrics.load_duration) > 0 ? Math.round(Number(streamMetrics.load_duration) / 1e6) : null,
+              fallbackReasons,
+              workflow: orchestrationAnalysis?.workflow || 'DIRECT',
+              complexity: orchestrationAnalysis?.complexity ?? null,
+              tier: orchestrationAnalysis?.tier || null,
+              ok: Boolean(answer.trim()),
+              outcome: answer.trim() ? (fallbackReasons.length ? 'degraded' : 'ok') : 'empty',
+            };
+            // Off the answer path: the VRAM probe (nvidia-smi, cached 2 s) never delays the reply.
+            readLiveGpuMetrics()
+              .catch(() => null)
+              .then((gpu) =>
+                orchestrationTelemetry.recordDecision({
+                  ...decisionRecord,
+                  vram: gpu?.memoryUsedMiB != null ? { usedMiB: gpu.memoryUsedMiB, totalMiB: gpu.memoryTotalMiB } : null,
+                }),
+              )
+              .catch(() => {});
+          }
           const finalProvenance = buildProvenance({
             sourcesList: clientSources,
             multiModel: merged,
             orchestration,
+            execution: executionInfo,
           });
           let assistantMessage = null;
           // Persist a real answer only when the model produced final text (not a tool-only turn).

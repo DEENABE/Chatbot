@@ -24,9 +24,9 @@ export const PROJECT_LIMITS = Object.freeze({
 });
 
 const SKIP_DIRS =
-  /^(?:node_modules|\.git|\.hg|\.svn|dist|build|out|release|bin|obj|target|\.venv|venv|env|__pycache__|\.next|\.nuxt|\.cache|coverage|\.idea|\.vs|\.vscode|\.gradle|\.terraform|vendor|\.pytest_cache|\.mypy_cache)$/i;
+  /^(?:node_modules|\.git|\.hg|\.svn|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.codex|\.agents|\.chanakya-.*|dist|build|out|release|bin|obj|target|\.venv|venv|env|__pycache__|\.next|\.nuxt|\.cache|coverage|\.idea|\.vs|\.vscode|\.gradle|\.terraform|vendor|\.pytest_cache|\.mypy_cache)$/i;
 const SENSITIVE =
-  /^(?:\.env(?:\..*)?|.*\.(?:pem|key|pfx|p12|kdbx|jks|keystore)|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|\.npmrc|\.pypirc|\.netrc|credentials(?:\.json)?|secrets?\.(?:json|ya?ml|toml))$/i;
+  /^(?:\.env(?:\..*)?|.*\.(?:pem|key|pfx|p12|kdbx|jks|keystore)|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|\.npmrc|\.pypirc|\.netrc|\.git-credentials|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|db_store\.json|confirmations\.json|local state|login data|cookies|logins\.json)$/i;
 
 const CATEGORIES = [
   ['Code', /\.(?:js|mjs|cjs|jsx|ts|tsx|py|cs|java|kt|kts|go|rs|c|cc|cpp|h|hpp|php|rb|swift|scala|dart|lua|r|m|vue|svelte|ps1|sh|bat|sql)$/i],
@@ -128,8 +128,21 @@ const categoryOf = (rel) => CATEGORIES.find(([, re]) => re.test(rel))?.[0] || 'O
 const languageOf = (rel) => LANG.find(([, re]) => re.test(rel))?.[0] || null;
 
 /** Read-only scan of a folder. Returns facts only (no file contents beyond manifests). */
-export async function scanFolderTree(root, { signal, limits = PROJECT_LIMITS, status } = {}) {
+export async function scanFolderTree(
+  root,
+  { signal, limits = PROJECT_LIMITS, status, protectedRoots = [] } = {},
+) {
   const started = Date.now();
+  const realRoot = await fs.realpath(root).catch(() => path.resolve(root));
+  const blockedDirs = (protectedRoots || [])
+    .filter(Boolean)
+    .map((p) => path.resolve(p).toLowerCase());
+  const isProtected = (candidate) => {
+    const norm = path.resolve(candidate).toLowerCase();
+    return blockedDirs.some(
+      (b) => norm === b || norm.startsWith(b + path.sep),
+    );
+  };
   const files = [];
   const skippedDirs = new Map();
   const sensitive = [];
@@ -142,6 +155,7 @@ export async function scanFolderTree(root, { signal, limits = PROJECT_LIMITS, st
       truncated = true;
       return;
     }
+    if (isProtected(dir)) return;
     let entries;
     try {
       entries = await fs.readdir(dir, { withFileTypes: true });
@@ -152,13 +166,15 @@ export async function scanFolderTree(root, { signal, limits = PROJECT_LIMITS, st
     for (const e of entries) {
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (e.isSymbolicLink()) continue;
+      const fullChild = path.join(dir, e.name);
+      if (isProtected(fullChild)) continue;
       if (e.isDirectory()) {
         if (SKIP_DIRS.test(e.name)) {
           skippedDirs.set(e.name, (skippedDirs.get(e.name) || 0) + 1);
           continue;
         }
         if (depth >= limits.maxDepth) continue;
-        await walk(path.join(dir, e.name), childRel, depth + 1);
+        await walk(fullChild, childRel, depth + 1);
       } else if (e.isFile()) {
         if (files.length >= limits.maxFiles) {
           truncated = true;
@@ -166,7 +182,16 @@ export async function scanFolderTree(root, { signal, limits = PROJECT_LIMITS, st
         }
         let st;
         try {
-          st = await fs.lstat(path.join(dir, e.name));
+          st = await fs.lstat(fullChild);
+        } catch {
+          unreadable++;
+          continue;
+        }
+        // Reject symlinks, NTFS hardlinks (which can escape the workspace), and reparse redirects.
+        if (st.isSymbolicLink() || (st.nlink !== undefined && st.nlink > 1)) continue;
+        try {
+          const realChild = await fs.realpath(fullChild);
+          if (!within(realRoot, realChild)) continue;
         } catch {
           unreadable++;
           continue;
@@ -377,17 +402,25 @@ export function projectSpec(s, { insights = [] } = {}) {
 }
 
 /** Bounded text search inside a scanned folder (for the coder agent and chat). */
-export async function searchFolder(root, query, { scan, maxHits = 100, maxFileBytes = 1024 * 1024 } = {}) {
+export async function searchFolder(
+  root,
+  query,
+  { scan, signal, protectedRoots = [], maxHits = 100, maxFileBytes = 1024 * 1024 } = {},
+) {
   const q = String(query || '').trim().toLowerCase();
   if (q.length < 2) throw new DocIntelError('INVALID_QUERY', 'Search for at least two characters.');
-  const s = scan || (await scanFolderTree(root));
+  const s = scan || (await scanFolderTree(root, { signal, protectedRoots }));
   const hits = [];
   for (const f of s.files) {
+    if (signal?.aborted) throw new DocIntelError('CANCELLED', 'Cancelled.', { status: 499 });
     if (hits.length >= maxHits) break;
     if (f.sensitive || f.size > maxFileBytes || !/^(?:Code|Web|Config|Docs)$/.test(categoryOf(f.rel)) || /\.(?:pdf|docx?|pptx?)$/i.test(f.rel)) continue;
     let text;
     try {
-      text = await fs.readFile(path.join(root, ...f.rel.split('/')), 'utf8');
+      const target = path.join(root, ...f.rel.split('/'));
+      const st = await fs.lstat(target);
+      if (st.isSymbolicLink() || (st.nlink !== undefined && st.nlink > 1)) continue;
+      text = await fs.readFile(target, 'utf8');
     } catch {
       continue;
     }

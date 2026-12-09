@@ -77,7 +77,8 @@ export const loginLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  keyGenerator: (request) => `${request.ip}:${request.body?.username || ''}`,
+  keyGenerator: (request) =>
+    `${request.ip}:${String(request.body?.username || '').toLowerCase().trim()}`,
   handler: rateLimitHandler('LOGIN_RATE_LIMITED'),
 });
 
@@ -93,7 +94,8 @@ export const resetRequestLimiter = rateLimit({
   max: config.rateLimits.resetRequestMaxAttempts,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (request) => `${request.ip}:${request.body?.username || ''}`,
+  keyGenerator: (request) =>
+    `${request.ip}:${String(request.body?.username || '').toLowerCase().trim()}`,
   handler: rateLimitHandler('PASSWORD_RESET_RATE_LIMITED'),
 });
 

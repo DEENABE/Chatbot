@@ -28,7 +28,8 @@ function loadTransformers() {
     transformersPromise = import('@huggingface/transformers').then((mod) => {
       mod.env.allowLocalModels = true;
       mod.env.localModelPath = new URL('models/', window.location.href).href;
-      mod.env.allowRemoteModels = true;
+      // Strict offline posture: never silently fetch remote Hugging Face weights; falls back to Windows Speech Recognition.
+      mod.env.allowRemoteModels = false;
       mod.env.useBrowserCache = true;
       return mod;
     });

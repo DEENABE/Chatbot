@@ -1,28 +1,46 @@
-// Navigation state for the main window: which of the four top-level sections
-// (Chat / Workspace / History / Settings) is open and which sub-section the
-// Workspace and Settings pages last showed. Kept in its own small store so any
-// component can navigate (e.g. "open my profile") without prop drilling.
-//
-// Sub-section choices are remembered between launches; the app always opens on
-// Chat so a demo or a fresh start never lands on a settings page.
+// Navigation state for the main window: which top-level section
+// (Chat / Prompts / Coding / Translator / Workspace / History / Settings) is open,
+// which sub-section Workspace and Settings show, and whether the optional
+// contextual right panel is open.
 import { create } from 'zustand';
 
-export const NAV_TABS = ['chat', 'prompts', 'coding', 'translator', 'workspace', 'history', 'settings'];
+export const NAV_TABS = [
+  'chat',
+  'agents',
+  'prompts',
+  'coding',
+  'translator',
+  'workspace',
+  'reports',
+  'history',
+  'settings',
+];
 export const WORKSPACE_TABS = [
   'files',
   'coding',
   'knowledge',
   'memories',
   'translator',
+  'tasks',
   'apps',
   'diagnostics',
 ];
-// The chat model, effort and context limit live in the composer's model picker, not here.
-export const SETTINGS_TABS = ['profile', 'appearance', 'software', 'backups'];
+export const SETTINGS_TABS = [
+  'profile',
+  'appearance',
+  'models',
+  'software',
+  'backups',
+  'diagnostics',
+  'about',
+];
+export const CONTEXT_PANEL_TABS = ['context', 'models', 'activity'];
 
 const STORAGE_KEYS = {
   workspace: 'chanakya-nav-workspace',
   settings: 'chanakya-nav-settings',
+  contextOpen: 'chanakya-context-panel-open',
+  contextTab: 'chanakya-context-panel-tab',
 };
 
 function readStored(key, allowed, fallback) {
@@ -30,16 +48,26 @@ function readStored(key, allowed, fallback) {
     const value = window.localStorage.getItem(key);
     return allowed.includes(value) ? value : fallback;
   } catch {
-    // Storage can be blocked or empty; navigation must still work.
+    return fallback;
+  }
+}
+
+function readStoredBool(key, fallback = false) {
+  try {
+    const value = window.localStorage.getItem(key);
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    return fallback;
+  } catch {
     return fallback;
   }
 }
 
 function writeStored(key, value) {
   try {
-    window.localStorage.setItem(key, value);
+    window.localStorage.setItem(key, String(value));
   } catch {
-    /* storage unavailable — the choice just isn't remembered */
+    /* storage unavailable */
   }
 }
 
@@ -47,6 +75,8 @@ export const useNavStore = create((set) => ({
   tab: 'chat',
   workspaceTab: readStored(STORAGE_KEYS.workspace, WORKSPACE_TABS, 'files'),
   settingsTab: readStored(STORAGE_KEYS.settings, SETTINGS_TABS, 'profile'),
+  contextPanelOpen: readStoredBool(STORAGE_KEYS.contextOpen, false),
+  contextPanelTab: readStored(STORAGE_KEYS.contextTab, CONTEXT_PANEL_TABS, 'context'),
 
   setTab: (tab) => {
     if (NAV_TABS.includes(tab)) set({ tab });
@@ -62,6 +92,35 @@ export const useNavStore = create((set) => ({
     if (!SETTINGS_TABS.includes(settingsTab)) return;
     writeStored(STORAGE_KEYS.settings, settingsTab);
     set({ settingsTab });
+  },
+
+  toggleContextPanel: () =>
+    set((state) => {
+      const next = !state.contextPanelOpen;
+      writeStored(STORAGE_KEYS.contextOpen, next);
+      return { contextPanelOpen: next };
+    }),
+
+  setContextPanelOpen: (open) => {
+    const next = Boolean(open);
+    writeStored(STORAGE_KEYS.contextOpen, next);
+    set({ contextPanelOpen: next });
+  },
+
+  setContextPanelTab: (contextPanelTab) => {
+    if (!CONTEXT_PANEL_TABS.includes(contextPanelTab)) return;
+    writeStored(STORAGE_KEYS.contextTab, contextPanelTab);
+    set({ contextPanelTab });
+  },
+
+  openContextPanel: (contextPanelTab) => {
+    writeStored(STORAGE_KEYS.contextOpen, true);
+    if (CONTEXT_PANEL_TABS.includes(contextPanelTab)) {
+      writeStored(STORAGE_KEYS.contextTab, contextPanelTab);
+      set({ contextPanelOpen: true, contextPanelTab });
+    } else {
+      set({ contextPanelOpen: true });
+    }
   },
 
   /** Open the Workspace page, optionally on a specific sub-section. */

@@ -256,8 +256,11 @@ export default function OcrCropModal({ onSuccess }) {
         const croppedDataUrl = canvas.toDataURL('image/png');
         setStatusMessage('Extracting text offline...');
 
+        const ocrBase = `${API_BASE.replace(/\/api$/, '')}/ocr`;
         const result = await Tesseract.recognize(croppedDataUrl, 'eng', {
-          langPath: `${API_BASE.replace(/\/api$/, '')}/ocr`,
+          langPath: ocrBase,
+          workerPath: `${ocrBase}/worker/worker.min.js`,
+          corePath: `${ocrBase}/core`,
           logger: (m) => {
             if (m.status === 'recognizing text') {
               setStatusMessage(`Recognizing: ${Math.round(m.progress * 100)}%`);

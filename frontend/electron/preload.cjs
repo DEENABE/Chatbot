@@ -9,9 +9,13 @@ const apiCandidate = apiArgument?.slice('--chanakya-api-base='.length);
 const apiBaseUrl = /^http:\/\/127\.0\.0\.1:\d{1,5}\/api$/.test(apiCandidate || '')
   ? apiCandidate
   : 'http://127.0.0.1:3001/api';
-const clientArgument = process.argv.find((value) => value.startsWith('--chanakya-api-client='));
-const clientCandidate = clientArgument?.slice('--chanakya-api-client='.length);
-const apiClientKey = /^[a-f0-9]{64}$/.test(clientCandidate || '') ? clientCandidate : '';
+let clientCandidate = '';
+try {
+  clientCandidate = ipcRenderer.sendSync('auth:get-api-client-key') || '';
+} catch {
+  clientCandidate = '';
+}
+const apiClientKey = /^[a-f0-9]{64}$/.test(clientCandidate) ? clientCandidate : '';
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: () => true,

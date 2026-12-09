@@ -43,7 +43,11 @@ const wantsRefresh = (request) =>
 function pruneDeletedModelPins(userId, preferences, models) {
   if (!Array.isArray(models) || !models.length || !preferences) return preferences;
   const installed = new Set(models.map((item) => item.id));
-  const next = { ...preferences, agentModels: { ...(preferences.agentModels || {}) } };
+  const next = {
+    ...preferences,
+    agentModels: { ...(preferences.agentModels || {}) },
+    modelThinkingLevels: { ...(preferences.modelThinkingLevels || {}) },
+  };
   let changed = false;
   for (const key of ['generalModel', 'windowsModel']) {
     if (next[key] && !installed.has(next[key])) {
@@ -54,6 +58,12 @@ function pruneDeletedModelPins(userId, preferences, models) {
   for (const [agentId, tag] of Object.entries(next.agentModels)) {
     if (tag && !installed.has(tag)) {
       delete next.agentModels[agentId];
+      changed = true;
+    }
+  }
+  for (const modelKey of Object.keys(next.modelThinkingLevels)) {
+    if (modelKey !== 'auto' && !installed.has(modelKey) && !installed.has(`${modelKey}:latest`)) {
+      delete next.modelThinkingLevels[modelKey];
       changed = true;
     }
   }
@@ -105,28 +115,29 @@ modelsRouter.get('/hardware', requireAuth, async (_request, response) => {
 modelsRouter.put('/settings', requireAuth, async (request, response) => {
   try {
     const models = await discoverModels();
-    // An older client that does not know about per-agent models must not wipe them by saving the other settings.
-    const carry =
-      request.body &&
-      typeof request.body === 'object' &&
-      !Array.isArray(request.body) &&
-      !Object.hasOwn(request.body, 'agentModels');
+    // An older client that does not know about per-agent models or per-model thinking levels must not wipe them.
+    const isBodyObject =
+      request.body && typeof request.body === 'object' && !Array.isArray(request.body);
+    const carryAgents = isBodyObject && !Object.hasOwn(request.body, 'agentModels');
+    const carryModelLevels = isBodyObject && !Object.hasOwn(request.body, 'modelThinkingLevels');
+    const stored = carryAgents || carryModelLevels ? modelPreferencesRepository().get(request.userId) : null;
+    const mergedBody = isBodyObject
+      ? {
+          ...request.body,
+          ...(carryAgents ? { agentModels: stored.agentModels } : {}),
+          ...(carryModelLevels ? { modelThinkingLevels: stored.modelThinkingLevels } : {}),
+        }
+      : request.body;
     let preferences;
-    if (carry) {
+    if (carryAgents) {
       try {
-        preferences = validateModelPreferences(
-          {
-            ...request.body,
-            agentModels: modelPreferencesRepository().get(request.userId).agentModels,
-          },
-          models,
-        );
+        preferences = validateModelPreferences(mergedBody, models);
       } catch {
         // A stored per-agent choice that no longer validates (model removed) is dropped; the rest is validated as sent.
-        preferences = validateModelPreferences({ ...request.body, agentModels: {} }, models);
+        preferences = validateModelPreferences({ ...mergedBody, agentModels: {} }, models);
       }
     } else {
-      preferences = validateModelPreferences(request.body, models);
+      preferences = validateModelPreferences(mergedBody, models);
     }
     responseCache.invalidateUser(request.userId);
     response.json({

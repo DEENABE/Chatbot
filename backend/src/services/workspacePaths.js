@@ -1,5 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config } from '../config.js';
+
+const APP_INSTALL_ROOTS = [
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'frontend'),
+];
 
 export const SUPPORTED_WORKSPACE_EXTENSIONS = new Set([
   '.pdf',
@@ -10,7 +17,7 @@ export const SUPPORTED_WORKSPACE_EXTENSIONS = new Set([
   '.xlsx',
 ]);
 const sensitive =
-  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|credentials?|secrets?|tokens?|vault|\.env(?:\..*)?|id_rsa|id_ed25519)(?:[\\/]|$)|\.(?:pem|key|pfx|p12|kdbx)$/i;
+  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|\.env(?:\..*)?|id_rsa|id_ed25519|id_ecdsa|id_dsa|\.npmrc|\.pypirc|\.netrc|\.git-credentials|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|db_store\.json|confirmations\.json|explorer-approved-roots\.json|app-permissions\.json|local state|login data|cookies|logins\.json)(?:[\\/]|$)|\.(?:pem|key|pfx|p12|kdbx|jks|keystore)$/i;
 const failure = (message, status = 400) => Object.assign(new Error(message), { status });
 const isWithin = (root, target) => {
   const relative = path.relative(root, target);
@@ -18,6 +25,12 @@ const isWithin = (root, target) => {
     relative === '' ||
     (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
   );
+};
+const overlapsProtected = (candidate, protectedDir) => {
+  if (!protectedDir) return false;
+  const a = path.resolve(candidate).toLowerCase();
+  const b = path.resolve(protectedDir).toLowerCase();
+  return a === b || a.startsWith(b + path.sep) || b.startsWith(a + path.sep);
 };
 
 // Native dialog and API input pass through the same checks. Never follow links
@@ -29,11 +42,16 @@ export async function validateWorkspaceRoot(input) {
     input.length > 4096 ||
     !path.isAbsolute(input) ||
     /^[\\/]{2}/.test(input) ||
-    /[\x00-\x1f]/.test(input)
+    /[\x00-\x1f%]/.test(input)
   ) {
     throw failure('Choose an absolute local directory.');
   }
   const resolved = path.resolve(input.trim());
+  if (path.parse(resolved).root === resolved)
+    throw failure('Choose a project folder rather than an entire drive root.');
+  const userHome = process.env.USERPROFILE || process.env.HOME;
+  if (userHome && path.resolve(userHome).toLowerCase() === resolved.toLowerCase())
+    throw failure('Choose a specific subfolder rather than your entire user profile directory.');
   if (sensitive.test(resolved))
     throw failure('This directory contains protected credentials. Choose a document directory.');
   if (
@@ -42,6 +60,14 @@ export async function validateWorkspaceRoot(input) {
     )
   )
     throw failure('Choose a personal document directory rather than a protected system directory.');
+  const storageRoot = path.join(config.appDataPath, 'storage');
+  if (
+    overlapsProtected(resolved, storageRoot) ||
+    APP_INSTALL_ROOTS.some((appRoot) => overlapsProtected(resolved, appRoot))
+  )
+    throw failure(
+      'This directory contains Chanakya application code or internal storage. Choose a separate folder.',
+    );
   try {
     let current = path.parse(resolved).root;
     for (const part of resolved.slice(current.length).split(path.sep).filter(Boolean)) {
@@ -97,8 +123,11 @@ export async function resolveWorkspaceFile(root, relativePath) {
       throw failure('Symbolic links cannot be indexed.');
   }
   const canonical = await fs.realpath(target);
-  if (!isWithin(root, canonical)) throw failure('The file resolves outside the workspace.');
-  const stat = await fs.stat(canonical);
+  if (!isWithin(root, canonical) || sensitive.test(canonical))
+    throw failure('The file resolves outside the workspace or is protected.');
+  const stat = await fs.lstat(canonical);
+  if (stat.isSymbolicLink() || (stat.nlink !== undefined && stat.nlink > 1))
+    throw failure('Symbolic links and hard-linked files cannot be indexed.');
   if (!stat.isFile()) throw failure('Choose a file to index.');
   return {
     path: canonical,

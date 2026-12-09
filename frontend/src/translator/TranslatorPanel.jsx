@@ -28,6 +28,7 @@ import { formatBytes } from '../utils/attachments.js';
 import { extractFilesFromDataTransfer, isHiddenFolderEntry } from '../utils/folderDrop.js';
 import { extractClipboardFiles, isImageFile } from '../utils/clipboardFiles.js';
 import RichMessage from '../chat/RichMessage.jsx';
+import cosmicGlobe3d from '../assets/cosmic_globe_3d.jpg';
 
 const LANGUAGES = [
   { code: 'eng_Latn', label: 'English', native: 'English' },
@@ -300,8 +301,8 @@ export default function TranslatorPanel() {
 
   const badge = engineBadge();
   const selectClasses =
-    'w-full appearance-none rounded-xl border border-[var(--app-border-strong)] bg-[var(--app-surface-solid)] px-3 py-2 text-xs font-semibold text-[var(--app-ink)] ' +
-    'focus:border-[var(--app-accent)] cursor-pointer transition-colors disabled:opacity-50';
+    'ch-cosmic-input w-full appearance-none rounded-xl px-3 py-2 text-xs font-semibold ' +
+    'cursor-pointer transition-colors disabled:opacity-50';
 
   const quickExportFormats = docResult?.sheets?.length
     ? ['xlsx', 'docx', 'pdf', 'csv', 'txt']
@@ -312,21 +313,18 @@ export default function TranslatorPanel() {
       onPaste={handleTranslatorPaste}
       className="h-full w-full overflow-y-auto px-4 py-5 sm:px-6 select-none"
     >
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 pb-8">
         {/* Header + Engine Status */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-[var(--app-ink)]">
-              <span
-                className="flex h-7 w-7 items-center justify-center rounded-xl keep-white shadow-sm"
-                style={{ background: `linear-gradient(135deg, ${accent}, #6366f1)` }}
-              >
-                <Languages size={15} />
+            <h1 className="flex items-center gap-2.5 text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              <span className="ch-brand-mark flex h-9 w-9 items-center justify-center rounded-xl">
+                <Languages size={17} />
               </span>
-              Local Translator &amp; Document Generator
-            </h2>
-            <p className="mt-1 text-xs text-[var(--app-muted)]">
-              Translate text or upload any document (PDF, Word, Excel, PowerPoint, CSV, TXT, MD, HTML, RTF) — runs in the background even if you switch tabs, and generates downloadable documents 100% locally.
+              Translator
+            </h1>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Translate text or upload documents (PDF, Word, Excel, PowerPoint, CSV, TXT, MD, HTML) — 100% locally with IndicTrans2 &amp; Ollama.
             </p>
           </div>
 
@@ -352,31 +350,31 @@ export default function TranslatorPanel() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setMode('document')}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold cursor-pointer transition-all ${
-              mode === 'document' ? 'app-pill-active text-[var(--app-accent)]' : 'app-pill'
-            }`}
-          >
-            <FileUp size={14} />
-            Document Translation + Generate Doc
-            {isTranslatingDoc && (
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-            )}
-          </button>
-          <button
-            type="button"
             onClick={() => setMode('text')}
             className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold cursor-pointer transition-all ${
-              mode === 'text' ? 'app-pill-active text-[var(--app-accent)]' : 'app-pill'
+              mode === 'text' ? 'ch-btn-gradient' : 'app-pill'
             }`}
           >
             <Languages size={14} />
             Text Translation
           </button>
+          <button
+            type="button"
+            onClick={() => setMode('document')}
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold cursor-pointer transition-all ${
+              mode === 'document' ? 'ch-btn-gradient' : 'app-pill'
+            }`}
+          >
+            <FileUp size={14} />
+            Document Translation + Generate Doc
+            {isTranslatingDoc && (
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            )}
+          </button>
         </div>
 
         {/* Language Selector Bar */}
-        <div className="glass-card rounded-2xl border border-[var(--app-border)] p-3.5">
+        <div className="ch-cosmic-card rounded-2xl p-4">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
             <div className="flex-1">
               <label
@@ -786,162 +784,189 @@ export default function TranslatorPanel() {
 
         {/* ==================== TEXT TRANSLATOR MODE ==================== */}
         {mode === 'text' && (
-          <div className="flex flex-col gap-3">
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="glass-card flex flex-col rounded-2xl border border-[var(--app-border)] p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="translator-input"
-                    className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--app-muted)]"
-                  >
-                    Source Text
-                  </label>
-                  <span
-                    className={`font-mono text-[10.5px] ${
-                      overTextLimit ? 'font-bold text-red-500' : 'text-[var(--app-muted)]'
-                    }`}
-                  >
-                    {text.length.toLocaleString()} / {MAX_TEXT_CHARS.toLocaleString()}
-                  </span>
-                </div>
-                <textarea
-                  id="translator-input"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      handleTranslateText();
-                    }
-                  }}
-                  rows={8}
-                  placeholder="Type or paste text here… (Ctrl+Enter to translate)"
-                  className="w-full flex-1 resize-y rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-solid)] p-3 text-xs leading-relaxed text-[var(--app-ink)] placeholder:text-[var(--app-faint)] focus:border-[var(--app-accent)] select-text"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearText();
-                      setCopiedText(false);
+          <div className="flex flex-col gap-4">
+            <div className="grid gap-4 lg:grid-cols-12">
+              <div className="grid gap-3 md:grid-cols-2 lg:col-span-9">
+                <div className="ch-cosmic-card flex flex-col rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="translator-input"
+                      className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Source Text
+                    </label>
+                    <span
+                      className={`font-mono text-[10.5px] ${
+                        overTextLimit ? 'font-bold text-red-400' : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {text.length.toLocaleString()} / {MAX_TEXT_CHARS.toLocaleString()}
+                    </span>
+                  </div>
+                  <textarea
+                    id="translator-input"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        handleTranslateText();
+                      }
                     }}
-                    disabled={isTranslatingText || (!text && !translation && !textError)}
-                    className="app-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-40 cursor-pointer"
-                  >
-                    <Eraser size={12} />
-                    Clear
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleTranslateText}
-                    disabled={!canTranslateText}
-                    className="inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold keep-white shadow-sm hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                    style={{ background: `linear-gradient(135deg, ${accent}, #6366f1)` }}
+                    rows={8}
+                    placeholder="Enter text to translate… (Ctrl+Enter to translate)"
+                    className="ch-cosmic-input w-full flex-1 resize-y rounded-xl p-3 text-xs leading-relaxed select-text"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setMode('document')}
+                      className="app-pill inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
+                    >
+                      <UploadCloud size={13} />
+                      Upload File
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearText();
+                          setCopiedText(false);
+                        }}
+                        disabled={isTranslatingText || (!text && !translation && !textError)}
+                        className="app-pill inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                      >
+                        <Eraser size={12} />
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTranslateText}
+                        disabled={!canTranslateText}
+                        className="ch-btn-gradient inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold cursor-pointer"
+                      >
+                        {isTranslatingText ? (
+                          <>
+                            <Loader2 size={12} className="animate-spin" />
+                            Translating…
+                          </>
+                        ) : (
+                          <>
+                            <Languages size={12} />
+                            Translate
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="ch-cosmic-card flex flex-col rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Translation Response
+                    </span>
+                    {translation && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await copyText(translation);
+                          if (ok) {
+                            setCopiedText(true);
+                            setTimeout(() => setCopiedText(false), 1600);
+                          }
+                        }}
+                        className="app-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                      >
+                        {copiedText ? (
+                          <>
+                            <Check size={11} className="text-emerald-400" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={11} />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    aria-live="polite"
+                    className="ch-cosmic-input min-h-[192px] flex-1 rounded-xl p-3 text-xs leading-relaxed whitespace-pre-wrap select-text overflow-y-auto"
                   >
                     {isTranslatingText ? (
-                      <>
-                        <Loader2 size={12} className="animate-spin" />
-                        Translating…
-                      </>
+                      <div className="flex h-full min-h-[168px] items-center justify-center gap-2 text-[var(--text-muted)]">
+                        <Loader2 size={15} className="animate-spin text-[var(--accent-indigo-hover)]" />
+                        <span>Translating locally…</span>
+                      </div>
+                    ) : translation ? (
+                      translation
                     ) : (
-                      <>
-                        <Languages size={12} />
-                        Translate
-                      </>
+                      <div className="flex h-full min-h-[168px] flex-col items-center justify-center text-center text-[var(--text-faint)]">
+                        <Languages size={24} className="mb-1.5 opacity-60" />
+                        <span className="text-xs font-medium">Translated text will appear here…</span>
+                        <span className="mt-0.5 text-[11px]">
+                          Enter text on the left and click Translate.
+                        </span>
+                      </div>
                     )}
-                  </button>
+                  </div>
+
+                  {translation && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                          Export:
+                        </span>
+                        {TEXT_EXPORT_FORMATS.map((fmt) => (
+                          <button
+                            key={fmt.id}
+                            type="button"
+                            onClick={() => handleExportTextDoc(fmt.id)}
+                            disabled={Boolean(exportingTextFmt)}
+                            className="app-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {exportingTextFmt === fmt.id ? (
+                              <Loader2 size={11} className="animate-spin" />
+                            ) : (
+                              <Download size={11} />
+                            )}
+                            {fmt.label}
+                          </button>
+                        ))}
+                      </div>
+                      {textMeta?.engine && (
+                        <span className="text-[10px] text-[var(--text-faint)]">
+                          via{' '}
+                          {textMeta.engine === 'indictrans2'
+                            ? 'IndicTrans2'
+                            : textMeta.engine === 'ollama'
+                              ? 'Local Ollama'
+                              : textMeta.engine}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="glass-card flex flex-col rounded-2xl border border-[var(--app-border)] p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--app-muted)]">
-                    Translation Response
-                  </span>
-                  {translation && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const ok = await copyText(translation);
-                        if (ok) {
-                          setCopiedText(true);
-                          setTimeout(() => setCopiedText(false), 1600);
-                        }
-                      }}
-                      className="app-pill inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
-                    >
-                      {copiedText ? (
-                        <>
-                          <Check size={11} className="text-emerald-500" />
-                          Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={11} />
-                          Copy
-                        </>
-                      )}
-                    </button>
-                  )}
+              {/* Right Column: 3D Cosmic Multilingual Globe Visual */}
+              <div className="hidden lg:flex lg:col-span-3 flex-col items-center justify-center ch-cosmic-card rounded-2xl p-4 text-center">
+                <img
+                  src={cosmicGlobe3d}
+                  alt="Offline Multi-Language Translator Globe"
+                  draggable={false}
+                  className="ch-artwork-blend h-44 w-44 object-contain"
+                />
+                <div className="mt-2 text-xs font-bold text-[var(--text-primary)]">
+                  6 Indian &amp; Global Scripts
                 </div>
-
-                <div
-                  aria-live="polite"
-                  className="min-h-[192px] flex-1 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-solid)] p-3 text-xs leading-relaxed text-[var(--app-ink)] whitespace-pre-wrap select-text overflow-y-auto"
-                >
-                  {isTranslatingText ? (
-                    <div className="flex h-full min-h-[168px] items-center justify-center gap-2 text-[var(--app-muted)]">
-                      <Loader2 size={15} className="animate-spin text-[var(--app-accent)]" />
-                      <span>Translating locally…</span>
-                    </div>
-                  ) : translation ? (
-                    translation
-                  ) : (
-                    <div className="flex h-full min-h-[168px] flex-col items-center justify-center text-center text-[var(--app-faint)]">
-                      <Languages size={24} className="mb-1.5 opacity-60" />
-                      <span className="text-xs font-medium">No translation yet</span>
-                      <span className="mt-0.5 text-[11px]">
-                        Enter text on the left and click Translate.
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {translation && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-[var(--app-muted)]">
-                        Generate doc:
-                      </span>
-                      {TEXT_EXPORT_FORMATS.map((fmt) => (
-                        <button
-                          key={fmt.id}
-                          type="button"
-                          onClick={() => handleExportTextDoc(fmt.id)}
-                          disabled={Boolean(exportingTextFmt)}
-                          className="app-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          {exportingTextFmt === fmt.id ? (
-                            <Loader2 size={11} className="animate-spin" />
-                          ) : (
-                            <Download size={11} />
-                          )}
-                          {fmt.label}
-                        </button>
-                      ))}
-                    </div>
-                    {textMeta?.engine && (
-                      <span className="text-[10px] text-[var(--app-faint)]">
-                        via{' '}
-                        {textMeta.engine === 'indictrans2'
-                          ? 'IndicTrans2'
-                          : textMeta.engine === 'ollama'
-                            ? 'Local Ollama'
-                            : textMeta.engine}
-                      </span>
-                    )}
-                  </div>
-                )}
+                <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                  English, Hindi, Tamil, Kannada, Telugu &amp; Malayalam — 100% offline.
+                </p>
               </div>
             </div>
 

@@ -1,0 +1,54 @@
+{
+  "at": "2026-12-09T15:55:32.082Z",
+  "host": {
+    "cpus": 16,
+    "totalRamGiB": 23.6
+  },
+  "prompt": "Explain in about 120 words how a hash table resolves collisions, with one short example.",
+  "maxTokens": 256,
+  "models": [
+    {
+      "role": "primary_model",
+      "label": "Qwen3.5 9B",
+      "model": "hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M",
+      "cold": {
+        "wallMs": 61812,
+        "totalMs": 61809,
+        "loadMs": 23756,
+        "promptMs": 1691,
+        "promptTokens": 31,
+        "outputTokens": 256,
+        "tokensPerSecond": 7
+      },
+      "warm": {
+        "wallMs": 39288,
+        "totalMs": 39280,
+        "loadMs": 19,
+        "promptMs": 321,
+        "promptTokens": 31,
+        "outputTokens": 256,
+        "tokensPerSecond": 6.6
+      },
+      "footprint": {
+        "sizeGiB": 6.91,
+        "vramGiB": 3.2,
+        "gpuShare": "46%",
+        "gpuMemoryUsedMiB": 4257,
+        "gpuMemoryTotalMiB": 6144,
+        "freeRamGiB": 8.71
+      }
+    }
+  ],
+  "embeddings": [],
+  "secondsPerCall": {
+    "hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M": 39.3
+  },
+  "idle": {
+    "gpuMemoryUsedMiB": 765,
+    "gpuMemoryTotalMiB": 6144,
+    "freeRamGiB": 12.55,
+    "loadedBefore": [
+      "embeddinggemma:latest"
+    ]
+  }
+}

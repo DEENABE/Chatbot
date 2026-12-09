@@ -5,6 +5,7 @@ import { applyGlossary } from './glossary.js';
 import { postProcessTranslation } from './translationPostProcess.js';
 import { resolveGeneralModel } from './modelRouter.js';
 import { fetchInference, ollamaEndpoint } from './inferenceTransport.js';
+import { getIndicTransApiSecret } from './indictransProcess.js';
 
 export { LANGUAGES, LANGUAGE_CODES, ENGLISH, AUTO, isSupportedPair } from './languageRegistry.js';
 
@@ -252,10 +253,11 @@ async function translateSingleChunk({ text, sourceLanguage, targetLanguage, user
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    if (!(error instanceof TranslationError) || error.status !== 503 || !ollamaFallbackEnabled())
-      throw error;
+    const recoverableIndicError =
+      error instanceof TranslationError && [502, 503, 504].includes(error.status);
+    if (!recoverableIndicError || !ollamaFallbackEnabled()) throw error;
     console.warn(
-      `[translate] IndicTrans2 unavailable (${error.detail || error.message}); using local Ollama model.`,
+      `[translate] IndicTrans2 unavailable/failed (${error.detail || error.message}); using local Ollama model.`,
     );
     rawTranslation = await callOllamaTranslator({
       text: glossaryApplied,
@@ -312,7 +314,10 @@ async function callOllamaTranslator({ text, sourceLanguage, targetLanguage, user
   try {
     // A pinned tag is used only if it is installed; otherwise the General route picks an installed model.
     model = await resolveGeneralModel({
-      configured: process.env.TRANSLATION_FALLBACK_MODEL || config.translate.postProcessingModel,
+      configured:
+        process.env.TRANSLATION_FALLBACK_MODEL ||
+        process.env.TRANSLATE_MODEL ||
+        config.translate.postProcessingModel,
       userId,
     });
   } catch (error) {
@@ -394,11 +399,14 @@ async function callIndicTrans2({ text, sourceLanguage, targetLanguage, signal })
   let response;
   const timeoutSignal = AbortSignal.timeout(config.translate.serviceTimeoutMs);
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  const indicHeaders = { 'Content-Type': 'application/json' };
+  const indicSecret = getIndicTransApiSecret();
+  if (indicSecret) indicHeaders['X-Chanakya-Internal'] = indicSecret;
   try {
     response = await fetch(`${config.translate.serviceUrl}/translate`, {
       method: 'POST',
       redirect: 'error',
-      headers: { 'Content-Type': 'application/json' },
+      headers: indicHeaders,
       body: JSON.stringify({
         source_lang: sourceLanguage,
         target_lang: targetLanguage,

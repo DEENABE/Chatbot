@@ -104,13 +104,8 @@ export default function CodingPanel() {
   const [writeAuthorized, setWriteAuthorized] = useState(false);
   // Composer: attached text files and Manual/Automatic preference (Read only = no write grant).
   const [attachments, setAttachments] = useState([]);
-  const [autoMode, setAutoMode] = useState(() => {
-    try {
-      return localStorage.getItem('chanakya-coding-access') === 'automatic';
-    } catch {
-      return false;
-    }
-  });
+  // Always start each session in manual review mode; never persist unattended 'automatic' approval across logins.
+  const [autoMode, setAutoMode] = useState(false);
   const autoApproved = useRef(new Set());
   const [runtimeInfo, setRuntimeInfo] = useState(null);
   const [runtimeError, setRuntimeError] = useState('');
@@ -138,6 +133,7 @@ export default function CodingPanel() {
       return '';
     }
   });
+  const [runningWorkspaces, setRunningWorkspaces] = useState([]);
   const workspaceRef = useRef(workspaceId);
   const readRevision = useRef(0);
   const taskRevision = useRef(0);
@@ -482,7 +478,6 @@ export default function CodingPanel() {
   };
 
   // Projects with a task still running (other projects keep working in the background).
-  const [runningWorkspaces, setRunningWorkspaces] = useState([]);
   useEffect(() => {
     if (!user?.id) return undefined;
     const controller = new AbortController();
@@ -550,7 +545,7 @@ export default function CodingPanel() {
       if (mode !== 'readonly') {
         setAutoMode(automatic);
         try {
-          localStorage.setItem('chanakya-coding-access', mode);
+          localStorage.removeItem('chanakya-coding-access');
         } catch {}
       }
       const response = await apiService.coding.authorize(id, mode !== 'readonly');

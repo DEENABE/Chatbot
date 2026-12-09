@@ -518,12 +518,36 @@ test('hybrid VRAM + RAM budget fits 14B (~9 GB) models on 6 GB VRAM + 24 GB RAM 
     contextWindow: 8192,
     modelSizeBytes: Math.round(9.0 * GiB),
   });
+  const fit14bQ5 = inferencePlanForHardware(profile, {
+    contextWindow: 8192,
+    modelSizeBytes: Math.round(9.8 * GiB),
+  });
   const reject27b = inferencePlanForHardware(profile, {
     contextWindow: 8192,
     modelSizeBytes: Math.round(17.0 * GiB),
   });
   assert.equal(fit14b.modelFitsEstimate, true);
+  assert.equal(fit14bQ5.modelFitsEstimate, true);
   assert.equal(reject27b.modelFitsEstimate, false);
+
+  // Under realistic Windows desktop load (~8.8 GiB free RAM + 6 GB VRAM), a 14B Q5_K_M (~9.8 GiB)
+  // still fits via hybrid GPU + RAM offload because ~5.2 GiB of layers reside in VRAM.
+  const desktopLoad = await getHardwareProfile({
+    run: smi('NVIDIA GeForce RTX 3050 6GB Laptop GPU, 6144'),
+    env: {},
+    platform: 'win32',
+    ...host,
+    totalMemory: 24 * GiB,
+    freeMemory: Math.round(8.8 * GiB),
+    residency: [],
+  });
+  assert.equal(
+    inferencePlanForHardware(desktopLoad, {
+      contextWindow: 8192,
+      modelSizeBytes: Math.round(9.8 * GiB),
+    }).modelFitsEstimate,
+    true,
+  );
 });
 
 test('OLLAMA_KV_CACHE_TYPE=q8_0 reduces KV cache footprint so more layers fit on 6 GB GPU', async () => {

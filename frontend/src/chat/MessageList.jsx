@@ -1,24 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleStop, FileText, Image as ImageIcon, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
-import RichMessage from './RichMessage.jsx';
-import GenerationStatus from './GenerationStatus.jsx';
-import AnswerProvenance from './AnswerProvenance.jsx';
-import { hasMarkdownTable } from './markdownTables.js';
+import { ArrowDown, History, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
-import { parseMetadata, formatBytes, toolStatus } from '../utils/attachments.js';
+import { parseMetadata } from '../utils/attachments.js';
 import { copyText, markdownToPlainText } from '../utils/clipboard.js';
-import UserAvatar from '../components/UserAvatar.jsx';
-import {
-  AnswerToolbar,
-  LiveTimestamp,
-  QuestionActions,
-  QuestionEditor,
-  ReactionBadge,
-  RegenerateBar,
-  VersionSwitcher,
-  isSaved,
-} from './MessageActions.jsx';
+import MessageRow from './MessageRow.jsx';
+import { RegenerateBar } from './MessageActions.jsx';
+
+const INITIAL_WINDOW = 50;
+const LOAD_MORE_STEP = 40;
 
 export default function MessageList() {
   const activeChatId = useAppStore((state) => state.activeChatId);
@@ -34,11 +24,12 @@ export default function MessageList() {
   const endRef = useRef(null);
   const scrollRef = useRef(null);
   const stickToBottomRef = useRef(true);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [selectionBox, setSelectionBox] = useState(null);
   const [editingId, setEditingId] = useState(null);
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_WINDOW);
 
-  // Track messages that were already present when switching to a conversation so
-  // historical chats open immediately while newly generated answers play the typewriter animation.
+  // Track messages that were already present when switching chats.
   const preloadedIdsRef = useRef(new Set());
   const lastChatIdRef = useRef(null);
   if (lastChatIdRef.current !== activeChatId) {
@@ -48,11 +39,20 @@ export default function MessageList() {
     );
   }
 
+  useEffect(() => {
+    setVisibleLimit(INITIAL_WINDOW);
+    setEditingId(null);
+    stickToBottomRef.current = true;
+    setShowScrollBottom(false);
+  }, [activeChatId]);
+
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stickToBottomRef.current = distanceFromBottom < 120;
+    const isNearBottom = distanceFromBottom < 120;
+    stickToBottomRef.current = isNearBottom;
+    setShowScrollBottom(distanceFromBottom > 280);
   };
 
   useEffect(() => {
@@ -89,7 +89,6 @@ export default function MessageList() {
 
   const [speakingId, setSpeakingId] = useState(null);
 
-  // Stop any active speech synthesis cleanly if the user navigates away or closes chat
   useEffect(
     () => () => {
       if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -99,54 +98,91 @@ export default function MessageList() {
     [],
   );
 
-  const handleSpeak = (message) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
-    // Toggle: clicking Speak again on the currently speaking message stops it immediately.
-    if (speakingId === message.id) {
+  const handleSpeak = useCallback(
+    (message) => {
+      if (typeof window === 'undefined' || !window.speechSynthesis) return;
+      if (speakingId === message.id) {
+        window.speechSynthesis.cancel();
+        setSpeakingId(null);
+        return;
+      }
       window.speechSynthesis.cancel();
-      setSpeakingId(null);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    // Strip visual emojis from speech synthesis so TTS sounds natural instead of reading emoji names.
-    const spokenText = markdownToPlainText(message.content || '')
-      .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    if (!spokenText) {
-      setSpeakingId(null);
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(spokenText);
-    utterance.rate = 1.05;
-    utterance.onend = () => {
-      setSpeakingId((current) => (current === message.id ? null : current));
-    };
-    utterance.onerror = () => {
-      setSpeakingId((current) => (current === message.id ? null : current));
-    };
-    setSpeakingId(message.id);
-    window.speechSynthesis.speak(utterance);
-  };
+      const spokenText = markdownToPlainText(message.content || '')
+        .replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, '')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      if (!spokenText) {
+        setSpeakingId(null);
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.rate = 1.05;
+      utterance.onend = () => {
+        setSpeakingId((current) => (current === message.id ? null : current));
+      };
+      utterance.onerror = () => {
+        setSpeakingId((current) => (current === message.id ? null : current));
+      };
+      setSpeakingId(message.id);
+      window.speechSynthesis.speak(utterance);
+    },
+    [speakingId],
+  );
 
-  const [copied, setCopied] = useState(null);
+  const [copiedId, setCopiedId] = useState(null);
   const copiedTimer = useRef(null);
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
-  const handleCopy = async (message) => {
+
+  const handleCopy = useCallback(async (message) => {
     const raw = message.role === 'user' ? message.content || '' : markdownToPlainText(message.content);
     const ok = await copyText(raw);
     clearTimeout(copiedTimer.current);
-    setCopied(ok ? message.id : `${message.id}:failed`);
-    copiedTimer.current = setTimeout(() => setCopied(null), 1600);
-  };
+    setCopiedId(ok ? message.id : `${message.id}:failed`);
+    copiedTimer.current = setTimeout(() => setCopiedId(null), 1600);
+  }, []);
 
-  const accent = settings.accentColor || '#4f6ef7';
+  const handleRetryStopped = useCallback(
+    (prevUser) => {
+      sendMessage(
+        prevUser.content || '',
+        null,
+        null,
+        parseMetadata(prevUser.attachments) || [],
+        { reuseUserMessage: prevUser },
+      );
+    },
+    [sendMessage],
+  );
+
+  const handleDoneEdit = useCallback(() => setEditingId(null), []);
+
+  const accent = settings.accentColor || '#6370d6';
   const transcriptContainerClass =
     transcriptWidth === 'wide'
-      ? 'max-w-[min(1440px,100%)] sm:px-4'
+      ? 'max-w-[min(1400px,100%)] sm:px-4'
       : transcriptWidth === 'narrow'
         ? 'max-w-xl'
-        : 'max-w-3xl';
+        : 'max-w-[780px]';
+
+  const startOffset = Math.max(0, messages.length - visibleLimit);
+  const visibleMessages = useMemo(
+    () => (startOffset > 0 ? messages.slice(startOffset) : messages),
+    [messages, startOffset],
+  );
+
+  // Precompute the most recent user message before each assistant turn.
+  const prevUsersByVisibleIndex = useMemo(() => {
+    let lastUser = null;
+    for (let j = 0; j < startOffset; j += 1) {
+      const m = messages[j];
+      if (m.role === 'user' && (m.content || m.attachments)) lastUser = m;
+    }
+    return visibleMessages.map((m) => {
+      const ref = lastUser;
+      if (m.role === 'user' && (m.content || m.attachments)) lastUser = m;
+      return ref;
+    });
+  }, [messages, visibleMessages, startOffset]);
 
   return (
     <div
@@ -161,7 +197,7 @@ export default function MessageList() {
             initial={{ opacity: 0, y: 6, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.96 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.14 }}
             className="app-popover fixed z-50 flex items-center gap-1 rounded-xl p-1 -translate-x-1/2"
             style={{ top: selectionBox.y, left: selectionBox.x }}
           >
@@ -172,11 +208,11 @@ export default function MessageList() {
                 setSelectionBox(null);
                 window.getSelection()?.removeAllRanges();
               }}
-              className="rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--app-surface-hover)] active:scale-95 transition-all cursor-pointer"
+              className="rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--bg-surface-hover)] active:scale-95 transition-all cursor-pointer"
             >
               Explain
             </button>
-            <span className="h-3.5 w-px bg-[var(--app-border)]" />
+            <span className="h-3.5 w-px bg-[var(--border-subtle)]" />
             <button
               type="button"
               onClick={() => {
@@ -184,7 +220,7 @@ export default function MessageList() {
                 setSelectionBox(null);
                 window.getSelection()?.removeAllRanges();
               }}
-              className="rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--app-surface-hover)] active:scale-95 transition-all cursor-pointer"
+              className="rounded-lg px-2.5 py-1 text-[11px] font-semibold hover:bg-[var(--bg-surface-hover)] active:scale-95 transition-all cursor-pointer"
             >
               Summarize
             </button>
@@ -192,259 +228,87 @@ export default function MessageList() {
         )}
       </AnimatePresence>
 
-      <div className={`mx-auto w-full space-y-5 transition-[max-width] duration-200 ease-out ${transcriptContainerClass}`}>
-        <AnimatePresence initial={false}>
-          {messages.map((message, i) => {
-            const isLast = i === messages.length - 1;
-            const parsedSources = parseMetadata(message.sources);
-            const attachments = parseMetadata(message.attachments);
-            const wide =
-              message.role === 'assistant' &&
-              (transcriptWidth === 'wide' || hasMarkdownTable(message.content));
-            const createdMs = message.createdAt ? new Date(message.createdAt).getTime() : 0;
-            const isFreshTurn =
-              createdMs > 0 && Date.now() - createdMs < 15_000 && !preloadedIdsRef.current.has(message.id);
-            const animateResponse =
-              message.role === 'assistant' &&
-              !message.regenerating &&
-              ((isGenerating && isLast) || (isLast && isFreshTurn));
-            // Stable slot key prevents unmount/flicker when fetchHistory() replaces temp ID with saved DB ID.
-            const rowKey =
-              message.role === 'assistant' && isLast
-                ? `assistant-live-slot-${i}`
-                : message.id || `msg-${i}`;
+      <div
+        className={`mx-auto w-full space-y-6 transition-[max-width] duration-200 ease-out ${transcriptContainerClass}`}
+      >
+        {/* Windowed older-message loader for long histories */}
+        {startOffset > 0 && (
+          <div className="flex justify-center pb-1">
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((n) => n + LOAD_MORE_STEP)}
+              className="app-pill inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[11.5px] font-medium cursor-pointer"
+            >
+              <History size={13} className="text-[var(--accent-bronze)]" />
+              <span>Load earlier messages ({startOffset} hidden)</span>
+            </button>
+          </div>
+        )}
 
-            return (
-              <motion.div
-                key={rowKey}
-                initial={{ opacity: 0, y: 12, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                className={`flex gap-3 ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
-                {/* Assistant Avatar */}
-                {message.role === 'assistant' && (
-                  <div
-                    className={`mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#4f6ef7] via-[#6366f1] to-[#8b5cf6] keep-white shadow-sm shadow-indigo-500/25 ${
-                      isGenerating && isLast ? 'ai-avatar-active' : ''
-                    }`}
-                  >
-                    <Sparkles size={13} />
-                  </div>
-                )}
+        {visibleMessages.map((message, localIdx) => {
+          const globalIdx = startOffset + localIdx;
+          const isLast = globalIdx === messages.length - 1;
+          const isStreamingTurn = isGenerating && isLast;
+          const createdMs = message.createdAt ? new Date(message.createdAt).getTime() : 0;
+          const isFreshTurn =
+            createdMs > 0 &&
+            Date.now() - createdMs < 15_000 &&
+            !preloadedIdsRef.current.has(message.id);
+          const animateResponse =
+            message.role === 'assistant' &&
+            !message.regenerating &&
+            (isStreamingTurn || (isLast && isFreshTurn));
+          const rowKey =
+            message.role === 'assistant' && isLast
+              ? `assistant-live-slot-${globalIdx}`
+              : message.id || `msg-${globalIdx}`;
 
-                {/* Message bubble + hover side actions (user) / live-time feedback bar */}
-                <div
-                  className={`group flex min-w-0 flex-col ${
-                    message.role === 'user' ? 'items-end' : 'items-start'
-                  } ${wide ? 'w-full max-w-full' : 'max-w-[85%]'} ${
-                    message.regenerating ? 'opacity-40' : ''
-                  }`}
-                >
-                  <div className={`flex max-w-full items-center gap-2 ${wide ? 'w-full' : ''}`}>
-                    {/* Hover side actions on the left side of a user query bubble: Copy + Edit */}
-                    {message.role === 'user' && editingId !== message.id && !isGenerating && (
-                      <QuestionActions
-                        message={message}
-                        copied={copied}
-                        onCopy={() => handleCopy(message)}
-                        onEdit={() => setEditingId(message.id)}
-                      />
-                    )}
+          return (
+            <MessageRow
+              key={rowKey}
+              message={message}
+              index={globalIdx}
+              prevUser={prevUsersByVisibleIndex[localIdx]}
+              isLast={isLast}
+              isStreamingTurn={isStreamingTurn}
+              isGenerating={isGenerating}
+              isEditing={editingId === message.id}
+              isCopied={copiedId === message.id}
+              isSpeaking={speakingId === message.id}
+              animateResponse={animateResponse}
+              transcriptWidth={transcriptWidth}
+              accent={accent}
+              onCopy={handleCopy}
+              onEdit={setEditingId}
+              onDoneEdit={handleDoneEdit}
+              onSpeak={handleSpeak}
+              onRetryStopped={handleRetryStopped}
+            />
+          );
+        })}
 
-                    <div
-                      className={`min-w-0 max-w-full ${wide ? 'w-full' : ''} rounded-2xl px-4 py-3 text-[13.5px] leading-6 relative transition-all ${
-                        message.role === 'user'
-                          ? 'app-user-bubble rounded-tr-sm'
-                          : message.role === 'tool'
-                            ? 'rounded-xl border border-emerald-500/20 bg-emerald-500/10 font-mono text-emerald-700 dark:text-emerald-400'
-                            : `app-ai-bubble rounded-tl-sm ${isGenerating && isLast ? 'app-ai-bubble-streaming' : ''}`
-                      }`}
-                    >
-                      {message.role === 'tool' ? (
-                        <div className="space-y-1.5 text-[11px]">
-                          <div className="flex items-center gap-1.5 border-b border-emerald-500/15 pb-1 opacity-80">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            <span className="font-bold uppercase tracking-widest text-[9px]">
-                              Assistant status
-                            </span>
-                          </div>
-                          <div className="select-text whitespace-pre-wrap break-all leading-4">
-                            {toolStatus(message)}
-                          </div>
-                        </div>
-                      ) : message.role === 'assistant' ? (
-                        <div className="space-y-2">
-                          <AnswerProvenance
-                            message={message}
-                            isStreaming={isGenerating && isLast}
-                          />
-                          <div className="markdown select-text">
-                            <RichMessage
-                              content={message.content || ''}
-                              accent={accent}
-                              animate={animateResponse}
-                              isStreaming={isGenerating && isLast}
-                            />
-                            {isGenerating && isLast && !message.content && <GenerationStatus />}
-                            {isGenerating && isLast && message.content && (
-                              <GenerationStatus hasContent />
-                            )}
-                          </div>
-
-                          {message.stopped && !(isGenerating && isLast) && (() => {
-                            const prevUser = messages
-                              .slice(0, i)
-                              .findLast((m) => m.role === 'user' && (m.content || m.attachments));
-                            return (
-                              <div
-                                role="status"
-                                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12px] text-[var(--app-ink-2)] ${
-                                  message.content?.trim() ? 'mt-3' : ''
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-2 font-medium">
-                                  <CircleStop size={14} className="shrink-0 text-amber-500" />
-                                  <span>
-                                    {message.content?.trim()
-                                      ? 'Response stopped early.'
-                                      : 'Response stopped before completion.'}
-                                  </span>
-                                </span>
-                                {prevUser && !isGenerating && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      sendMessage(
-                                        prevUser.content || '',
-                                        null,
-                                        null,
-                                        parseMetadata(prevUser.attachments) || [],
-                                        { reuseUserMessage: prevUser },
-                                      )
-                                    }
-                                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--app-border-strong)] bg-[var(--app-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--app-ink)] hover:border-[var(--app-accent)] hover:text-[var(--app-accent)] active:scale-95 transition-all cursor-pointer"
-                                  >
-                                    <RotateCcw size={11} />
-                                    Retry
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })()}
-
-                          {message.regenerating && (
-                            <p className="text-[11px] italic text-[var(--app-muted)]" role="status">
-                              Regenerating a new answer…
-                            </p>
-                          )}
-                        </div>
-                      ) : editingId === message.id ? (
-                        <QuestionEditor message={message} onDone={() => setEditingId(null)} />
-                      ) : (
-                        <div className="select-text whitespace-pre-wrap break-words">
-                          {message.content}
-                        </div>
-                      )}
-
-                      {message.role === 'assistant' && <ReactionBadge message={message} />}
-
-                      {attachments.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap gap-2" aria-label="Message attachments">
-                          {attachments.map((attachment) => (
-                            <div
-                              key={attachment.id}
-                              className="flex max-w-full items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-2.5 py-1.5 text-[11px]"
-                            >
-                              {attachment.mediaType === 'image' ||
-                              /^image\//.test(attachment.mimeType || '') ? (
-                                <ImageIcon size={13} className="shrink-0" />
-                              ) : (
-                                <FileText size={13} className="shrink-0" />
-                              )}
-                              <div className="min-w-0">
-                                <div className="truncate font-semibold" title={attachment.name}>
-                                  {attachment.name}
-                                </div>
-                                <div className="opacity-85 text-[10px]">
-                                  {formatBytes(attachment.size)} · Attached
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* User query real-time timestamp + version switcher */}
-                  {message.role === 'user' && (
-                    <div className="mt-1 flex items-center justify-end gap-2 px-1">
-                      {copied === message.id && (
-                        <span role="status" className="text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
-                          Copied
-                        </span>
-                      )}
-                      <VersionSwitcher message={message} align="end" />
-                      <LiveTimestamp timestamp={message.createdAt} />
-                    </div>
-                  )}
-
-                  {/* Assistant version switcher */}
-                  {message.role === 'assistant' && (
-                    <VersionSwitcher message={message} align="start" />
-                  )}
-
-                  {/* Image 2 Footer: Always visible cleanly below every completed AI response:
-                      [Copy] [ThumbsUp] [ThumbsDown]  22h ago  + live self-learning feedback */}
-                  {message.role === 'assistant' &&
-                    message.content &&
-                    !message.regenerating &&
-                    (!isGenerating || !isLast) && (
-                      <AnswerToolbar
-                        message={message}
-                        isLast={isLast}
-                        copied={copied}
-                        isSpeaking={speakingId === message.id}
-                        onCopy={() => handleCopy(message)}
-                        onSpeak={() => handleSpeak(message)}
-                      />
-                    )}
-                </div>
-
-                {/* User Avatar */}
-                {message.role === 'user' && (
-                  <UserAvatar className="mt-1 h-7 w-7 rounded-full text-xs shrink-0" />
-                )}
-              </motion.div>
-            );
-          })}
-        </AnimatePresence>
-
-        {/* Subtle Regenerate button under the latest answer */}
         {!isGenerating &&
           messages.at(-1)?.role === 'assistant' &&
           messages.at(-1)?.content && <RegenerateBar message={messages.at(-1)} />}
 
-        {/* Repair feedback — trains the model on what actually worked */}
         {pendingRepairFeedback && !isGenerating && (
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             className="app-popover flex items-center justify-center gap-2 rounded-xl px-3 py-2"
           >
-            <span className="text-[11px] text-[var(--app-muted)]">Did this fix the problem?</span>
+            <span className="text-[11px] text-[var(--text-muted)]">Did this fix the problem?</span>
             <button
               type="button"
               onClick={() => submitRepairFeedback(true)}
-              className="flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-600 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+              className="flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-[var(--status-success-soft)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--status-success)] hover:brightness-110 transition-all cursor-pointer"
             >
               <ThumbsUp size={11} /> Worked
             </button>
             <button
               type="button"
               onClick={() => submitRepairFeedback(false)}
-              className="flex items-center gap-1 rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 py-1 text-[10.5px] font-semibold text-red-600 hover:bg-red-500/20 transition-colors cursor-pointer"
+              className="flex items-center gap-1 rounded-lg border border-red-500/25 bg-[var(--status-danger-soft)] px-2.5 py-1 text-[10.5px] font-semibold text-[var(--status-danger)] hover:brightness-110 transition-all cursor-pointer"
             >
               <ThumbsDown size={11} /> Didn't
             </button>
@@ -453,6 +317,27 @@ export default function MessageList() {
 
         <div ref={endRef} />
       </div>
+
+      {/* Scroll-to-bottom button when reading older turns */}
+      <AnimatePresence>
+        {showScrollBottom && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            onClick={() => {
+              stickToBottomRef.current = true;
+              endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }}
+            aria-label="Scroll to latest message"
+            title="Scroll to latest message"
+            className="app-popover sticky bottom-3 left-1/2 -translate-x-1/2 z-20 mx-auto flex h-8 w-8 items-center justify-center rounded-full shadow-md cursor-pointer"
+          >
+            <ArrowDown size={15} />
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -25,9 +25,9 @@ export const STAGE_ROLES = Object.freeze({
 });
 
 const CODER = /coder|codellama|starcoder|codestral|codegemma|devstral/i;
-// Qwen3 general models (not qwen3-coder, not embedding/vl variants).
-const QWEN3 = /^qwen3(?![-.]?coder)(?![-.]?(?:embedding|vl))(?:[:.-]|$)/i;
-const OTHER_REASONERS = /^(?:deepseek-r1|qwq|phi4-reasoning|magistral|gpt-oss)(?:[:.-]|$)/i;
+// Qwen3 general models (not qwen3-coder, not embedding/vl variants), including HuggingFace GGUF tags.
+const QWEN3 = /^(?:hf\.co\/[^/]+\/)?(?:qwen[_-])?qwen3(?![-.]?coder)(?![-.]?(?:embedding|vl))(?:[:.-]|$)/i;
+const OTHER_REASONERS = /^(?:hf\.co\/[^/]+\/)?(?:deepseek-r1|qwq|phi4-reasoning|magistral|gpt-oss)(?:[:.-]|$)/i;
 const NON_CHAT = /embed|bge|nomic|minilm|whisper|llava|vision|-vl\b/i;
 
 /** Parameter count in billions from Ollama metadata ("8.2B") or the tag (":14b"). */
@@ -94,7 +94,7 @@ export function resolveModelRoles(models, choice = {}) {
 
   let reasoner = null;
   let mode = 'dual';
-  if (choice.reasoner === 'off') {
+  if (choice.reasoner === 'off' || (!choice.reasoner && choice.preferredReasoner === 'off')) {
     mode = 'single';
     reasons.push('Reasoning model turned off: the coder plans and analyses on its own.');
   } else {

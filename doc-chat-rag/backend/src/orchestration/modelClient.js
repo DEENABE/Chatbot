@@ -119,6 +119,8 @@ export function createModelClient({
   workflowSignal,
   baseOptions = {},
   keepAlive,
+  keepAliveFor = null,
+  timeoutFor = null,
   onCall = () => {},
   sleepFn = sleep,
 }) {
@@ -139,7 +141,7 @@ export function createModelClient({
     const res = await chat({
       model,
       messages,
-      keepAlive,
+      keepAlive: typeof keepAliveFor === 'function' ? keepAliveFor(model) ?? keepAlive : keepAlive,
       options: { ...baseOptions, num_predict: numPredict + headroom },
       ...useThink,
       signal: combined,
@@ -164,7 +166,7 @@ export function createModelClient({
     messages,
     numPredict = cfg.tokens.worker,
     think = false,
-    timeoutMs = cfg.timeouts.taskMs,
+    timeoutMs = null,
     json = false,
     validate = null,
     onToken = null,
@@ -196,9 +198,10 @@ export function createModelClient({
               }
             : null;
           const key = onToken ? null : hashMessages(candidate, messages, [numPredict, think, json]);
+          const callTimeout = timeoutMs ?? (typeof timeoutFor === 'function' ? timeoutFor(candidate) : null) ?? cfg.timeouts.taskMs;
           const result = await scheduler.run(
             candidate,
-            () => callOnce({ model: candidate, messages, numPredict, think, timeoutMs, signal, onToken: wrappedToken }),
+            () => callOnce({ model: candidate, messages, numPredict, think, timeoutMs: callTimeout, signal, onToken: wrappedToken }),
             { signal, dedupeKey: key },
           );
           let parsed;

@@ -6,7 +6,7 @@ import { PLATFORMS, compactPromptPreview, getPlatform } from './promptEngine.js'
 /**
  * Dashboard view matching Reference Image 2:
  * - 3 KPI stat cards (Prompts generated, Templates, Categories)
- * - Choose platform card with 6 platform pills + "Open generator" button
+ * - Choose platform card with platform pills + "Open generator" button
  * - Usage by platform horizontal bar chart
  * - Recent prompts list with platform badges
  */

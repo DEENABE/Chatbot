@@ -122,9 +122,9 @@ export default function TokenUsageIndicator() {
     metrics.tokensPerSec,
   ]);
 
-  // Color shifts smoothly like Claude's usage ring: indigo/emerald -> amber -> rose
+  // Color shifts smoothly: indigo -> bronze/amber -> rose
   const ringColor =
-    stats.usedPct >= 85 ? '#f43f5e' : stats.usedPct >= 60 ? '#f59e0b' : '#4f6ef7';
+    stats.usedPct >= 85 ? '#f43f5e' : stats.usedPct >= 60 ? '#c59b5f' : '#6370d6';
 
   // Compact ring math (20x20, r=7.5)
   const smR = 7.5;

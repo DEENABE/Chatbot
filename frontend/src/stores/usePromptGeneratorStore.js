@@ -125,6 +125,7 @@ export const usePromptGeneratorStore = create((set, get) => ({
   },
 
   loaded: false,
+  loadedForUserId: null,
   loading: false,
   saving: false,
   extractingFiles: false,
@@ -194,7 +195,7 @@ export const usePromptGeneratorStore = create((set, get) => ({
 
   clearMessages: () => set({ error: '', notice: '' }),
 
-  applyServerState: (data) => {
+  applyServerState: (data, userId = null) => {
     if (!data || typeof data !== 'object') return;
     const categories = Array.isArray(data.categories) ? data.categories : [];
     const templates = Array.isArray(data.templates) ? data.templates : [];
@@ -224,17 +225,22 @@ export const usePromptGeneratorStore = create((set, get) => ({
         stats,
         form: nextForm,
         loaded: true,
+        loadedForUserId: userId ?? state.loadedForUserId,
       };
     });
   },
 
-  fetchState: async (force = false) => {
+  fetchState: async (force = false, userId = null) => {
     if (get().loading) return;
-    if (get().loaded && !force) return;
+    const userChanged = Boolean(userId && get().loadedForUserId && get().loadedForUserId !== userId);
+    if (userChanged) {
+      get().resetStoreOnLogout();
+    }
+    if (get().loaded && !force && !userChanged) return;
     set({ loading: true, error: '' });
     try {
       const response = await apiService.prompts.state();
-      get().applyServerState(response.data);
+      get().applyServerState(response.data, userId);
     } catch (error) {
       set({ error: extractApiError(error, 'Failed to load Prompt Generator data.') });
     } finally {
@@ -495,6 +501,7 @@ export const usePromptGeneratorStore = create((set, get) => ({
         usageByPlatform: emptyUsage(),
       },
       loaded: false,
+      loadedForUserId: null,
       loading: false,
       saving: false,
       extractingFiles: false,

@@ -45,11 +45,11 @@ function seedUser(username) {
   return id;
 }
 
-test('Prompt engine formats all 6 platforms and matches reference ChatGPT layout', () => {
-  assert.equal(PLATFORMS.length, 6);
+test('Prompt engine formats all 5 platforms and matches reference ChatGPT layout', () => {
+  assert.equal(PLATFORMS.length, 5);
   assert.deepEqual(
     PLATFORMS.map((p) => p.name),
-    ['HAL GPT', 'ChatGPT', 'Gemini', 'Google AI Studio', 'Claude', 'Microsoft Copilot'],
+    ['ChatGPT', 'Gemini', 'Google AI Studio', 'Claude', 'Microsoft Copilot'],
   );
 
   const defaultChatGpt = buildPrompt('chatgpt', { tone: 'Professional' });
@@ -83,8 +83,8 @@ test('Prompt engine formats all 6 platforms and matches reference ChatGPT layout
   });
   assert.ok(claude.includes('<role>') && claude.includes('<task>') && claude.includes('<tone>Technical</tone>'));
 
-  const hal = buildPrompt('hal_gpt', { role: 'Analyst', task: 'Summarize report', tone: 'Formal' });
-  assert.ok(hal.includes('[ROLE]') && hal.includes('[TASK]'));
+  const gemini = buildPrompt('gemini', { role: 'Analyst', task: 'Summarize report', tone: 'Formal' });
+  assert.ok(gemini.includes('Act as an Analyst.') && gemini.includes('Goal:\nSummarize report'));
 
   const copilot = buildPrompt('microsoft_copilot', {
     role: 'Writer',
@@ -128,7 +128,7 @@ test('PromptGeneratorService seeds defaults, enforces user isolation, CRUD, expo
   const afterHistory = getPromptState(userA);
   assert.equal(afterHistory.stats.promptsGenerated, 2);
   assert.equal(afterHistory.stats.usageByPlatform.chatgpt, 2);
-  assert.equal(afterHistory.stats.usageByPlatform.hal_gpt, 0);
+  assert.equal(afterHistory.stats.usageByPlatform.gemini, 0);
 
   // User B is completely isolated from User A
   const stateB = getPromptState(userB);

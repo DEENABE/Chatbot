@@ -78,7 +78,7 @@ const protectedProbe = (scriptPath) =>
   'while($ok -and $p){$i=Get-Item -LiteralPath $p -Force;if($i.Attributes -band [IO.FileAttributes]::ReparsePoint){$ok=$false;break};' +
   '$acl=Get-Acl -LiteralPath $p;if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted){$ok=$false;break};' +
   'foreach($a in $acl.Access){$sid=$a.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value;' +
-  "if($a.AccessControlType -eq 'Allow' -and $sid -notin $trusted -and -not ($a.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and ([int]$a.FileSystemRights -band 852310)){$ok=$false}};" +
+  "if($a.AccessControlType -eq 'Allow' -and $sid -notin $trusted -and -not ($a.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -and ([int]$a.FileSystemRights -band 0x500D0156)){$ok=$false}};" +
   'if(-not $ok){break};if($p -eq $root){break};$p=Split-Path -LiteralPath $p};' +
   "if(-not $ok){Write-Output 'UNPROTECTED';exit 0};";
 

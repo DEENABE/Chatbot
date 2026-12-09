@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test src/orchestration/*.test.js src/lib/formattingAndReferences.test.js src/docintel/*.test.js src/docqa/*.test.js src/fileagent/*.test.js src/lib/chunking/*.test.js src/services/translation.test.js src/services/vectorPipeline.test.js src/services/workspaceService.test.js src/services/workspacePaths.test.js src/services/licenseService.test.js src/services/auditService.test.js src/middleware/localOrigin.test.js src/routes/enterpriseControls.test.js",
+    "test": "node --test src/orgdata/*.test.js src/orchestration/*.test.js src/lib/formattingAndReferences.test.js src/docintel/*.test.js src/docqa/*.test.js src/fileagent/*.test.js src/lib/chunking/*.test.js src/services/translation.test.js src/services/clockAnswer.test.js src/services/calendarMath.test.js src/services/vectorPipeline.test.js src/services/workspaceService.test.js src/services/workspacePaths.test.js src/services/licenseService.test.js src/services/auditService.test.js src/middleware/localOrigin.test.js src/routes/enterpriseControls.test.js",
     "license:keygen": "node scripts/license-cli.mjs keygen",
     "license:issue": "node scripts/license-cli.mjs issue",
     "license:verify": "node scripts/license-cli.mjs verify",
@@ -36,5 +36,12 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "optionalDependencies": {
+    "bcryptjs": "^3.0.3",
+    "mssql": "^12.8.4",
+    "mysql2": "^3.26.1",
+    "oracledb": "^26.1.0",
+    "pg": "^8.23.1"
   }
 }

@@ -171,12 +171,13 @@ export class JsonRpcDispatcher {
   }
 
   /**
-   * Cancel an active JSON-RPC request by its ID.
+   * Cancel an active JSON-RPC request by its ID scoped to userId.
    *
    * @param {string|number} requestId
+   * @param {string} [userId='']
    * @returns {boolean}
    */
-  cancelRequest(requestId) {
-    return this.executor.cancel(requestId);
+  cancelRequest(requestId, userId = '') {
+    return this.executor.cancel(requestId, userId);
   }
 }

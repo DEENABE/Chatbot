@@ -16,7 +16,11 @@ const PROTECTED = [
   /^[a-z]:\\system volume information(\\|$)/i,
   /^[a-z]:\\recovery(\\|$)/i,
   /\\appdata\\(local|roaming)\\microsoft\\(windows|credentials|protect)(\\|$)/i,
+  /\\appdata\\(local|roaming)\\chanakya(\s+ai)?(\\|$)/i,
+  /\\(\.ssh|\.aws|\.azure|\.gnupg|\.kube)(\\|$)/i,
+  /\\start menu\\programs\\startup(\\|$)/i,
 ];
+const BLOCKED_SAVE_EXT = /\.(?:exe|com|bat|cmd|ps1|psm1|dll|sys|msi|msp|scr|lnk|url|vbs|vbe|js|jse|wsf|wsh|hta|reg|msc)$/i;
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 /** Absolute, normalised Windows file path that is safe to save to; throws INVALID_SAVE_PATH / PROTECTED_SAVE_PATH. */
@@ -35,7 +39,8 @@ export function validateSavePath(input) {
   if (
     !/^[A-Za-z]:\\/.test(raw) ||
     raw.length > 240 ||
-    /[\x00-\x1f<>"|?*]/.test(raw) ||
+    /[\x00-\x1f<>"|?*%]/.test(raw) ||
+    /~[0-9]+(?:\\|$)/.test(raw) ||
     raw.slice(2).includes(':')
   )
     throw failure('INVALID_SAVE_PATH', 'Provide a full Windows path such as E:\\notes\\todo.txt.');
@@ -45,6 +50,8 @@ export function validateSavePath(input) {
   const name = path.win32.basename(file);
   if (!name || /[. ]$/.test(name) || RESERVED.test(name) || file.endsWith('\\'))
     throw failure('INVALID_SAVE_PATH', 'The save path must end with a file name.');
+  if (BLOCKED_SAVE_EXT.test(name))
+    throw failure('PROTECTED_SAVE_PATH', 'Saving executable or script files via Save As is not allowed.');
   if (PROTECTED.some((p) => p.test(file)))
     throw failure('PROTECTED_SAVE_PATH', `Saving into ${path.win32.dirname(file)} is not allowed.`);
   return file;

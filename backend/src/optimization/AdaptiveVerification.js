@@ -12,6 +12,7 @@
  */
 import { COMPLEXITY_LEVELS } from './QueryComplexityEstimator.js';
 import { CANONICAL_INTENTS as I } from './IntentTaxonomy.js';
+import { normalizeThinkingLevel } from '../services/thinkingLevel.js';
 
 export const VERIFICATION_MODES = Object.freeze({
   NONE: 'none',
@@ -50,6 +51,7 @@ export function decideVerificationMode({
   complexityFeatures = {},
   isHighRisk = false,
   thinking = true,
+  thinkingLevel = null,
   hasTools = false,
   hasImages = false,
   hasDocuments = false,
@@ -58,6 +60,7 @@ export function decideVerificationMode({
   retrievalConfidence = null,
 } = {}) {
   const mergeEnv = String(process.env.ANSWER_MERGE || 'auto').toLowerCase();
+  const effort = normalizeThinkingLevel(thinkingLevel, thinking === false ? 'low' : 'medium');
 
   // Never multi-model verify tools, vision, lookup tables, calculations, or Low thinking effort
   if (hasTools || hasImages || isLookupPrefix || intent === I.CALCULATION) {
@@ -68,7 +71,7 @@ export function decideVerificationMode({
     };
   }
 
-  if (thinking === false) {
+  if (effort === 'low' || thinking === false) {
     return {
       mode: VERIFICATION_MODES.NONE,
       useAnswerMerger: false,
@@ -98,10 +101,17 @@ export function decideVerificationMode({
       };
     }
     return {
-      mode: lowConfidence || isHighRisk ? VERIFICATION_MODES.LIGHTWEIGHT : VERIFICATION_MODES.SELF_CHECK,
+      mode:
+        lowConfidence || isHighRisk || effort === 'high'
+          ? VERIFICATION_MODES.LIGHTWEIGHT
+          : VERIFICATION_MODES.SELF_CHECK,
       useAnswerMerger: false,
       grounded: true,
-      reason: lowConfidence ? 'low-retrieval-confidence' : 'document-grounding',
+      reason: lowConfidence
+        ? 'low-retrieval-confidence'
+        : effort === 'high'
+          ? 'high-effort-document-grounding'
+          : 'document-grounding',
     };
   }
 
@@ -119,11 +129,19 @@ export function decideVerificationMode({
     };
   }
 
-  // Simple queries, conversations, memory lookups, translations -> single best model, zero merge overhead
+  // Simple queries, conversations, memory lookups, translations -> single best model, zero merge overhead.
+  // Explicit HIGH thinking level adds inline self-check on substantive SIMPLE queries.
   if (
     complexity === COMPLEXITY_LEVELS.SIMPLE ||
     [I.CONVERSATION, I.MEMORY_QA, I.TRANSLATION].includes(intent)
   ) {
+    if (effort === 'high' && ![I.CONVERSATION, I.MEMORY_QA, I.TRANSLATION].includes(intent)) {
+      return {
+        mode: VERIFICATION_MODES.SELF_CHECK,
+        useAnswerMerger: false,
+        reason: 'high-effort-self-check',
+      };
+    }
     return {
       mode: VERIFICATION_MODES.NONE,
       useAnswerMerger: false,
@@ -151,12 +169,12 @@ export function decideVerificationMode({
     };
   }
 
-  // Ambiguous or high-risk NORMAL queries -> lightweight verification
-  if (complexityFeatures.ambiguity || isHighRisk || intent === I.WINDOWS_REPAIR) {
+  // Ambiguous, high-risk, or explicit HIGH thinking effort NORMAL queries -> lightweight verification
+  if (complexityFeatures.ambiguity || isHighRisk || intent === I.WINDOWS_REPAIR || effort === 'high') {
     return {
       mode: VERIFICATION_MODES.LIGHTWEIGHT,
       useAnswerMerger: false,
-      reason: isHighRisk ? 'high-risk' : 'ambiguous-or-repair',
+      reason: isHighRisk ? 'high-risk' : effort === 'high' ? 'high-effort-lightweight' : 'ambiguous-or-repair',
     };
   }
 

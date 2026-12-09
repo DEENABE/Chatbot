@@ -9,37 +9,61 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
+SERVICE_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(SERVICE_ROOT / ".env")
 
 
-def _bool(value: str | None, default: bool) -> bool:
-    if value is None:
-        return default
-    return value.strip().lower() in ("1", "true", "yes", "on")
+def _resolve_model_path() -> str | None:
+    configured = os.environ.get("INDICTRANS_MODEL_PATH", "").strip()
+    if configured:
+        candidate = Path(configured)
+        if not candidate.is_absolute():
+            candidate = (SERVICE_ROOT / candidate).resolve()
+        if candidate.exists():
+            return str(candidate)
+    sibling = SERVICE_ROOT / "models"
+    if sibling.exists():
+        return str(sibling)
+    parent_sibling = SERVICE_ROOT.parent.parent / "indictrans-service" / "models"
+    if parent_sibling.exists():
+        return str(parent_sibling)
+    return configured or None
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _resolve_host() -> str:
+    host = os.environ.get("INDICTRANS_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    allow_remote = os.environ.get("INDICTRANS_ALLOW_REMOTE_BIND", "").strip().lower() in ("1", "true", "yes")
+    if not allow_remote and host.lower() not in _LOOPBACK_HOSTS:
+        raise ValueError(
+            f"Refusing to bind IndicTrans2 to non-loopback host '{host}'. "
+            "Set INDICTRANS_ALLOW_REMOTE_BIND=1 only on a trusted private network with INDICTRANS_API_SECRET."
+        )
+    return host
 
 
 class Settings:
-    # Loopback-only, matching the rest of this app's "no remote AI
-    # endpoints" posture (see backend/src/config.js's OLLAMA_URL check).
-    # This value is only used for the /health self-report and log lines;
-    # binding itself is controlled by how uvicorn is invoked (see README).
-    host: str = os.environ.get("INDICTRANS_HOST", "127.0.0.1")
+    host: str = _resolve_host()
     port: int = int(os.environ.get("INDICTRANS_PORT", "8100"))
+    api_secret: str = os.environ.get("INDICTRANS_API_SECRET", "").strip()
 
-    # Base directory containing three subdirectories: en-indic/, indic-en/,
-    # indic-indic/ — each a downloaded IndicTrans2 checkpoint (see
-    # scripts/download_model.py). No hardcoded default: a missing/unset
-    # path is a real setup error, not something to silently paper over.
-    model_path: str | None = os.environ.get("INDICTRANS_MODEL_PATH")
+    # Base directory containing up to three subdirectories: en-indic/, indic-en/,
+    # indic-indic/. Defaults automatically to ./models beside app/ when present
+    # so copying the bundle to another PC/drive works without editing .env.
+    model_path: str | None = _resolve_model_path()
 
-    # auto | cpu | cuda. "auto" picks cuda when torch reports it available,
-    # else cpu. See model_registry.py.
+    # auto | cpu | cuda. "auto" picks cuda when torch reports it available, else cpu.
     device: str = os.environ.get("TRANSLATION_DEVICE", "auto")
 
-    # Generation limits — kept modest for a desktop CPU-fallback case.
+    # Generation limits (IndicTrans2 distilled models have max_target_positions=256).
     max_input_chars: int = int(os.environ.get("INDICTRANS_MAX_CHARS", "5000"))
+    max_batch_total_chars: int = int(os.environ.get("INDICTRANS_MAX_BATCH_CHARS", "50000"))
     max_new_tokens: int = int(os.environ.get("INDICTRANS_MAX_NEW_TOKENS", "256"))
     num_beams: int = int(os.environ.get("INDICTRANS_NUM_BEAMS", "5"))
+    batch_size: int = int(os.environ.get("INDICTRANS_BATCH_SIZE", "8"))
+    allow_pickle_weights: bool = os.environ.get("INDICTRANS_ALLOW_PICKLE", "0").strip().lower() in ("1", "true", "yes")
 
     def model_dir(self, direction: str) -> Path | None:
         if not self.model_path:

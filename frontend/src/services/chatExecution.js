@@ -18,6 +18,13 @@ import { modelPolicy } from '../../tools/repair/contract.js';
 import { nextSoftwareDecision } from '../../../backend/src/orchestrator/SoftwareRunner.js';
 import { createChatBlackboardRelay } from './chatBlackboard.js';
 
+const MAX_IN_MEMORY_CHECKPOINTS = 25;
+const inMemoryCheckpoints = new Map();
+
+export function clearChatCheckpoints() {
+  inMemoryCheckpoints.clear();
+}
+
 /** Chat is a mode using the same control plane, with IPC as its transport. */
 export function createChatExecution(task, options = {}) {
   // Task blackboard (UFO² W1 for chat): dormant until the first tool call, so plain chat writes nothing.
@@ -32,8 +39,14 @@ export function createChatExecution(task, options = {}) {
           ? 24
           : 10,
     maxRetries: 2,
-    save: (value) =>
-      localStorage.setItem(`agent-checkpoint:${value.state.sessionId}`, serializeState(value)),
+    save: (value) => {
+      const key = `agent-checkpoint:${value.state.sessionId}`;
+      inMemoryCheckpoints.set(key, serializeState(value));
+      while (inMemoryCheckpoints.size > MAX_IN_MEMORY_CHECKPOINTS) {
+        const oldest = inMemoryCheckpoints.keys().next().value;
+        inMemoryCheckpoints.delete(oldest);
+      }
+    },
     ...rest,
     onEvent: (event) => {
       onEvent?.(event);

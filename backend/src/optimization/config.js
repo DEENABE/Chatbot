@@ -154,6 +154,18 @@ export function getOptimizationConfig() {
       classifier: process.env.OPT_MODEL_CLASSIFIER || 'phi4-mini',
     },
     budgetPolicy: DEFAULT_BUDGET_POLICY,
+    // Latency knobs for everyday questions on small GPUs.
+    //  OPT_SIMPLE_THINKING=off|on [off]  hidden <think> reasoning on SIMPLE-complexity turns. Off answers "what is X"
+    //    directly instead of spending 500-1500 hidden tokens first (often 60-100 s when the model spills onto the CPU).
+    //  OPT_TEACHING_SIMPLE_TIER=teaching|fast [teaching]  which model a SIMPLE teaching question uses. "fast" keeps it
+    //    on OPT_MODEL_SIMPLE and reserves OPT_MODEL_TEACHING (e.g. a 14B model) for NORMAL and harder teaching turns.
+    latency: {
+      simpleThinking: parseFlag('OPT_SIMPLE_THINKING', false),
+      teachingSimpleTier:
+        String(process.env.OPT_TEACHING_SIMPLE_TIER || 'teaching').trim().toLowerCase() === 'fast'
+          ? 'fast'
+          : 'teaching',
+    },
   };
 }
 

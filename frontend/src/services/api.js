@@ -361,6 +361,8 @@ async function streamNdjson(url, payload, { onEvent, signal }) {
 
 // Auth API calls
 export const auth = {
+  // { organizationSignIn, selfRegistration, loginHint }: company sign-in hides Register.
+  options: () => api.get('/auth/options'),
   login: (credentials) => api.post('/auth/login', credentials),
   register: (userData) => api.post('/auth/register', userData),
   logout: () => api.post('/auth/logout'),
@@ -387,16 +389,17 @@ export const auth = {
 export const history = {
   get: () => api.get('/history'),
   search: (q) => api.get(`/history/search?q=${encodeURIComponent(q)}`),
-  delete: (id) => api.delete(`/history/${id}`),
+  delete: (id) => api.delete(`/history/${encodeURIComponent(id)}`),
   clearAll: () => api.delete('/history'),
   // Self-learning rules from thumbs up / down
   learning: () => api.get('/history/learning'),
   deleteLearning: (ruleId) => api.delete(`/history/learning/${encodeURIComponent(ruleId)}`),
   clearLearning: () => api.delete('/history/learning'),
-  update: (id, updates) => api.patch(`/history/${id}`, updates),
+  update: (id, updates) => api.patch(`/history/${encodeURIComponent(id)}`, updates),
   // CHAT-01 / CHAT-03
-  switchVersion: (id, messageId) => api.post(`/history/${id}/switch`, { messageId }),
-  branch: (id, messageId) => api.post(`/history/${id}/branch`, { messageId }),
+  switchVersion: (id, messageId) =>
+    api.post(`/history/${encodeURIComponent(id)}/switch`, { messageId }),
+  branch: (id, messageId) => api.post(`/history/${encodeURIComponent(id)}/branch`, { messageId }),
   feedback: (messageId, rating, comment = '') =>
     api.put(`/history/messages/${encodeURIComponent(messageId)}/feedback`, {
       rating,
@@ -405,12 +408,12 @@ export const history = {
   reaction: (messageId, emoji) =>
     api.put(`/history/messages/${encodeURIComponent(messageId)}/reaction`, { emoji }),
   exportChat: (id, format = 'md') =>
-    api.get(`/history/${id}/export`, { params: { format }, responseType: 'blob' }),
+    api.get(`/history/${encodeURIComponent(id)}/export`, { params: { format }, responseType: 'blob' }),
   archived: () => api.get('/history', { params: { archived: 1 } }),
 
   createFolder: (name) => api.post('/history/folders', { name }),
-  updateFolder: (id, name) => api.patch(`/history/folders/${id}`, { name }),
-  deleteFolder: (id) => api.delete(`/history/folders/${id}`),
+  updateFolder: (id, name) => api.patch(`/history/folders/${encodeURIComponent(id)}`, { name }),
+  deleteFolder: (id) => api.delete(`/history/folders/${encodeURIComponent(id)}`),
 };
 
 // Documents API calls
@@ -429,7 +432,7 @@ export const documents = {
       signal,
       timeout: 600000,
     }),
-  delete: (id) => api.delete(`/documents/${id}`),
+  delete: (id) => api.delete(`/documents/${encodeURIComponent(id)}`),
 };
 
 // File agent: generated files (PDF, Word, Excel, CSV…) and folder organize plans.
@@ -563,10 +566,10 @@ export const memories = {
       `/memory/long-term/${encodeURIComponent(id)}/resolve`,
       useVersionId ? { useVersionId } : {},
     ),
-  get: (type) => api.get(`/memory${type ? `?type=${type}` : ''}`),
+  get: (type) => api.get(`/memory${type ? `?type=${encodeURIComponent(type)}` : ''}`),
   create: (content, type) => api.post('/memory', { content, type }),
-  delete: (id) => api.delete(`/memory/${id}`),
-  clear: (type) => api.delete(`/memory${type ? `?type=${type}` : ''}`),
+  delete: (id) => api.delete(`/memory/${encodeURIComponent(id)}`),
+  clear: (type) => api.delete(`/memory${type ? `?type=${encodeURIComponent(type)}` : ''}`),
 };
 
 // Transcribe API

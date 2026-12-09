@@ -23,7 +23,13 @@ export class ResourceScheduler {
     sizeOf = () => 0,
     freeMemory = () => os.freemem(),
     now = () => Date.now(),
+    maxLargeConcurrent = null,
+    largeModelBytes = null,
   } = {}) {
+    // Large models (e.g. two 14B Q5 models ≈ 10.5 GB each) never run side by side on a small GPU: they would spill
+    // into system RAM together. ROUTER_MAX_LARGE_CONCURRENT / ROUTER_LARGE_MODEL_GB.
+    this.maxLargeConcurrent = Number(maxLargeConcurrent) > 0 ? Number(maxLargeConcurrent) : null;
+    this.largeModelBytes = Number(largeModelBytes) > 0 ? Number(largeModelBytes) : null;
     this.maxParallelModels = Math.max(1, maxParallelModels);
     this.perModelParallel = Math.max(1, perModelParallel);
     this.memoryBudgetBytes = memoryBudgetBytes;
@@ -44,7 +50,12 @@ export class ResourceScheduler {
       peakDistinctModels: 0,
       waitedMs: 0,
       deferredForMemory: 0,
+      deferredForLargeModel: 0,
     };
+  }
+
+  isLarge(model) {
+    return Boolean(this.largeModelBytes) && (Number(this.sizeOf(model)) || 0) >= this.largeModelBytes;
   }
 
   memoryInUse() {
@@ -58,6 +69,10 @@ export class ResourceScheduler {
     if (active) return active < this.perModelParallel;
     if (this.running.size === 0) return true; // the first model always runs, however large
     if (this.running.size >= this.maxParallelModels) return false;
+    if (this.maxLargeConcurrent && this.isLarge(model)) {
+      const largeRunning = [...this.running.keys()].filter((m) => this.isLarge(m)).length;
+      if (largeRunning >= this.maxLargeConcurrent) return 'large';
+    }
     const size = Number(this.sizeOf(model)) || 0;
     if (this.memoryBudgetBytes && this.memoryInUse() + size > this.memoryBudgetBytes) return 'memory';
     if (this.minFreeMemoryBytes && this.freeMemory() < this.minFreeMemoryBytes) return 'memory';
@@ -112,6 +127,10 @@ export class ResourceScheduler {
         entry.deferredForMemory = true;
         this.metrics.deferredForMemory++;
       }
+      if (verdict === 'large' && !entry.deferredForLarge) {
+        entry.deferredForLarge = true;
+        this.metrics.deferredForLargeModel++;
+      }
       i++;
     }
   }
@@ -156,6 +175,7 @@ export class ResourceScheduler {
       memoryBudgetBytes: this.memoryBudgetBytes,
       maxParallelModels: this.maxParallelModels,
       perModelParallel: this.perModelParallel,
+      maxLargeConcurrent: this.maxLargeConcurrent,
     };
   }
 }

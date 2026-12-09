@@ -2,8 +2,11 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { DocIntelError } from './errors.js';
+
+const TESSERACT_WORKER_PATH = fileURLToPath(new URL('./tesseractWorker.cjs', import.meta.url));
 
 /**
  * Local OCR for scanned PDF pages. Fully offline:
@@ -148,19 +151,34 @@ async function getWorker(langs, dir) {
   if (workerPromise && workerLangs === key) return workerPromise;
   if (workerPromise) (await workerPromise.catch(() => null))?.terminate?.().catch(() => {});
   workerLangs = key;
-  workerPromise = (async () => {
+  const pending = (async () => {
     const { createWorker } = await import('tesseract.js');
     const gz = langs.every((l) => fsSync.existsSync(path.join(dir, `${l}.traineddata.gz`)));
-    return createWorker(key, 1, {
+    const instance = await createWorker(key, 1, {
+      workerPath: TESSERACT_WORKER_PATH,
       langPath: dir,
       cachePath: path.join(os.tmpdir(), 'chanakya-ocr-cache'),
       gzip: gz,
       cacheMethod: 'none',
       logger: () => {},
+      // Prevent tesseract.js from re-throwing worker rejections inside the MessagePort
+      // listener as an uncaughtException that would shut down the backend server.
+      errorHandler: (error) => {
+        console.warn('[ocr] worker error:', error?.message || String(error));
+        if (workerPromise === pending) workerPromise = null;
+      },
     });
+    instance.worker?.on?.('error', (error) => {
+      console.warn('[ocr] worker thread error:', error?.message || String(error));
+      if (workerPromise === pending) workerPromise = null;
+    });
+    return instance;
   })();
-  workerPromise.catch(() => (workerPromise = null));
-  return workerPromise;
+  workerPromise = pending;
+  pending.catch(() => {
+    if (workerPromise === pending) workerPromise = null;
+  });
+  return pending;
 }
 
 export async function terminateOcr() {
@@ -170,15 +188,31 @@ export async function terminateOcr() {
   await w?.terminate?.().catch(() => {});
 }
 
+async function recognizeWithWorker(langs, langDir, bytes) {
+  const worker = await getWorker(langs, langDir);
+  try {
+    const { data } = await worker.recognize(bytes);
+    return {
+      text: String(data?.text || ''),
+      confidence: Number(data?.confidence) || 0,
+    };
+  } catch (error) {
+    // Drop and terminate this exact worker so an aborted WASM instance is never reused
+    // and its worker thread is never leaked even if errorHandler already cleared workerPromise.
+    await terminateOcr();
+    await worker?.terminate?.().catch(() => {});
+    throw error;
+  }
+}
+
 /** Offline OCR for a single PNG/JPEG/WebP image buffer using bundled local tesseract language data. */
 export async function ocrImageBuffer(bytes, { langDir } = {}) {
   const langs = localOcrLanguages(langDir);
   if (!langs.length) return { text: '', confidence: 0, available: false };
-  const worker = await getWorker(langs, langDir);
-  const { data } = await worker.recognize(bytes);
+  const result = await recognizeWithWorker(langs, langDir, bytes);
   return {
-    text: String(data?.text || '').trim(),
-    confidence: Math.round(Number(data?.confidence) || 0),
+    text: result.text.trim(),
+    confidence: Math.round(result.confidence),
     available: true,
   };
 }
@@ -212,13 +246,7 @@ export function createPdfOcr({ langDir, pdftoppm = findPdftoppm(), recognize } =
       for (const n of wanted) images.set(n, jpegs[n - 1].data);
       engine = 'embedded-jpeg+tesseract';
     }
-    const recog =
-      recognize ||
-      (async (image) => {
-        const worker = await getWorker(langs, langDir);
-        const { data } = await worker.recognize(image);
-        return { text: data.text || '', confidence: Number(data.confidence) || 0 };
-      });
+    const recog = recognize || ((image) => recognizeWithWorker(langs, langDir, image));
     const pages = [];
     for (const n of wanted) {
       if (signal?.aborted) throw new DocIntelError('CANCELLED', 'Cancelled.', { status: 499 });

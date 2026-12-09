@@ -7,6 +7,7 @@ import {
   Info,
   Languages,
   Library,
+  ListChecks,
   ShieldCheck,
 } from 'lucide-react';
 import { useNavStore } from '../stores/useNavStore.js';
@@ -15,15 +16,13 @@ import DiagnosticLog from '../settings/DiagnosticLog.jsx';
 
 const CodingPanel = React.lazy(() => import('../coding/CodingPanel.jsx'));
 
-// Everything that is "about your stuff" rather than "the conversation" lives
-// here: local folders, saved knowledge, memories, the translator, app
-// permissions and diagnostics. `panel` is the ChatArea view that renders it.
 const SECTIONS = [
-  { id: 'files', label: 'Files', icon: FolderOpen, panel: 'workspace' },
-  { id: 'coding', label: 'Coding', icon: Code2 },
-  { id: 'knowledge', label: 'Library', icon: Library, panel: 'documents' },
+  { id: 'files', label: 'Projects & Files', icon: FolderOpen, panel: 'workspace' },
+  { id: 'coding', label: 'Coding Agent', icon: Code2 },
+  { id: 'knowledge', label: 'Documents', icon: Library, panel: 'documents' },
   { id: 'memories', label: 'Memories & Learning', icon: Brain, panel: 'memories' },
   { id: 'translator', label: 'Translator', icon: Languages, panel: 'translator' },
+  { id: 'tasks', label: 'Automation & Tasks', icon: ListChecks, panel: 'tasks' },
   { id: 'apps', label: 'Apps', icon: ShieldCheck, panel: 'apps' },
   { id: 'diagnostics', label: 'Diagnostics', icon: Activity, panel: 'diagnostics' },
 ];
@@ -38,7 +37,7 @@ export default function WorkspaceHub() {
       <div
         role="tablist"
         aria-label="Workspace sections"
-        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--app-border)] px-4 py-2.5"
+        className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] px-4 py-2.5"
       >
         {SECTIONS.map((item) => {
           const Icon = item.icon;
@@ -53,7 +52,7 @@ export default function WorkspaceHub() {
               aria-controls="workspace-panel"
               onClick={() => setWorkspaceTab(item.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                active ? 'app-pill-active text-[var(--app-accent)]' : 'app-pill'
+                active ? 'app-pill-active text-[var(--accent-indigo)]' : 'app-pill'
               }`}
             >
               <Icon size={13} />
@@ -70,17 +69,17 @@ export default function WorkspaceHub() {
         className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         {section.id === 'knowledge' && (
-          <div className="glass-card mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-2xl px-3.5 py-2.5 text-[11.5px] leading-4 text-[var(--app-muted)]">
-            <Info size={14} className="mt-0.5 shrink-0 text-[var(--app-accent)]" />
+          <div className="ch-surface mx-4 mt-3 flex shrink-0 items-start gap-2 rounded-[var(--radius-md)] px-3.5 py-2.5 text-[11.5px] leading-4 text-[var(--text-muted)]">
+            <Info size={14} className="mt-0.5 shrink-0 text-[var(--accent-bronze)]" />
             <span>
-              Library documents are available across all chats. Files or folders uploaded via the{' '}
-              <strong>+</strong> button inside a chat stay scoped to that conversation.
+              Documents in the Knowledge Library are available across all chats. Files uploaded via{' '}
+              <strong>+</strong> inside a chat stay scoped to that conversation.
             </span>
           </div>
         )}
         {section.id === 'coding' ? (
           <Suspense
-            fallback={<p className="p-4 text-xs text-[var(--app-muted)]">Loading Coding Agent…</p>}
+            fallback={<p className="p-4 text-xs text-[var(--text-muted)]">Loading Coding Agent…</p>}
           >
             <CodingPanel />
           </Suspense>

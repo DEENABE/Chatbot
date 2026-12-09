@@ -5,8 +5,11 @@ import { usePromptGeneratorStore } from '../stores/usePromptGeneratorStore.js';
 import { getPlatform, triggerTextDownload } from './promptEngine.js';
 
 function escapeCsvCell(value) {
-  const str = String(value ?? '').replace(/"/g, '""');
-  return `"${str}"`;
+  let str = String(value ?? '');
+  if (str && !/^[+-]?\d+(?:[.,]\d+)?%?$/.test(str.trim()) && /^[\s]*[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
 }
 
 export default function DataView() {

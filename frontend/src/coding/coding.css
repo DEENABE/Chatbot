@@ -1,12 +1,12 @@
 .coding-workbench {
-  --coding-border: rgba(255, 255, 255, 0.075);
+  --coding-border: var(--border-subtle, rgba(255, 255, 255, 0.08));
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
   min-width: 0;
-  background: #171716;
-  color: #d6d3ce;
+  background: var(--bg-surface, #0e131f);
+  color: var(--text-secondary, #d6d3ce);
   user-select: text;
   font-size: 13px;
 }
@@ -1731,4 +1731,87 @@ button.cc-ring:hover,
 .lim-panel code {
   font-size: 11px;
   color: #e6e2da;
+}
+
+/* ======================================================================
+   Light Theme Adaptation for Coding Studio (.theme-light)
+   ====================================================================== */
+.theme-light .coding-workbench {
+  --coding-border: rgba(28, 30, 36, 0.11);
+  background: #f7f5f0;
+  color: #1c1e24;
+}
+.theme-light .coding-workbench-header,
+.theme-light .coding-model-bar,
+.theme-light .coding-project-settings {
+  background: #ffffff;
+  color: #1c1e24;
+}
+.theme-light .coding-button {
+  background: #ffffff;
+  border-color: rgba(28, 30, 36, 0.15);
+  color: #1c1e24;
+}
+.theme-light .coding-button:hover {
+  background: #f1ede4;
+}
+.theme-light .coding-button-primary {
+  background: #4c5bc4;
+  border-color: #4c5bc4;
+  color: #ffffff;
+}
+.theme-light .coding-button-primary:hover {
+  background: #3e4cb2;
+}
+.theme-light .coding-icon-button {
+  color: #606675;
+}
+.theme-light .coding-icon-button:hover {
+  background: rgba(28, 30, 36, 0.06);
+  color: #1c1e24;
+}
+.theme-light .coding-model-picker select,
+.theme-light .coding-project-settings input,
+.theme-light .coding-project-settings select,
+.theme-light .lim-select {
+  background: #ffffff;
+  border-color: rgba(28, 30, 36, 0.16);
+  color: #1c1e24;
+}
+.theme-light .coding-project-name,
+.theme-light .coding-project-settings label,
+.theme-light .lim-dim {
+  color: #606675;
+}
+.theme-light .lim-bar-head,
+.theme-light .lim-row,
+.theme-light .lim-panel code {
+  color: #1c1e24;
+}
+.theme-light .lim-track {
+  background: rgba(28, 30, 36, 0.08);
+}
+.theme-light .coding-composer,
+.theme-light .coding-composer-box,
+.theme-light .coding-workspace-pane,
+.theme-light .coding-file-preview,
+.theme-light .coding-tree-panel,
+.theme-light .coding-turn-assistant,
+.theme-light .coding-approval-card,
+.theme-light .coding-runtime-card {
+  background: #ffffff;
+  border-color: rgba(28, 30, 36, 0.12);
+  color: #1c1e24;
+}
+.theme-light .coding-turn-user {
+  background: #1c1e24;
+  color: #ffffff;
+}
+.theme-light .coding-workbench textarea,
+.theme-light .coding-workbench input {
+  color: #1c1e24;
+}
+.theme-light .coding-workbench textarea::placeholder,
+.theme-light .coding-workbench input::placeholder {
+  color: #878d9c;
 }

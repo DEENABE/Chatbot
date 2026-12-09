@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import {
   getCachedHardwareProfile,
   observeResidency,
@@ -37,8 +37,8 @@ statsRouter.get('/', async (_request, response, next) => {
   }
 });
 
-// Internal LLM performance telemetry dashboard endpoint (additive; preserves GET /api/stats unchanged).
-statsRouter.get('/llm', (_request, response) => {
+// Internal LLM performance telemetry dashboard endpoint (Admin only — contains cross-user aggregates).
+statsRouter.get('/llm', requireAdmin, (_request, response) => {
   response.setHeader('Cache-Control', 'no-store');
   response.json({
     performance: llmPerformanceMonitor.summary(),
@@ -50,7 +50,7 @@ statsRouter.get('/llm', (_request, response) => {
   });
 });
 
-statsRouter.get('/llm/recent', (request, response) => {
+statsRouter.get('/llm/recent', requireAdmin, (request, response) => {
   const limit = Number.parseInt(request.query.limit, 10) || 50;
   response.setHeader('Cache-Control', 'no-store');
   response.json({

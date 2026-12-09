@@ -1,8 +1,33 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import {
+  Bookmark,
+  Brain,
+  Clock,
+  Plus,
+  Search,
+  Sparkles,
+  Star,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+} from 'lucide-react';
 import { memories as api, history as historyApi } from '../services/api.js';
 import { useAppStore } from '../stores/useAppStore.js';
 import { useNavStore } from '../stores/useNavStore.js';
+import cosmicBrain3d from '../assets/cosmic_brain_3d.jpg';
+
+function formatRelative(iso) {
+  if (!iso) return '';
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return '';
+  const diffMin = Math.max(1, Math.round((Date.now() - ts) / 60_000));
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} hour${diffHr === 1 ? '' : 's'} ago`;
+  const diffDay = Math.round(diffHr / 24);
+  if (diffDay < 30) return `${diffDay} day${diffDay === 1 ? '' : 's'} ago`;
+  return new Date(ts).toLocaleDateString();
+}
 
 export default function MemoryPanel() {
   const selectChat = useAppStore((state) => state.selectChat);
@@ -19,6 +44,7 @@ export default function MemoryPanel() {
   const [learningRows, setLearningRows] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reloadSeq, setReloadSeq] = useState(0);
 
   const [editing, setEditing] = useState(null);
   const [key, setKey] = useState('');
@@ -26,42 +52,78 @@ export default function MemoryPanel() {
   const [category, setCategory] = useState('preference');
   const [query, setQuery] = useState('');
 
+  const fetchTab = async (activeTab) => {
+    const response =
+      activeTab === 'learning'
+        ? await historyApi.learning()
+        : await (activeTab === 'long' ? api.longTerm() : api.get());
+    if (!response?.data || typeof response.data !== 'object') {
+      throw new Error('Unexpected response from local server.');
+    }
+    return response.data;
+  };
+
+  const formatLoadError = (err) => {
+    const serverMsg = err?.response?.data?.error;
+    if (typeof serverMsg === 'string' && serverMsg.trim()) {
+      return `Unable to load memory: ${serverMsg.trim()}`;
+    }
+    if (!err?.response || err.response.status >= 500) {
+      return 'Unable to load memory — cannot reach the local server. Make sure the backend is running, then click Retry.';
+    }
+    return 'Unable to load memory.';
+  };
+
   const load = async (activeTab = tab) => {
+    const data = await fetchTab(activeTab);
     if (activeTab === 'learning') {
-      const { data } = await historyApi.learning();
       setLearningRows(data.rules || []);
       fetchLearningRules?.();
       return;
     }
-    const { data } = await (activeTab === 'long' ? api.longTerm() : api.get());
     setRows(data.memories || []);
   };
 
   useEffect(() => {
     let active = true;
+    let retryTimer = null;
     setEditing(null);
     setError('');
     setBusy(true);
-    const req =
-      tab === 'learning'
-        ? historyApi.learning().then((r) => {
-            if (active) setLearningRows(r.data.rules || []);
-          })
-        : (tab === 'long' ? api.longTerm() : api.get()).then((r) => {
-            if (active) setRows(r.data.memories || []);
-          });
 
-    req
-      .catch(() => {
-        if (active) setError('Unable to load memory.');
-      })
-      .finally(() => {
-        if (active) setBusy(false);
-      });
+    const run = async () => {
+      const retryDelays = [500, 1200];
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const data = await fetchTab(tab);
+          if (!active) return;
+          if (tab === 'learning') setLearningRows(data.rules || []);
+          else setRows(data.memories || []);
+          return;
+        } catch (err) {
+          if (!active) return;
+          const status = err?.response?.status;
+          const retryable = !status || status >= 500 || status === 429;
+          if (!retryable || attempt >= retryDelays.length) {
+            setError(formatLoadError(err));
+            return;
+          }
+          await new Promise((resolve) => {
+            retryTimer = setTimeout(resolve, retryDelays[attempt]);
+          });
+          if (!active) return;
+        }
+      }
+    };
+
+    run().finally(() => {
+      if (active) setBusy(false);
+    });
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [tab]);
+  }, [tab, reloadSeq]);
 
   const act = async (operation) => {
     setBusy(true);
@@ -93,64 +155,144 @@ export default function MemoryPanel() {
     });
   };
 
-  const inputCls =
-    'mt-1 w-full rounded-xl border border-[var(--app-border)] bg-[var(--app-surface-solid)] px-3 py-2 text-xs text-[var(--app-ink)] placeholder:text-[var(--app-faint)] focus:border-[var(--app-accent)]';
+  const inputCls = 'ch-cosmic-input mt-1 w-full rounded-xl px-3 py-2 text-xs';
 
-  const tabs = [
-    { id: 'learning', label: `Self-Learning (${learningRows.length})` },
-    { id: 'long', label: 'Long-term memory' },
-    { id: 'legacy', label: 'Saved entries' },
+  const categoryCards = [
+    {
+      id: 'learning',
+      title: 'Self-Learning',
+      subtitle: 'Learn from your chats (100% local)',
+      icon: Brain,
+      badgeCls: 'border-violet-400/35 bg-violet-500/20 text-violet-300',
+      count: learningRows.length,
+    },
+    {
+      id: 'long',
+      title: 'Long-term Memory',
+      subtitle: 'Remember important information',
+      icon: Clock,
+      badgeCls: 'border-emerald-400/35 bg-emerald-500/20 text-emerald-300',
+    },
+    {
+      id: 'legacy',
+      title: 'Saved Entries',
+      subtitle: 'Your useful saved data',
+      icon: Bookmark,
+      badgeCls: 'border-amber-400/35 bg-amber-500/20 text-amber-300',
+    },
   ];
 
   return (
-    <section className="h-full overflow-y-auto p-5">
-      <div className="mx-auto max-w-3xl space-y-4">
-        <div>
-          <h2 className="text-base font-bold">Memory &amp; Self-Learning</h2>
-          <p className="mt-0.5 text-xs text-[var(--app-muted)]">
-            Live feedback (👍 / 👎) and saved facts stay 100% on this computer and guide future AI
-            answers automatically.
-          </p>
+    <section className="h-full overflow-y-auto px-4 py-5 sm:px-6 select-none">
+      <div className="mx-auto max-w-5xl space-y-5 pb-8">
+        {/* Header */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              Memories &amp; Self-Learning
+            </h1>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              Your personal knowledge, preferences and learning history — stored 100% locally on this PC.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('long')}
+            className="ch-btn-gradient inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold cursor-pointer"
+          >
+            <Plus size={14} />
+            <span>Manage Memory</span>
+          </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5" role="tablist">
-          {tabs.map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setTab(item.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                  active ? 'app-pill-active text-[var(--app-accent)]' : 'app-pill'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
+        {/* Top Hero: 3 Interactive Cosmic Category Cards + 3D Neural Brain Visual */}
+        <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
+          <div
+            role="tablist"
+            aria-label="Memory categories"
+            className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:col-span-8"
+          >
+            {categoryCards.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setTab(item.id)}
+                  className={`ch-cosmic-card ch-cosmic-card-interactive flex flex-col items-start rounded-2xl p-4 text-left cursor-pointer ${
+                    active
+                      ? 'border-[var(--accent-indigo-hover)] ring-2 ring-indigo-500/35'
+                      : ''
+                  }`}
+                >
+                  <div className="mb-3 flex w-full items-center justify-between">
+                    <span
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl border ${item.badgeCls}`}
+                    >
+                      <Icon size={18} />
+                    </span>
+                    {item.count != null && (
+                      <span className="rounded-full bg-[var(--accent-indigo-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--accent-indigo-hover)] tabular-nums">
+                        {item.count}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm font-bold text-[var(--text-primary)]">{item.title}</div>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">
+                    {item.subtitle}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden lg:flex lg:col-span-4 items-center justify-center">
+            <div className="relative flex items-center justify-center">
+              <img
+                src={cosmicBrain3d}
+                alt="Neural AI Memory Brain"
+                draggable={false}
+                className="ch-artwork-blend h-44 w-44 object-contain"
+              />
+            </div>
+          </div>
         </div>
 
         {error && (
-          <p role="alert" className="text-xs text-red-500">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-400"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setReloadSeq((n) => n + 1)}
+              className="app-pill rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Retry
+            </button>
+          </div>
         )}
 
+        {/* Active Tab Content */}
         {tab === 'learning' ? (
           <div className="space-y-3">
-            <div className="glass-card flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3.5">
-              <div className="flex items-start gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#4f6ef7]/12 text-[#4f6ef7]">
-                  <Sparkles size={15} />
+            <div className="ch-cosmic-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-indigo-400/35 bg-indigo-500/20 text-indigo-300">
+                  <Sparkles size={16} />
                 </span>
                 <div>
-                  <div className="text-xs font-semibold">Adaptive Self-Learning Active</div>
-                  <p className="text-[11px] text-[var(--app-muted)]">
-                    Every thumbs-up, thumbs-down, and correction note teaches Chanakya how to give
-                    you better answers next time.
+                  <div className="text-xs font-bold text-[var(--text-primary)]">
+                    Adaptive Self-Learning Active
+                  </div>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                    Every thumbs-up, thumbs-down, and correction note teaches Chanakya your
+                    preferred style, depth, and formatting automatically.
                   </p>
                 </div>
               </div>
@@ -159,120 +301,137 @@ export default function MemoryPanel() {
                   type="button"
                   disabled={busy}
                   onClick={() => act(() => historyApi.clearLearning())}
-                  className="app-pill rounded-full px-3 py-1 text-[11px] font-medium text-red-500 hover:bg-red-500/10 cursor-pointer"
+                  className="app-pill rounded-full px-3 py-1.5 text-[11px] font-semibold text-red-400 hover:bg-red-500/15 cursor-pointer"
                 >
                   Clear all
                 </button>
               )}
             </div>
 
-            {busy && <p className="text-xs text-[var(--app-muted)]">Loading learned rules…</p>}
+            {busy && <p className="text-xs text-[var(--text-muted)]">Loading learned rules…</p>}
 
             {!busy && learningRows.length === 0 ? (
-              <div className="glass-card rounded-2xl p-8 text-center">
-                <Sparkles size={22} className="mx-auto mb-2 text-[var(--app-accent)] opacity-70" />
-                <div className="text-xs font-semibold">No learned feedback yet</div>
-                <p className="mt-1 text-[11px] text-[var(--app-muted)]">
+              <div className="ch-cosmic-card rounded-2xl p-8 text-center">
+                <Sparkles size={24} className="mx-auto mb-2 text-[var(--accent-indigo-hover)] opacity-75" />
+                <div className="text-sm font-bold text-[var(--text-primary)]">
+                  No learned feedback yet
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
                   Click 👍 or 👎 under any AI response in chat to teach Chanakya your preferred
                   style, length, and formatting.
                 </p>
               </div>
             ) : (
-              <ul className="space-y-2">
-                {learningRows.map((rule) => (
-                  <li
-                    key={rule.id}
-                    className="glass-card flex items-start justify-between gap-3 rounded-2xl p-3.5"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span
-                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
-                          rule.rating === 'up'
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-rose-500/15 text-rose-500'
-                        }`}
-                      >
-                        {rule.rating === 'up' ? <ThumbsUp size={12} /> : <ThumbsDown size={12} />}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full bg-[var(--app-surface-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--app-muted)]">
-                            {rule.category}
-                          </span>
-                          {rule.updatedAt && (
-                            <span className="text-[10px] text-[var(--app-faint)]">
-                              {new Date(rule.updatedAt).toLocaleString()}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-1 text-xs leading-5 font-medium">{rule.ruleText}</p>
-                        {rule.questionSample && (
-                          <p className="mt-1 truncate text-[10.5px] text-[var(--app-muted)]">
-                            From: “{rule.questionSample}”
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => act(() => historyApi.deleteLearning(rule.id))}
-                      aria-label="Delete learned rule"
-                      title="Remove this learned rule"
-                      className="rounded-lg p-1.5 text-[var(--app-muted)] hover:bg-red-500/10 hover:text-red-500 transition-colors cursor-pointer"
+              <div className="ch-cosmic-card rounded-2xl p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Recent Learned Preferences ({learningRows.length})
+                  </h2>
+                </div>
+                <ul className="divide-y divide-[var(--border-subtle)]">
+                  {learningRows.map((rule) => (
+                    <li
+                      key={rule.id}
+                      className="flex items-start justify-between gap-3 py-3 first:pt-1 last:pb-1"
                     >
-                      <Trash2 size={13} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span
+                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${
+                            rule.rating === 'up'
+                              ? 'bg-emerald-500/15 text-emerald-400'
+                              : 'bg-rose-500/15 text-rose-400'
+                          }`}
+                        >
+                          {rule.rating === 'up' ? <ThumbsUp size={13} /> : <ThumbsDown size={13} />}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold leading-5 text-[var(--text-primary)]">
+                            {rule.ruleText}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] text-[var(--text-muted)]">
+                            <span className="rounded-full bg-[var(--accent-indigo-soft)] px-2 py-0.5 font-semibold uppercase tracking-wide text-[var(--accent-indigo-hover)]">
+                              {rule.category}
+                            </span>
+                            {rule.questionSample && (
+                              <span className="truncate">From: &ldquo;{rule.questionSample}&rdquo;</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {rule.updatedAt && (
+                          <span className="hidden sm:inline text-[10.5px] text-[var(--text-faint)]">
+                            {formatRelative(rule.updatedAt)}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => act(() => historyApi.deleteLearning(rule.id))}
+                          aria-label="Delete learned rule"
+                          title="Remove this learned rule"
+                          className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-red-500/15 hover:text-red-400 transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         ) : (
-          <>
+          <div className="space-y-4">
             {tab === 'long' ? (
-              <form onSubmit={save} className="glass-card rounded-2xl p-4 space-y-3 text-xs">
-                <label className="block font-medium">
-                  Fact name
-                  <input
-                    className={inputCls}
-                    value={key}
-                    disabled={!!editing || busy}
-                    onChange={(e) => setKey(e.target.value)}
-                    placeholder="preferred_language"
-                    maxLength={100}
-                    required
-                    pattern="[a-z][a-z0-9_.-]*"
-                  />
-                </label>
-                <label className="block font-medium">
+              <form onSubmit={save} className="ch-cosmic-card rounded-2xl p-5 space-y-3 text-xs">
+                <div className="text-xs font-bold text-[var(--text-primary)]">
+                  {editing ? 'Edit Long-term Memory' : 'Add New Long-term Memory'}
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block font-medium text-[var(--text-secondary)]">
+                    Fact name
+                    <input
+                      className={inputCls}
+                      value={key}
+                      disabled={!!editing || busy}
+                      onChange={(e) => setKey(e.target.value)}
+                      placeholder="preferred_coding_model"
+                      maxLength={100}
+                      required
+                      pattern="[a-z][a-z0-9_.-]*"
+                    />
+                  </label>
+                  <label className="block font-medium text-[var(--text-secondary)]">
+                    Category
+                    <select
+                      className={`${inputCls} cursor-pointer`}
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      disabled={busy}
+                    >
+                      {['preference', 'fact', 'project', 'workflow'].map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="block font-medium text-[var(--text-secondary)]">
                   Value
                   <textarea
+                    rows={2}
                     className={inputCls}
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
-                    placeholder="Tamil"
+                    placeholder="e.g. Prefer Qwen models for coding tasks"
                     maxLength={2000}
                     required
                     disabled={busy}
                   />
                 </label>
-                <label className="block font-medium">
-                  Category
-                  <select
-                    className={inputCls}
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    disabled={busy}
-                  >
-                    {['preference', 'fact', 'project', 'workflow'].map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </select>
-                </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 pt-1">
                   <button
-                    className="rounded-xl bg-[#4f6ef7] px-4 py-2 text-xs font-semibold keep-white shadow-sm hover:brightness-110 cursor-pointer disabled:opacity-50"
+                    className="ch-btn-gradient rounded-full px-5 py-2 text-xs font-bold cursor-pointer disabled:opacity-50"
                     disabled={busy}
                     type="submit"
                   >
@@ -281,7 +440,7 @@ export default function MemoryPanel() {
                   {editing && (
                     <button
                       type="button"
-                      className="app-pill rounded-xl px-3 py-2 text-xs cursor-pointer"
+                      className="app-pill rounded-full px-4 py-2 text-xs font-semibold cursor-pointer"
                       onClick={() => {
                         setEditing(null);
                         setKey('');
@@ -294,126 +453,168 @@ export default function MemoryPanel() {
                 </div>
               </form>
             ) : (
-              <p className="text-xs text-[var(--app-muted)]">
+              <p className="text-xs text-[var(--text-muted)]">
                 These older entries remain available for review. Save a fact explicitly in the
-                Long-term memory tab to use it.
+                Long-term Memory tab to actively guide responses.
               </p>
             )}
 
-            <input
-              className={inputCls}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search memories..."
-              aria-label="Search memories"
-            />
+            <div className="relative">
+              <Search
+                size={14}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+              />
+              <input
+                className="ch-cosmic-input h-9 w-full rounded-full pl-9 pr-4 text-xs"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search memories..."
+                aria-label="Search memories"
+              />
+            </div>
 
-            {busy && <p role="status" className="text-xs text-[var(--app-muted)]">Loading...</p>}
+            {busy && <p role="status" className="text-xs text-[var(--text-muted)]">Loading...</p>}
 
-            <ul className="space-y-2.5">
-              {rows
-                .filter((r) =>
-                  `${r.key || ''} ${r.value || r.content}`
-                    .toLowerCase()
-                    .includes(query.toLowerCase()),
-                )
-                .map((r) => (
-                  <li key={r.id} className="glass-card rounded-2xl p-3.5 text-xs">
-                    <div className="flex items-center gap-2">
-                      <strong>{r.key || r.type}</strong>
-                      {r.status === 'uncertain' && (
-                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-600 dark:text-amber-300">
-                          Uncertain
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-[var(--app-ink-2)]">
-                      {r.value || r.content}
-                    </p>
-                    {tab === 'long' && (
-                      <p className="mt-1 text-[11px] text-[var(--app-muted)]">
-                        {r.userCorrection ? 'Set by you' : 'Learned from a chat'}
-                        {r.updatedAt ? ` · ${new Date(r.updatedAt).toLocaleDateString()}` : ''}
-                        {r.sourceConversationId && (
-                          <>
-                            {' · '}
-                            <button
-                              type="button"
-                              className="underline decoration-dotted hover:text-[var(--app-ink)] cursor-pointer"
-                              onClick={() => openSourceChat(r.sourceConversationId)}
-                            >
-                              Open source chat
-                            </button>
-                          </>
-                        )}
-                      </p>
-                    )}
-                    {tab === 'long' && r.alternatives?.length > 0 && (
-                      <div className="mt-2 rounded-xl border border-amber-500/20 bg-amber-500/5 p-2.5 text-xs">
-                        <p className="text-amber-700 dark:text-amber-200">
-                          {r.status === 'uncertain'
-                            ? 'You have also said something different. Which is right?'
-                            : 'You have also said this. Your saved answer is kept unless you switch.'}
-                        </p>
-                        <ul className="mt-1.5 space-y-1">
-                          {r.alternatives.map((alt) => (
-                            <li key={alt.id} className="flex flex-wrap items-center gap-2">
-                              <span>{alt.value}</span>
+            <div className="ch-cosmic-card rounded-2xl p-4">
+              <div className="mb-2 flex items-center justify-between">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Recent Memories
+                </h2>
+                <span className="text-[11px] text-[var(--text-faint)]">
+                  {rows.length} {rows.length === 1 ? 'entry' : 'entries'}
+                </span>
+              </div>
+
+              {!busy && !rows.length ? (
+                <p className="py-6 text-center text-xs text-[var(--text-muted)]">
+                  No saved memories yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)]">
+                  {rows
+                    .filter((r) =>
+                      `${r.key || ''} ${r.value || r.content}`
+                        .toLowerCase()
+                        .includes(query.toLowerCase()),
+                    )
+                    .map((r) => (
+                      <li key={r.id} className="py-3 first:pt-1 last:pb-1 text-xs">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex min-w-0 items-start gap-2.5">
+                            <Star
+                              size={14}
+                              className="mt-0.5 shrink-0 text-violet-400"
+                              fill="currentColor"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <strong className="text-[var(--text-primary)]">
+                                  {r.key || r.type}
+                                </strong>
+                                {r.category && (
+                                  <span className="rounded-full bg-[var(--accent-indigo-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-indigo-hover)]">
+                                    {r.category}
+                                  </span>
+                                )}
+                                {r.status === 'uncertain' && (
+                                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] text-amber-400">
+                                    Uncertain
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 whitespace-pre-wrap break-words text-[var(--text-secondary)]">
+                                {r.value || r.content}
+                              </p>
+                              {tab === 'long' && (
+                                <p className="mt-1 text-[10.5px] text-[var(--text-muted)]">
+                                  {r.userCorrection ? 'Set by you' : 'Learned from chat'}
+                                  {r.updatedAt ? ` · ${formatRelative(r.updatedAt)}` : ''}
+                                  {r.sourceConversationId && (
+                                    <>
+                                      {' · '}
+                                      <button
+                                        type="button"
+                                        className="underline decoration-dotted hover:text-[var(--text-primary)] cursor-pointer"
+                                        onClick={() => openSourceChat(r.sourceConversationId)}
+                                      >
+                                        Open source chat
+                                      </button>
+                                    </>
+                                  )}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-2 text-[11px]">
+                            {tab === 'long' && (
                               <button
                                 type="button"
                                 disabled={busy}
-                                className="app-pill rounded-lg px-2 py-0.5 text-[11px] cursor-pointer"
-                                onClick={() => act(() => api.resolveLongTerm(r.id, alt.id))}
+                                className="font-semibold text-[var(--accent-indigo-hover)] hover:underline cursor-pointer"
+                                onClick={() => {
+                                  setEditing(r.id);
+                                  setKey(r.key);
+                                  setValue(r.value);
+                                  setCategory(r.category);
+                                }}
                               >
-                                Use this
+                                Edit
                               </button>
-                            </li>
-                          ))}
-                        </ul>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className="app-pill mt-1.5 rounded-lg px-2 py-0.5 text-[11px] cursor-pointer"
-                          onClick={() => act(() => api.resolveLongTerm(r.id, null))}
-                        >
-                          Keep “{r.value}”
-                        </button>
-                      </div>
-                    )}
-                    <div className="mt-2 flex items-center gap-3 text-[11px]">
-                      {tab === 'long' && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          className="font-medium text-[var(--app-accent)] hover:underline cursor-pointer"
-                          onClick={() => {
-                            setEditing(r.id);
-                            setKey(r.key);
-                            setValue(r.value);
-                            setCategory(r.category);
-                          }}
-                        >
-                          Edit
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className="font-medium text-red-500 hover:underline cursor-pointer"
-                        onClick={() =>
-                          act(() => (tab === 'long' ? api.deleteLongTerm(r.id) : api.delete(r.id)))
-                        }
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-            </ul>
-            {!busy && !rows.length && (
-              <p className="text-xs text-[var(--app-muted)]">No saved memories.</p>
-            )}
-          </>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="font-semibold text-red-400 hover:underline cursor-pointer"
+                              onClick={() =>
+                                act(() =>
+                                  tab === 'long' ? api.deleteLongTerm(r.id) : api.delete(r.id),
+                                )
+                              }
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+
+                        {tab === 'long' && r.alternatives?.length > 0 && (
+                          <div className="mt-2 ml-6 rounded-xl border border-amber-500/25 bg-amber-500/10 p-2.5 text-xs">
+                            <p className="text-amber-300">
+                              {r.status === 'uncertain'
+                                ? 'You have also said something different. Which is right?'
+                                : 'You have also said this. Your saved answer is kept unless you switch.'}
+                            </p>
+                            <ul className="mt-1.5 space-y-1">
+                              {r.alternatives.map((alt) => (
+                                <li key={alt.id} className="flex flex-wrap items-center gap-2">
+                                  <span>{alt.value}</span>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    className="app-pill rounded-lg px-2 py-0.5 text-[11px] cursor-pointer"
+                                    onClick={() => act(() => api.resolveLongTerm(r.id, alt.id))}
+                                  >
+                                    Use this
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="app-pill mt-1.5 rounded-lg px-2 py-0.5 text-[11px] cursor-pointer"
+                              onClick={() => act(() => api.resolveLongTerm(r.id, null))}
+                            >
+                              Keep &ldquo;{r.value}&rdquo;
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </section>

@@ -92,6 +92,23 @@ export class UIAutomationService extends BaseToolService {
       throw Object.assign(new Error(resolved.message), {
         code: resolved.status,
       });
+    const requiredLevel = ['listControls', 'readText', 'focusWindow'].includes(action)
+      ? 'read'
+      : 'interact';
+    const permFailure = this.appService.permissionFailure?.(resolved.app, requiredLevel);
+    if (permFailure)
+      throw Object.assign(new Error(permFailure.message || permFailure.status), {
+        code: permFailure.status || 'APP_PERMISSION_DENIED',
+      });
+    const exeBase = String(resolved.app.executablePath || '')
+      .split(/[\\/]/)
+      .pop()
+      .toLowerCase();
+    if (/^(?:powershell|pwsh|cmd|regedit|msconfig|mmc|wscript|cscript|mshta)\.exe$/i.test(exeBase))
+      throw Object.assign(
+        new Error('UI automation is blocked for interactive shells and system consoles.'),
+        { code: 'UI_UNSUPPORTED_APP' },
+      );
     if (!resolved.app.executablePath && !resolved.app.appUserModelId)
       throw Object.assign(
         new Error('Generic inspection currently requires an executable identity.'),

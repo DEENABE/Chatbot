@@ -19,6 +19,7 @@ degrades gracefully for any direction whose directory is missing.
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +28,12 @@ CHECKPOINTS = {
     "indic-en": "ai4bharat/indictrans2-indic-en-dist-200M",
     "indic-indic": "ai4bharat/indictrans2-indic-indic-dist-320M",
 }
+
+
+def _env_revision(direction: str) -> str | None:
+    key = "INDICTRANS_REV_" + direction.upper().replace("-", "_")
+    val = os.environ.get(key, "").strip()
+    return val or None
 
 
 def main() -> int:
@@ -38,6 +45,16 @@ def main() -> int:
         choices=list(CHECKPOINTS.keys()),
         default=list(CHECKPOINTS.keys()),
         help="Download only these directions (default: all three)",
+    )
+    parser.add_argument(
+        "--revision",
+        default=None,
+        help="Pinned Hugging Face commit SHA for downloaded checkpoints (or set INDICTRANS_REV_<DIRECTION>)",
+    )
+    parser.add_argument(
+        "--allow-unpinned",
+        action="store_true",
+        help="Explicitly allow downloading unpinned 'main' revisions when no commit SHA is supplied",
     )
     args = parser.parse_args()
 
@@ -55,9 +72,20 @@ def main() -> int:
 
     for direction in args.only:
         repo_id = CHECKPOINTS[direction]
+        revision = args.revision or _env_revision(direction)
+        if not revision and not args.allow_unpinned:
+            print(
+                f"Refusing unpinned download for {repo_id}. Pass --revision <40-char-commit-sha> "
+                "(or set INDICTRANS_REV_<DIRECTION>), or pass --allow-unpinned explicitly.",
+                file=sys.stderr,
+            )
+            return 2
         target = dest_root / direction
-        print(f"Downloading {repo_id} -> {target} ...")
-        snapshot_download(repo_id=repo_id, local_dir=str(target))
+        print(f"Downloading {repo_id} (revision={revision or 'main [unpinned]'}) -> {target} ...")
+        kwargs = {"repo_id": repo_id, "local_dir": str(target)}
+        if revision:
+            kwargs["revision"] = revision
+        snapshot_download(**kwargs)
         print(f"  done: {direction}")
 
     print()

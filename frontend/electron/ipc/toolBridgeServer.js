@@ -78,7 +78,22 @@ export async function createToolBridgeServer(ledger) {
           });
           return;
         }
-        const rpcResult = await ledger.router?.dispatchRpc(request, null);
+        if (Array.isArray(request) && request.length > 20) {
+          send(200, {
+            jsonrpc: '2.0',
+            id: null,
+            error: {
+              code: -32600,
+              errorCode: 'INVALID_REQUEST',
+              message: 'JSON-RPC batch exceeds maximum allowed size of 20 items.',
+            },
+          });
+          return;
+        }
+        const rpcResult = await ledger.router?.dispatchRpc(request, {
+          origin: 'model',
+          modelRoute: 'windows',
+        });
         if (rpcResult === null) {
           res.writeHead(204);
           res.end();

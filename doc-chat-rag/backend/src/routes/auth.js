@@ -23,6 +23,7 @@ import {
 } from '../middleware/rateLimiter.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireSeatAvailable } from '../middleware/license.js';
+import { getOrgDataConfig } from '../orgdata/config.js';
 import { auditFromRequest } from '../services/auditService.js';
 import { optionalString } from '../lib/validate.js';
 import {
@@ -69,8 +70,19 @@ function respondToAuthError(request, response, error, expectedStatus) {
     console.error(`[${request.id || '-'}] auth error:`, error);
     return response.status(500).json({ error: 'Unexpected local server error.' });
   }
-  response.status(expectedStatus).json({ error: error.message });
+  response.status(error.status || expectedStatus).json({ error: error.message });
 }
+
+// What the sign-in screen should offer: with organization sign-in on, people sign in with their
+// employee ID and company password and the Register form is hidden (accounts are created on first sign-in).
+authRouter.get('/options', (_request, response) => {
+  const org = getOrgDataConfig();
+  response.json({
+    organizationSignIn: !!org,
+    selfRegistration: !org?.disableSelfRegistration,
+    loginHint: org?.loginHint || null,
+  });
+});
 
 // Register user — auto-issues a session, same as login, so the client can go
 // straight into the app without a separate round trip.

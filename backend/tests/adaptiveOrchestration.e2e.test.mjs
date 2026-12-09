@@ -20,6 +20,9 @@ process.env.ORCHESTRATOR_LOG = 'off';
 process.env.GPU_PROFILE = 'off';
 process.env.OPT_RESPONSE_CACHE = 'off';
 process.env.ORCHESTRATOR_MEMORY_BUDGET_GB = '64';
+// These scenarios cover the workflow engine on its own (QUERY_ROUTING_ENABLED=false, still a supported setting).
+// The query-based router on top of it is covered by tests/queryRoutingModes.e2e.test.mjs.
+process.env.QUERY_ROUTING_ENABLED = 'false';
 
 // Tiny fake sizes + an explicit budget keep routing independent of the test machine's free memory (a loaded 14B
 // model elsewhere must not change these results). Memory-fit routing itself is unit-tested.

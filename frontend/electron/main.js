@@ -1,13 +1,17 @@
 // Must run before any module that starts a child process.
 import './utils/hideConsoles.js';
 import { app, session, dialog } from 'electron';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as WindowManager from './managers/WindowManager.js';
 import * as BackendManager from './managers/BackendManager.js';
 import * as WakewordManager from './managers/WakewordManager.js';
 import * as ClipboardManager from './managers/ClipboardManager.js';
 import * as ShortcutManager from './managers/ShortcutManager.js';
+import * as SessionStore from './services/SessionStore.js';
 import { waitForBackend } from './services/BackendHealth.js';
 import { logger } from './utils/logger.js';
+import { rootDir } from './utils/pathHelper.js';
 import { applyGpuSafeMode, installCrashGuard } from './utils/crashGuard.js';
 import { getPdfJobPath, preparePdfPrintMode, runPdfPrintJob } from './utils/pdfPrintJob.js';
 
@@ -56,19 +60,39 @@ if (pdfJobPath) {
   });
 
   app.whenReady().then(async () => {
-    // Permission handling. Scoped to the app's own loaded page, not just the
-    // permission type — this session is shared by any webContents that ever
-    // exists in this process, so without the origin check a page this app
-    // never intended to load (see the navigation guards in WindowManager.js)
-    // could still silently receive mic/camera access just by asking.
-    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    const expectedIndexUrl = pathToFileURL(path.join(rootDir, 'dist', 'index.html')).href;
+    const isOwnAppPage = (webContents) => {
       const ownWindow = WindowManager.getMainWindow();
-      const isOwnPage =
-        ownWindow &&
+      return (
+        !!ownWindow &&
         !ownWindow.isDestroyed() &&
         ownWindow.webContents === webContents &&
-        webContents.getURL().startsWith('file://');
-      callback(isOwnPage && permission === 'media');
+        webContents.getURL().split(/[?#]/)[0] === expectedIndexUrl
+      );
+    };
+
+    // Enforce Content-Security-Policy on all renderer document loads.
+    const RENDERER_CSP =
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:* http://localhost:* http://[::1]:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';";
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      const responseHeaders = { ...(details.responseHeaders || {}) };
+      if (!responseHeaders['Content-Security-Policy'] && !responseHeaders['content-security-policy']) {
+        responseHeaders['Content-Security-Policy'] = [RENDERER_CSP];
+      }
+      callback({ responseHeaders });
+    });
+
+    // Block <webview> attachment across every webContents.
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('will-attach-webview', (e) => e.preventDefault());
+    });
+
+    // Permission handling: both request and check handlers are pinned to the exact dist/index.html URL.
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      callback(isOwnAppPage(webContents) && permission === 'media');
+    });
+    session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+      return Boolean(webContents && isOwnAppPage(webContents) && permission === 'media');
     });
 
     // Register IPC Handlers
@@ -109,7 +133,8 @@ if (pdfJobPath) {
     });
 
     ClipboardManager.startClipboardPolling((text) => {
-      if (mainWindow) {
+      // Never push copied system clipboard secrets to the renderer when signed out or hidden.
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && SessionStore.getToken()) {
         mainWindow.webContents.send('clipboard-changed', text);
       }
     });

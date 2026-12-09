@@ -13,8 +13,10 @@ export function registerSystemIPCHandlers() {
    */
   ipcMain.handle('show-notification', async (event, payload = {}) => {
     if (!isTrustedSender(event)) return false;
+    if (!payload || typeof payload !== 'object') return false;
 
-    const { title = '', body = '' } = payload;
+    const title = typeof payload.title === 'string' ? payload.title.slice(0, 200) : '';
+    const body = typeof payload.body === 'string' ? payload.body.slice(0, 1000) : '';
 
     return NotificationManager.showNotification(title, body);
   });
@@ -90,7 +92,11 @@ export function registerSystemIPCHandlers() {
     if (!isTrustedSender(event)) return null;
 
     try {
+      if (!payload || typeof payload !== 'object') return null;
       const { name, base64 } = payload;
+      // Bound filename and base64 payload (~25 MB decoded ceiling) to prevent IPC memory exhaustion.
+      if (typeof name !== 'string' || !name.trim() || name.length > 255) return null;
+      if (typeof base64 !== 'string' || base64.length === 0 || base64.length > 35_000_000) return null;
 
       const win = WindowManager.getMainWindow();
 

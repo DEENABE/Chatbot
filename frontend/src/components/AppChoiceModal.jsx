@@ -3,7 +3,6 @@ import { useAppStore } from '../stores/useAppStore.js';
 import { AppWindow, X } from 'lucide-react';
 import { describePendingTask } from '../../../backend/src/orchestrator/PendingAppTask.js';
 
-// The folder a candidate lives in tells two installs of the same product apart; the file name adds nothing.
 const location = (candidate) => {
   const file = candidate.executablePath;
   if (!file) return candidate.source === 'msix' ? 'Microsoft Store app' : '';
@@ -11,44 +10,55 @@ const location = (candidate) => {
   return cut > 0 ? file.slice(0, cut) : file;
 };
 
-/** "Which application do you mean?" The pick resumes the paused task by candidate id; it is never sent back through chat. */
+/** "Which application do you mean?" */
 export default function AppChoiceModal() {
   const pendingAppChoices = useAppStore((state) => state.pendingAppChoices);
   const chooseApp = useAppStore((state) => state.chooseApp);
   const cancelAppChoice = useAppStore((state) => state.cancelAppChoice);
+  const theme = useAppStore((state) => state.settings.theme);
 
   if (!pendingAppChoices || pendingAppChoices.length === 0) return null;
 
-  const choice = pendingAppChoices[0]; // Oldest question first
+  const choice = pendingAppChoices[0];
   const next = describePendingTask(choice.pendingTask);
+  const themeClass = theme === 'dark' ? 'theme-dark' : 'theme-light';
 
   return (
-    <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 backdrop-blur-sm">
+    <div className={`${themeClass} fixed inset-0 z-[9998] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm`}>
       <div
         role="dialog"
         aria-label="Choose an application"
-        className="bg-[#121214] border border-blue-500/30 w-full max-w-md rounded-2xl p-6 shadow-2xl flex flex-col text-white"
+        className="ch-glass-strong border border-[var(--border-strong)] w-full max-w-md rounded-[var(--radius-xl)] p-6 shadow-2xl flex flex-col text-[var(--text-primary)]"
       >
-        <div className="flex items-center space-x-3 text-blue-400 mb-3">
-          <AppWindow size={26} />
-          <h2 className="text-xl font-bold tracking-wide">Which one?</h2>
+        <div className="flex items-center space-x-3 text-[var(--accent-indigo)] mb-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-indigo-soft)]">
+            <AppWindow size={20} />
+          </span>
+          <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+            Which one?
+          </h2>
         </div>
-        <p className="text-sm text-stone-300 mb-1 leading-relaxed">{choice.message}</p>
-        {next && <p className="text-xs text-stone-400 mb-3">{next}</p>}
-        {choice.error && <p className="text-sm text-red-300 mb-3">{choice.error}</p>}
+        <p className="text-xs text-[var(--text-secondary)] mb-1 leading-relaxed">
+          {choice.message}
+        </p>
+        {next && <p className="text-[11px] text-[var(--text-muted)] mb-3">{next}</p>}
+        {choice.error && (
+          <p className="text-xs text-[var(--status-danger)] mb-3">{choice.error}</p>
+        )}
 
         <ul className="flex flex-col gap-2 mb-4 max-h-72 overflow-y-auto">
           {choice.candidates.map((candidate, index) => (
             <li key={candidate.id}>
               <button
+                type="button"
                 disabled={choice.resolving}
                 onClick={() => chooseApp(choice.choiceId, candidate.id)}
-                className="w-full text-left rounded-lg border border-stone-800 bg-black/40 hover:border-blue-500/60 hover:bg-blue-500/10 px-3 py-2 transition-colors disabled:opacity-50"
+                className="w-full text-left rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] hover:border-[var(--accent-indigo)] hover:bg-[var(--accent-indigo-soft)] px-3.5 py-2.5 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                <span className="block text-sm font-semibold text-stone-100">
+                <span className="block text-xs font-semibold text-[var(--text-primary)]">
                   {index + 1}. {candidate.displayName}
                 </span>
-                <span className="block text-[11px] text-stone-400 break-all">
+                <span className="block text-[11px] text-[var(--text-muted)] break-all">
                   {[candidate.publisher, location(candidate)].filter(Boolean).join(' · ')}
                 </span>
               </button>
@@ -58,11 +68,12 @@ export default function AppChoiceModal() {
 
         <div className="flex justify-end">
           <button
+            type="button"
             disabled={choice.resolving}
             onClick={() => cancelAppChoice(choice.choiceId)}
-            className="flex items-center px-4 py-2 rounded-lg bg-stone-800 hover:bg-stone-700 text-stone-200 font-semibold transition-colors duration-200 disabled:opacity-50"
+            className="app-pill flex items-center px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-50 cursor-pointer"
           >
-            <X size={16} className="mr-2" /> {choice.resolving ? 'Opening…' : 'Cancel'}
+            <X size={14} className="mr-1.5" /> {choice.resolving ? 'Opening…' : 'Cancel'}
           </button>
         </div>
       </div>

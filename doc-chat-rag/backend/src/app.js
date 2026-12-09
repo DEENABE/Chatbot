@@ -11,6 +11,7 @@ import { historyRouter } from './routes/history.js';
 import { documentsRouter } from './routes/documents.js';
 import { workspaceRouter } from './routes/workspaces.js';
 import { authRouter } from './routes/auth.js';
+import { orgDataRouter } from './routes/orgData.js';
 import { memoryRouter } from './routes/memory.js';
 import { statsRouter } from './routes/stats.js';
 import { backupRouter } from './routes/backups.js';
@@ -105,7 +106,7 @@ app.use(
     callback(null, {
       origin: allowed,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id'],
+      allowedHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'X-Chunk-Sha256'],
       credentials: true,
     });
   }),
@@ -134,6 +135,7 @@ app.get('/api/health', (_request, response) =>
 // Core auth, license, audit & admin operational endpoints stay accessible even if a license expires
 // so administrators can always sign in, verify audit trails, back up data, and install a renewed license.
 app.use('/api/auth', authRouter);
+app.use('/api/org-data', requireLicense('chat'), askLimiter, orgDataRouter); // organization HR records (orgdata/); off unless orgdata.json exists
 app.use('/api/license', licenseRouter);
 app.use('/api/audit', auditRouter);
 app.use('/api/backups', backupRouter);

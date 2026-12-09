@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Day Finder</title>
+<meta name="claude:search" content="A chat-style day-of-week finder: type any date from year 1 to 9999 and it answers the exact weekday, shown as a tear-off calendar leaf with the month grid. Ask how and it explains the maths step by step with Zeller's congruence, a count of days since 1 January of year 1, or stepping from today. Also called a weekday calculator or perpetual calendar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE everyday learning tool: exact, friendly, shows its working
+   IDEA a tear-off desk calendar whose back page carries the worked sum
+   PICTURE the chat itself: every answer is a calendar leaf with its month grid, every "how?" a worked sum
+   COLOUR white paper, near-black ink, calendar red for headers, Sundays and the answer; soft grey rules sheet
+   TYPE Barlow Condensed for numerals and headings + Barlow for text
+   LAYOUT red band with title and today's leaf; chat wide beside a rules sheet; phones: chat first, rules below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121316);--ink:light-dark(#17181b,#eceef2);--mute:light-dark(#585d66,#a6abb4);--line:light-dark(#dfe2e7,#30333a);--panel:light-dark(#f2f3f5,#1b1d22);--red:light-dark(#c81e33,#ff7380);--band:light-dark(#d7263d,#9e1426)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.top{background:var(--band);color:#fff;padding-block:22px}
+.top .in{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center}
+h1{font:700 clamp(38px,6vw,52px)/1.05 'Barlow Condensed',sans-serif;letter-spacing:-.01em;margin:0}
+.top p{margin:6px 0 0;max-width:62ch;font-size:17px}
+.leaf{background:#fff;color:#17181b;border-radius:10px;overflow:hidden;text-align:center;box-shadow:0 1px 0 rgba(0,0,0,.08),0 8px 18px -10px rgba(0,0,0,.5);width:112px}
+.lh{position:relative;background:#d7263d;color:#fff;font:600 15px/1 'Barlow Condensed',sans-serif;padding:17px 6px 7px;white-space:nowrap}
+.lh::before,.lh::after{content:"";position:absolute;top:5px;width:8px;height:8px;border-radius:50%;background:rgba(0,0,0,.35)}
+.lh::before{left:28%}
+.lh::after{right:28%}
+.ld{font:700 54px/1 'Barlow Condensed',sans-serif;padding-top:8px}
+.lw{font:600 16px/1 'Barlow Condensed',sans-serif;padding:4px 4px 12px}
+.lw.sun{color:#c81e33}
+.top .lh{background:#17181b}
+.main{padding-block:24px 40px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start}
+.chat{display:flex;flex-direction:column;height:clamp(520px,calc(100svh - 190px),900px);border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--bg)}
+.log{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:14px;position:relative;scroll-behavior:smooth;overscroll-behavior:contain}
+.msg{border-radius:16px;padding:12px 16px;max-width:min(660px,100%)}
+.msg p{margin:0 0 6px}
+.msg p:last-child{margin-bottom:0}
+.me{align-self:flex-end;background:var(--ink);color:var(--bg);border-bottom-right-radius:4px;max-width:min(520px,88%);overflow-wrap:anywhere}
+.bot{align-self:flex-start;background:var(--panel);border-bottom-left-radius:4px;width:100%}
+.ans{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center}
+.say{font-size:21px;line-height:1.3;font-weight:500}
+.say b{font-weight:700}
+.note{font-size:15px;color:var(--mute)}
+.mg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;margin-top:14px;max-width:330px;text-align:center;font-variant-numeric:tabular-nums}
+.mg b{font-size:13px;font-weight:600;color:var(--mute);padding-bottom:2px}
+.mg span{font-size:14px;padding:4px 0;border-radius:8px}
+.mg .sun{color:var(--red)}
+.mg .hit{background:#d7263d;color:#fff;font-weight:700}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{flex:none;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:500 16px Barlow,sans-serif;cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--ink)}
+.chip.go{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+input[type=date].chip{padding:0 12px}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.compose{border-top:1px solid var(--line);padding:12px;display:grid;gap:10px}
+.sugg{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.sugg::-webkit-scrollbar{display:none}
+form{display:flex;gap:8px}
+#q{flex:1;min-height:50px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:16px Barlow,sans-serif}
+#q:focus{border-color:var(--ink);outline:none}
+.send{min-height:50px;padding:0 24px;border:0;border-radius:12px;background:#d7263d;color:#fff;font:600 17px Barlow,sans-serif;cursor:pointer}
+.ex h4{font:700 24px/1.1 'Barlow Condensed',sans-serif;margin:0 0 6px}
+.fx{font:19px/1.4 'Cambria Math','STIX Two Math','Times New Roman',serif;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0;overflow-x:auto;white-space:nowrap}
+.steps{margin:12px 0 0;padding-left:24px}
+.steps li{margin-bottom:12px;padding-left:4px}
+.steps li::marker{font-weight:700;color:var(--red)}
+.scroll{overflow-x:auto;margin-top:8px}
+.calc{border-collapse:collapse;width:100%;font-size:15px;background:var(--bg)}
+.calc td{padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.calc td:first-child{white-space:nowrap;font:16px 'Cambria Math','Times New Roman',serif}
+.calc td:last-child{text-align:right;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.calc .sum td{border-top:2px solid var(--ink);border-bottom:0}
+.hrow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px;max-width:460px}
+.hrow span{border:1px solid var(--line);background:var(--bg);border-radius:8px;text-align:center;padding:5px 0 6px;font-size:13px}
+.hrow b{display:block;font:700 19px/1.1 'Barlow Condensed',sans-serif}
+.hrow .on{background:#d7263d;border-color:#d7263d;color:#fff}
+.why{margin:6px 0 0;padding-left:20px;font-size:15px;color:var(--mute)}
+.why li{margin-bottom:4px}
+.n{white-space:nowrap;font-variant-numeric:tabular-nums}
+.rules{background:var(--panel);border-radius:16px;padding:22px 22px 24px}
+.rules h2{font:700 30px/1.05 'Barlow Condensed',sans-serif;margin:0 0 4px}
+.rules h3{font:700 20px/1.15 'Barlow Condensed',sans-serif;margin:20px 0 4px}
+.rules p{margin:0;font-size:15.5px}
+.rules .fx{font-size:16px}
+.ly{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 8px}
+.ly span{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 4px;text-align:center;font-size:13px;color:var(--mute)}
+.ly b{display:block;font:700 19px/1.1 'Barlow Condensed',sans-serif;color:var(--ink)}
+@keyframes drop{from{transform:translateY(-12px) rotate(-4deg);opacity:0}}
+.bot .leaf{animation:drop .45s cubic-bezier(.2,.8,.3,1.2)}
+@media(prefers-reduced-motion:reduce){.bot .leaf{animation:none}.log{scroll-behavior:auto}}
+@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.top{padding-block:16px}.top .in{gap:14px}.top p{font-size:15.5px}.leaf{width:90px}.ld{font-size:40px}.main{padding-top:14px}.chat{height:calc(100svh - 120px);min-height:480px;border-radius:12px}.log{padding:12px}.msg{padding:11px 13px}.ans{gap:12px}.say{font-size:18px}.fx{font-size:17px}.send{padding:0 16px}.calc td{padding:6px}}
+</style>
+</head>
+<body>
+<header class="top band">
+  <div class="in">
+    <div>
+      <h1>Day finder</h1>
+      <p>Type any date and get its exact weekday, worked out with whole-number arithmetic. Then ask <b>how?</b> to see the maths, step by step.</p>
+    </div>
+    <div class="leaf" aria-label="Today"><div class="lh">Today</div><div class="ld" id="tdD"></div><div class="lw" id="tdW"></div></div>
+  </div>
+</header>
+
+<main class="band main">
+  <div class="in grid">
+    <section class="chat" aria-label="Chat">
+      <div class="log" id="log" aria-live="polite"></div>
+      <div class="compose">
+        <div class="sugg" id="sugg">
+          <label class="sr" for="pick">Pick a date</label>
+          <input class="chip" id="pick" type="date" min="0001-01-01" max="9999-12-31" title="Pick a date">
+        </div>
+        <form id="f" autocomplete="off">
+          <label class="sr" for="q">Ask about a date</label>
+          <input id="q" type="text" placeholder="e.g. 26 January 1950, 25/12/2030, how?" enterkeyhint="send">
+          <button class="send" type="submit">Ask</button>
+        </form>
+      </div>
+    </section>
+
+    <aside class="rules" aria-label="How the answers are worked out">
+      <h2>The rules behind every answer</h2>
+      <p>No lookup tables or estimates: every weekday comes from counting days exactly, and each answer is checked by three separate methods.</p>
+      <h3>Only the remainder matters</h3>
+      <p>Weekdays repeat every 7 days, so dates a whole number of weeks apart share a weekday. Every method ends with “divide by 7 and keep the remainder”, written <i>mod 7</i>.</p>
+      <h3>Each year moves the weekday on</h3>
+      <p>365 = 52 × 7 + <b>1</b>. A date falls one weekday later the next year, or two later when a 29 February comes in between.</p>
+      <h3>Leap years</h3>
+      <p>A year divisible by 4 is a leap year, except century years, which must also be divisible by 400.</p>
+      <div class="ly"><span><b>2024</b>leap</span><span><b>2000</b>leap</span><span><b>1900</b>not leap</span><span><b>2100</b>not leap</span></div>
+      <p id="lyNow"></p>
+      <h3>Zeller’s congruence</h3>
+      <div class="fx"><i>h</i> = ( <i>q</i> + ⌊13(<i>m</i>+1)/5⌋ + <i>K</i> + ⌊<i>K</i>/4⌋ + ⌊<i>J</i>/4⌋ + 5<i>J</i> ) mod 7</div>
+      <p><i>q</i> is the day, <i>m</i> the month (March = 3 to December = 12; January and February are 13 and 14 of the previous year), <i>K</i> the year within its century and <i>J</i> the century. ⌊ ⌋ means round down.</p>
+      <div class="hrow" id="zRow"></div>
+      <h3>Very old dates</h3>
+      <p>Dates before 15 October 1582 use the Gregorian calendar run backwards. Records from that time used the Julian calendar, and some countries kept it longer (Britain and its colonies until 1752), so an old document can show a different date for the same day.</p>
+    </aside>
+  </div>
+</main>
+
+<script>
+{
+/*CORE*/
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const SHORT=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const ML=[31,28,31,30,31,30,31,31,30,31,30,31];
+const fl=Math.floor;
+const mod=(a,k)=>((a%k)+k)%k;
+const isLeap=y=>(y%4===0&&y%100!==0)||y%400===0;
+const mlen=(y,m)=>m===2&&isLeap(y)?29:ML[m-1];
+const before=y=>365*(y-1)+fl((y-1)/4)-fl((y-1)/100)+fl((y-1)/400);
+const doy=(y,m,d)=>{let s=d;for(let i=1;i<m;i++)s+=mlen(y,i);return s};
+const dnum=(y,m,d)=>before(y)+doy(y,m,d);
+const wday=(y,m,d)=>mod(dnum(y,m,d),7);
+const fromN=N=>{let y=Math.max(1,fl(N/365.2425));while(before(y+1)<N)y++;while(y>1&&before(y)>=N)y--;let r=N-before(y),m=1;while(r>mlen(y,m)){r-=mlen(y,m);m++}return{y,m,d:r}};
+const zeller=(y,m,d)=>{const mm=m<3?m+12:m,yy=m<3?y-1:y,K=yy%100,J=fl(yy/100),t=[d,fl(13*(mm+1)/5),K,fl(K/4),fl(J/4),5*J],S=t.reduce((a,b)=>a+b,0);return{mm,yy,K,J,t,S,h:S%7}};
+const zDay=h=>(h+6)%7;
+const jsDay=(y,m,d)=>{const t=new Date(Date.UTC(2000,0,1));t.setUTCFullYear(y,m-1,d);return t.getUTCDay()};
+const nd=new Date();
+const TODAY={y:nd.getFullYear(),m:nd.getMonth()+1,d:nd.getDate()};
+const MON={jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+const MRX='(jan(?:uary)?|feb(?:ruary)?|febuary|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const leapWhy=y=>y%4?`${y} ÷ 4 leaves a remainder of ${y%4}, so it is not a leap year.`:y%100?`${y} is divisible by 4 and is not a century year, so it is a leap year.`:y%400?`${y} is a century year not divisible by 400, so it is not a leap year.`:`${y} is divisible by 400, so it is a leap year.`;
+function chk(y,m,d,f){
+  if(!(y>=1&&y<=9999))return{err:`I can work with years 1 to 9999, and ${y} is outside that.`};
+  if(!(m>=1&&m<=12))return{err:`${m} isn’t a month number. Months run from 1 to 12.`};
+  const L=mlen(y,m);
+  if(!(d>=1&&d<=L)){
+    if(m===2&&d===29)return{err:`There is no 29 February in ${y}: ${leapWhy(y)}`};
+    return{err:`${MONTHS[m-1]} ${y} has only ${L} days, so day ${d} doesn’t exist.`};
+  }
+  return{y,m,d,f};
+}
+const yearOf=(s,f)=>{if(s.length===2){const v=+s,y=v<50?2000+v:1900+v;f.two=s;return y}return +s};
+function parse(raw,rel){
+  const t=' '+raw.toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g,'$1').replace(/\b(?:ad|ce|year) ?(\d{1,2})\b/g,(_,x)=>x.padStart(3,'0')).replace(/,/g,' ').replace(/\s+/g,' ').trim()+' ';
+  const f={};let r;
+  const yAny=()=>{const k=t.match(/\b(\d{3,})\b/);if(k)return +k[1];if(/\bnext year\b/.test(t))return TODAY.y+1;if(/\blast year\b/.test(t))return TODAY.y-1;f.implied=1;return TODAY.y};
+  if(r=t.match(/\b(\d{3,})[-\/.](\d{1,2})[-\/.](\d{1,2})\b/))return chk(+r[1],+r[2],+r[3],f);
+  if(r=t.match(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](\d+)\b/)){
+    let a=+r[1],b=+r[2];f.num=a<=12&&b<=12&&a!==b;
+    if(b>12&&a<=12){[a,b]=[b,a];f.mdy=1}
+    return chk(yearOf(r[3],f),b,a,f);
+  }
+  if(r=t.match(new RegExp('\\b(\\d{1,2}) (?:of )?'+MRX+'\\.?(?: (\\d+))?\\b')))return chk(r[3]!=null?yearOf(r[3],f):yAny(),MON[r[2].slice(0,3)],+r[1],f);
+  if(r=t.match(new RegExp('\\b'+MRX+'\\.? (\\d{1,2})\\b(?: (\\d+)\\b)?')))return chk(r[3]!=null?yearOf(r[3],f):yAny(),MON[r[1].slice(0,3)],+r[2],f);
+  if(r=t.match(/\b(\d{1,2})[\/-](\d{1,2})\b/)){
+    let a=+r[1],b=+r[2];f.num=a<=12&&b<=12&&a!==b;
+    if(b>12&&a<=12){[a,b]=[b,a];f.mdy=1}
+    return chk(yAny(),b,a,f);
+  }
+  if(rel){
+    const off=/day after tomorrow/.test(t)?2:/day before yesterday/.test(t)?-2:/\btomorrow\b/.test(t)?1:/\byesterday\b/.test(t)?-1:/\btoday\b/.test(t)?0:null;
+    if(off!==null){const p=fromN(dnum(TODAY.y,TODAY.m,TODAY.d)+off);return{...p,f:{rel:1}}}
+  }
+  return null;
+}
+/*END CORE*/
+
+const $=id=>document.getElementById(id);
+const log=$('log');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const n=x=>x.toLocaleString('en-US');
+const dec=x=>Number.isInteger(x)?String(x):String(+x.toFixed(2));
+const neg=x=>x<0?'−'+n(-x):n(x);
+const long=p=>`${p.d} ${MONTHS[p.m-1]} ${p.y}`;
+const FX=`<div class="fx"><i>h</i> = ( <i>q</i> + ⌊13(<i>m</i>+1)/5⌋ + <i>K</i> + ⌊<i>K</i>/4⌋ + ⌊<i>J</i>/4⌋ + 5<i>J</i> ) mod 7</div>`;
+const row=(keys,lab,hi)=>`<div class="hrow">${keys.map(k=>`<span class="${k===hi?'on':''}"><b>${k}</b>${SHORT[lab(k)]}</span>`).join('')}</div>`;
+const state={inputs:[],cur:null,shown:[]};
+
+function grid(y,m,d){
+  const s=wday(y,m,1),L=mlen(y,m);
+  let c='SMTWTFS'.split('').map((x,i)=>`<b class="${i?'':'sun'}">${x}</b>`).join('');
+  for(let i=0;i<s;i++)c+='<span></span>';
+  for(let i=1;i<=L;i++)c+=`<span class="${(s+i-1)%7===0?'sun':''}${i===d?' hit':''}">${i}</span>`;
+  return `<div class="mg" aria-label="${MONTHS[m-1]} ${y}">${c}</div>`;
+}
+function acts(p){
+  const L={z:['How?','How? Show me Zeller’s formula'],c:['Count the days','Show it by counting days'],t:['Step from today','Step from today']};
+  const left=['z','c','t'].filter(k=>!state.shown.includes(k));
+  return `<div class="acts">${left.map((k,i)=>`<button class="chip${i?'':' go'}" type="button" data-d="${p.y},${p.m},${p.d}" data-say="${L[k][1]}">${k==='z'&&state.shown.length?'Zeller’s formula':L[k][0]}</button>`).join('')}</div>`;
+}
+function answer(p){
+  const {y,m,d,f}=p,w=wday(y,m,d),z=zeller(y,m,d),ok=zDay(z.h)===w&&jsDay(y,m,d)===w;
+  const g=dnum(y,m,d)-dnum(TODAY.y,TODAY.m,TODAY.d);
+  const verb=g<0?'was':g>0?'will be':'is';
+  const when=g===0?'That’s today.':g===1?'That’s tomorrow.':g===-1?'That was yesterday.':g>0?`That’s <span class="n">${n(g)} days</span> from today.`:`That was <span class="n">${n(-g)} days</span> ago.`;
+  const notes=[];
+  if(f.implied)notes.push(`No year given, so I used this year, ${y}.`);
+  if(f.two)notes.push(`Two-digit year “${f.two}” read as ${y}. For the year ${+f.two} itself, write “AD ${+f.two}”.`);
+  if(f.mdy)notes.push('Read as month/day/year, since a number above 12 can’t be a month.');
+  else if(f.num)notes.push('Read as day/month/year.');
+  if(dnum(y,m,d)<dnum(1582,10,15))notes.push('This is before the Gregorian calendar began (15 October 1582), so it is the Gregorian calendar run backwards. A record from that time would show the Julian date.');
+  return `<div class="ans"><div class="leaf"><div class="lh">${MONTHS[m-1].slice(0,3)} ${y}</div><div class="ld">${d}</div><div class="lw${w?'':' sun'}">${DAYS[w]}</div></div>
+  <div><p class="say">${long(p)} ${verb} a <b>${DAYS[w]}</b>.</p><p>${when}</p>${notes.map(x=>`<p class="note">${x}</p>`).join('')}
+  <p class="note">${ok?'✓ Checked three ways: Zeller’s formula, a full day count and the browser’s own calendar all agree.':'The methods disagree on this date, so treat this answer with care.'}</p></div></div>${grid(y,m,d)}`;
+}
+function exZ(p){
+  const {y,m,d}=p,z=zeller(y,m,d),[q,a,K,b,c,e]=z.t,w=zDay(z.h);
+  const mtxt=m<3?`<i>m</i> = <b>${z.mm}</b>, because Zeller counts ${MONTHS[m-1]} as month ${z.mm} of the previous year, so the year used is <b>${z.yy}</b> (this puts 29 February at the very end of a year, so leap years need no special case)`:`<i>m</i> = <b>${z.mm}</b> (${MONTHS[m-1]})`;
+  return `<h4>Method 1: Zeller’s congruence</h4><p>A formula that turns any Gregorian date into a number from 0 to 6.</p>${FX}
+  <ol class="steps">
+  <li><b>Set the variables.</b> <i>q</i> = <b>${d}</b> (the day). ${mtxt}. Splitting the year ${z.yy}: <i>K</i> = <b>${z.K}</b> (its last two digits) and <i>J</i> = <b>${z.J}</b> (the century).</li>
+  <li><b>Work out each term.</b> ⌊x⌋ means round down to a whole number.
+  <div class="scroll"><table class="calc"><tbody>
+  <tr><td><i>q</i></td><td>the day</td><td>${q}</td></tr>
+  <tr><td>⌊13(<i>m</i>+1)/5⌋</td><td>⌊13 × ${z.mm+1} / 5⌋ = ⌊${13*(z.mm+1)} / 5⌋ = ⌊${dec(13*(z.mm+1)/5)}⌋</td><td>${a}</td></tr>
+  <tr><td><i>K</i></td><td>year within the century</td><td>${K}</td></tr>
+  <tr><td>⌊<i>K</i>/4⌋</td><td>⌊${K} / 4⌋ = ⌊${dec(K/4)}⌋</td><td>${b}</td></tr>
+  <tr><td>⌊<i>J</i>/4⌋</td><td>⌊${z.J} / 4⌋ = ⌊${dec(z.J/4)}⌋</td><td>${c}</td></tr>
+  <tr><td>5<i>J</i></td><td>5 × ${z.J}</td><td>${n(e)}</td></tr>
+  <tr class="sum"><td>Total</td><td>${q} + ${a} + ${K} + ${b} + ${c} + ${e}</td><td>${n(z.S)}</td></tr>
+  </tbody></table></div></li>
+  <li><b>Divide by 7 and keep the remainder.</b> <span class="n">${n(z.S)} = 7 × ${n(fl(z.S/7))} + <b>${z.h}</b></span>, so <i>h</i> = <b>${z.h}</b>.</li>
+  <li><b>Read <i>h</i> from Zeller’s table</b>, which starts at Saturday: <i>h</i> = ${z.h} is <b>${DAYS[w]}</b>.${row([0,1,2,3,4,5,6],zDay,z.h)}</li>
+  </ol>
+  <p><b>Why each term is there</b></p>
+  <ul class="why">
+  <li>⌊13(<i>m</i>+1)/5⌋ adds the days left over after whole weeks in the months already passed. It grows by 3 after a 31-day month (31 = 4 × 7 + 3) and by 2 after a 30-day month (30 = 4 × 7 + 2).</li>
+  <li><i>K</i>: each year moves the weekday on by 1, since 365 = 52 × 7 + 1.</li>
+  <li>⌊<i>K</i>/4⌋: each leap day so far this century adds one more step.</li>
+  <li>5<i>J</i>: a century has 36,524 days = 7 × 5,217 + 5, so each century moves the weekday on by 5.</li>
+  <li>⌊<i>J</i>/4⌋: every 400 years the century leap day comes back (2000 was a leap year, 1900 was not).</li>
+  </ul>`;
+}
+function exC(p){
+  const {y,m,d}=p,Y=y-1,a=365*Y,l4=fl(Y/4),l1=fl(Y/100),l4h=fl(Y/400),B=before(y),D=doy(y,m,d),N=B+D,r=N%7;
+  const ms=[];for(let i=1;i<m;i++)ms.push(mlen(y,i));
+  const into=m>1?`${ms.join(' + ')} (${MONTHS[0]}${m>2?' to '+MONTHS[m-2]:''}) + ${d} (in ${MONTHS[m-1]}) = <b>${D}</b>.`:`${d}, since it is in January.`;
+  const feb=m>2?` February counts ${mlen(y,2)} days: ${leapWhy(y)}`:'';
+  return `<h4>Method 2: Count every day since 1 January, year 1</h4><p>Run the Gregorian calendar back to its start, where 1 January of year 1 was a Monday. Call that day 1, count up to the date, then divide by 7.</p>
+  <ol class="steps">
+  <li><b>Whole years before ${y}:</b> ${n(Y)}. Ordinary days: <span class="n">365 × ${n(Y)} = ${n(a)}</span>. Leap days: <span class="n">⌊${Y}/4⌋ − ⌊${Y}/100⌋ + ⌊${Y}/400⌋</span> = <span class="n">${l4} − ${l1} + ${l4h} = ${n(l4-l1+l4h)}</span>. Together: <b class="n">${n(B)}</b> days.</li>
+  <li><b>Days into ${y}:</b> ${into}${feb}</li>
+  <li><b>Day number:</b> <span class="n"><i>N</i> = ${n(B)} + ${D} = <b>${n(N)}</b></span>.</li>
+  <li><b>Divide by 7:</b> <span class="n">${n(N)} = 7 × ${n(fl(N/7))} + <b>${r}</b></span>. The whole weeks change nothing, so only the remainder counts.</li>
+  <li><b>Read the remainder.</b> Day 1 was a Monday, so remainder 1 is Monday, 2 is Tuesday and so on, with 0 for Sunday: ${r} is <b>${DAYS[r]}</b>.${row([1,2,3,4,5,6,0],k=>k,r)}</li>
+  </ol>`;
+}
+function exT(p){
+  const {y,m,d}=p,T=TODAY,NT=dnum(T.y,T.m,T.d),N=dnum(y,m,d),g=N-NT,tw=wday(T.y,T.m,T.d),A=Math.abs(g),r=A%7,s=g>0?1:-1;
+  const head=`<h4>Method 3: Step from today</h4><p>If you know what day today is, you only need the gap. Every 7 days the weekday comes round again, so only the gap’s remainder after dividing by 7 matters.</p>`;
+  if(!g)return head+`<p>${long(p)} is today, a <b>${DAYS[tw]}</b>. The gap is 0 days, so there is nothing to step.</p>`;
+  const walk=[DAYS[tw]];for(let i=1;i<=r;i++)walk.push(DAYS[mod(tw+s*i,7)]);
+  return head+`<ol class="steps">
+  <li><b>Today</b> is ${long(T)}, a <b>${DAYS[tw]}</b>.</li>
+  <li><b>The gap:</b> with the day numbers from method 2, <span class="n">${n(N)} − ${n(NT)} = ${neg(g)}</span>, so the date is ${n(A)} day${A===1?'':'s'} ${g>0?'ahead':'back'}.</li>
+  <li><b>Divide by 7:</b> <span class="n">${n(A)} = 7 × ${n(fl(A/7))} + <b>${r}</b></span>. The whole weeks land on the same weekday, leaving ${r} day${r===1?'':'s'} to step.</li>
+  <li><b>Step ${r} ${g>0?'forward':'back'}:</b> ${r?walk.map((x,i)=>i===r?`<b>${x}</b>`:x).join(' → '):`no steps, so it stays <b>${DAYS[tw]}</b>`}.</li>
+  </ol>`;
+}
+function push(cls,html){const el=document.createElement('div');el.className='msg '+cls;el.innerHTML=html;log.appendChild(el);return el}
+function explain(k){state.shown.push(k);const p=state.cur;push('bot ex',(k==='z'?exZ:k==='c'?exC:exT)(p)+acts(p))}
+const EXPL=/\b(how|why|explain|explanation|prove|proof|maths?|mathematically|formula|zeller|steps?|method|calculated?|calculation|work(?:ed)? (?:it )?out|show|count(?:ing)?|another|other)\b/;
+function pick(t){
+  if(/zeller|formula|congruence/.test(t))return 'z';
+  if(/count/.test(t))return 'c';
+  if(/today|step/.test(t))return 't';
+  const s=state.shown,o=['z','c','t'];
+  return o.find(k=>!s.includes(k))||o[(o.indexOf(s[s.length-1])+1)%3];
+}
+const HELP=`<p>Ask me about any date from year 1 to 9999. I understand <b>25 December 2030</b>, <b>Dec 25, 2030</b>, <b>25/12/2030</b> (day/month/year), <b>2030-12-25</b>, <b>25 December</b> (this year), <b>today</b>, <b>tomorrow</b> and <b>yesterday</b>.</p><p>After an answer, ask <b>how?</b> and I’ll show the maths. Ask again for another method.</p>`;
+function run(it){
+  const text=String(it.t||'').trim();if(!text)return null;
+  state.inputs.push(it);
+  if(it.d){const [y,m,d]=it.d.split(',').map(Number);const c=state.cur;if(!c||c.y!==y||c.m!==m||c.d!==d){state.cur={y,m,d,f:{}};state.shown=[]}}
+  const u=push('me','');u.textContent=text;
+  const t=text.toLowerCase(),ex=EXPL.test(t),p=it.d?null:parse(text,!ex);
+  if(p&&p.err)push('bot',`<p>${esc(p.err)}</p>`);
+  else if(p){state.cur=p;state.shown=[];push('bot',answer(p)+(ex?'':acts(p)));if(ex)explain(pick(t))}
+  else if(ex){if(state.cur)explain(pick(t));else push('bot','<p>Give me a date first, then ask how. For example: <b>25 December 2030</b>.</p>')}
+  else if(/^\W*(hi|hello|hey|help|hai)\b/.test(t))push('bot',HELP);
+  else push('bot',`<p>I couldn’t find a date in that.</p>`+HELP);
+  return u;
+}
+function go(it){const u=run(it);if(u)log.scrollTo({top:u.offsetTop-12})}
+
+$('tdD').textContent=TODAY.d;
+$('tdW').textContent=DAYS[wday(TODAY.y,TODAY.m,TODAY.d)];
+document.querySelector('.top .lh').textContent=`${MONTHS[TODAY.m-1].slice(0,3)} ${TODAY.y}`;
+$('lyNow').textContent=`This year: ${leapWhy(TODAY.y)}`;
+$('zRow').outerHTML=row([0,1,2,3,4,5,6],zDay,-1);
+const tries=['today','29 February 2028','1 January 2000','26 January 1950','4 July 1776','1 January 1'];
+$('sugg').insertAdjacentHTML('beforeend',tries.map(x=>`<button class="chip" type="button" data-say="${x}">${x[0].toUpperCase()+x.slice(1)}</button>`).join(''));
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(!b)return;go({t:b.dataset.say,d:b.dataset.d||''})});
+$('f').addEventListener('submit',e=>{e.preventDefault();const v=$('q').value;$('q').value='';go({t:v})});
+$('pick').addEventListener('change',e=>{const k=/^(\d{4,})-(\d\d)-(\d\d)$/.exec(e.target.value);if(k)go({t:`${+k[3]} ${MONTHS[+k[2]-1]} ${+k[1]}`})});
+
+function start(data){
+  const saved=Array.isArray(data&&data.inputs)?data.inputs:[];
+  if(saved.length)saved.forEach(run);else{run({t:'What day is 25 December?'});run({t:'How?'})}
+  log.scrollTop=0;
+}
+window.claude?.hot?.snapshot?.(()=>({inputs:state.inputs}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

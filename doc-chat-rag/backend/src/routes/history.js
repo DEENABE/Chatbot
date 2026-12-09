@@ -92,6 +92,35 @@ historyRouter.delete('/', async (request, response, next) => {
   }
 });
 
+// Self-learning rules derived from live thumbs up / down feedback. Registered before the
+// '/:conversationId' routes so "learning" is never matched as a conversation id.
+historyRouter.get('/learning', (request, response, next) => {
+  try {
+    const rules = listLearningRules(request.userId, { limit: 50 });
+    response.json({ rules, totalLessons: rules.length });
+  } catch (error) {
+    next(error);
+  }
+});
+
+historyRouter.delete('/learning/:ruleId', (request, response, next) => {
+  try {
+    deleteLearningRule(messageIdFrom(request.params.ruleId), request.userId);
+    response.json({ ok: true });
+  } catch (error) {
+    clientError(error, response, next);
+  }
+});
+
+historyRouter.delete('/learning', (request, response, next) => {
+  try {
+    clearLearningRules(request.userId);
+    response.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Delete a conversation
 historyRouter.delete(
   '/:conversationId',
@@ -227,12 +256,18 @@ historyRouter.put('/messages/:messageId/feedback', (request, response, next) => 
       rating,
       comment,
     });
-    const learned = learnFromFeedback({
-      userId: request.userId,
-      messageId,
-      rating: saved,
-      comment,
-    });
+    // Learning is best-effort: a failure here must never lose the rating itself.
+    let learned = { learnedSummary: null, totalLessons: null };
+    try {
+      learned = learnFromFeedback({
+        userId: request.userId,
+        messageId,
+        rating: saved,
+        comment,
+      });
+    } catch (error) {
+      console.warn('[history] feedback learning skipped:', error.message);
+    }
     response.json({
       rating: saved,
       learnedSummary: learned.learnedSummary,
@@ -240,34 +275,6 @@ historyRouter.put('/messages/:messageId/feedback', (request, response, next) => 
     });
   } catch (error) {
     clientError(error, response, next);
-  }
-});
-
-// Self-learning rules derived from live feedback
-historyRouter.get('/learning', (request, response, next) => {
-  try {
-    const rules = listLearningRules(request.userId, { limit: 50 });
-    response.json({ rules, totalLessons: rules.length });
-  } catch (error) {
-    next(error);
-  }
-});
-
-historyRouter.delete('/learning/:ruleId', (request, response, next) => {
-  try {
-    deleteLearningRule(messageIdFrom(request.params.ruleId), request.userId);
-    response.json({ ok: true });
-  } catch (error) {
-    clientError(error, response, next);
-  }
-});
-
-historyRouter.delete('/learning', (request, response, next) => {
-  try {
-    clearLearningRules(request.userId);
-    response.json({ ok: true });
-  } catch (error) {
-    next(error);
   }
 });
 

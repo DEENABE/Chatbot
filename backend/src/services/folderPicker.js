@@ -29,6 +29,7 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(
 `;
 
 let active = null;
+let activeOwner = null;
 
 function powershellPath() {
   const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
@@ -39,10 +40,21 @@ export function chooseFolderNative({
   timeoutMs = 5 * 60 * 1000,
   spawnImpl = spawn,
   platform = process.platform,
+  userId = null,
 } = {}) {
   if (platform !== 'win32') return Promise.resolve({ cancelled: true, unsupported: true });
-  // Only one dialog at a time; a second click waits for the open one.
-  if (active) return active;
+  // Only one dialog at a time; never share an active dialog's result across different users.
+  if (active) {
+    if (userId && activeOwner && userId !== activeOwner) {
+      return Promise.resolve({
+        cancelled: true,
+        busy: true,
+        error: 'Another folder selection dialog is already open.',
+      });
+    }
+    return active;
+  }
+  activeOwner = userId || null;
   active = new Promise((resolve) => {
     const encoded = Buffer.from(SCRIPT, 'utf16le').toString('base64');
     let out = '';
@@ -84,6 +96,7 @@ export function chooseFolderNative({
     });
   }).finally(() => {
     active = null;
+    activeOwner = null;
   });
   return active;
 }

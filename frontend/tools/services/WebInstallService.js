@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -86,16 +87,57 @@ const PRIVATE_V4 = [
   /^198\.1[89]\./,
   /^2(2[4-9]|[3-5]\d)\./,
 ];
-const privateAddress = (address) => {
-  const a = String(address).toLowerCase();
-  if (net.isIPv4(a)) return PRIVATE_V4.some((r) => r.test(a));
-  const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return PRIVATE_V4.some((r) => r.test(mapped[1]));
-  return a === '::' || a === '::1' || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith('ff');
+const expandIpv6 = (raw) => {
+  const addr = String(raw || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!addr.includes(':')) return null;
+  let normalized = addr;
+  const v4Tail = normalized.match(/:(\d+\.\d+\.\d+\.\d+)$/);
+  if (v4Tail) {
+    const parts = v4Tail[1].split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = ((parts[0] << 8) | parts[1]).toString(16);
+    const lo = ((parts[2] << 8) | parts[3]).toString(16);
+    normalized = normalized.slice(0, -v4Tail[1].length) + `${hi}:${lo}`;
+  }
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - (left.length + right.length);
+  if (missing < 0 || (halves.length === 1 && missing !== 0)) return null;
+  const full = [...left, ...Array(missing).fill('0'), ...right];
+  if (full.length !== 8 || full.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return full.map((g) => parseInt(g, 16));
 };
 
-/** https, default port, a real public DNS name that is not a download aggregator. Throws UNSAFE_URL. */
-export async function assertPublicUrl(raw, resolve = dns.lookup) {
+const privateAddress = (address) => {
+  const a = String(address || '').toLowerCase().trim();
+  if (net.isIPv4(a)) return PRIVATE_V4.some((r) => r.test(a));
+  const groups = expandIpv6(a);
+  if (!groups) return true;
+  if (groups.every((g) => g === 0)) return true; // ::
+  if (groups.slice(0, 7).every((g) => g === 0) && groups[7] === 1) return true; // ::1
+  if (groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && (groups[5] === 0xffff || groups[5] === 0)) {
+    const v4 = `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
+    return PRIVATE_V4.some((r) => r.test(v4));
+  }
+  if (groups[0] === 0x0064 && groups[1] === 0xff9b) {
+    const v4 = `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
+    return PRIVATE_V4.some((r) => r.test(v4));
+  }
+  if (groups[0] === 0x2002) {
+    const v4 = `${groups[1] >> 8}.${groups[1] & 0xff}.${groups[2] >> 8}.${groups[2] & 0xff}`;
+    return PRIVATE_V4.some((r) => r.test(v4));
+  }
+  if ((groups[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+  if ((groups[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((groups[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local
+  if ((groups[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  if (groups[0] === 0x2001 && groups[1] === 0x0db8) return true; // documentation
+  return false;
+};
+
+async function resolvePublicUrl(raw, resolve = dns.lookup) {
   let url;
   try {
     url = new URL(String(raw));
@@ -120,6 +162,15 @@ export async function assertPublicUrl(raw, resolve = dns.lookup) {
   const records = await resolve(host, { all: true }).catch(() => []);
   if (!records.length || records.some((r) => privateAddress(r.address ?? r)))
     throw failure('UNSAFE_URL', `${host} does not resolve to a public internet address.`);
+  const first = records[0];
+  const address = typeof first === 'string' ? first : first.address;
+  const family = typeof first === 'object' && first.family ? first.family : net.isIP(address) || 4;
+  return { url, address, family };
+}
+
+/** https, default port, a real public DNS name that is not a download aggregator. Throws UNSAFE_URL. */
+export async function assertPublicUrl(raw, resolve = dns.lookup) {
+  const { url } = await resolvePublicUrl(raw, resolve);
   return url;
 }
 
@@ -197,7 +248,11 @@ export function runInstaller(file, metadata = {}) {
 async function readLimited(response, limit) {
   const chunks = [];
   let size = 0;
-  for await (const chunk of Readable.fromWeb(response.body)) {
+  const iterable =
+    response.body && typeof response.body[Symbol.asyncIterator] === 'function'
+      ? response.body
+      : Readable.fromWeb(response.body);
+  for await (const chunk of iterable) {
     size += chunk.length;
     if (size > limit) break;
     chunks.push(chunk);
@@ -211,26 +266,64 @@ const HEADERS = {
   accept: 'text/html,application/xhtml+xml,application/octet-stream;q=0.9,*/*;q=0.5',
 };
 
-/** GET with manual redirects: every hop is validated before it is requested. */
+function pinnedHttpsGet(url, pinned, signal) {
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = https.request(
+      {
+        protocol: url.protocol,
+        hostname: url.hostname,
+        port: url.port ? Number(url.port) : 443,
+        path: `${url.pathname}${url.search}`,
+        method: 'GET',
+        headers: { ...HEADERS, host: url.host },
+        servername: url.hostname,
+        lookup: (_host, opts, cb) => {
+          const callback = typeof opts === 'function' ? opts : cb;
+          if (opts && typeof opts === 'object' && opts.all) {
+            callback(null, [{ address: pinned.address, family: pinned.family }]);
+          } else {
+            callback(null, pinned.address, pinned.family);
+          }
+        },
+        signal,
+      },
+      (res) => {
+        const status = res.statusCode || 0;
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers || {})) {
+          if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : String(v));
+        }
+        resolvePromise({
+          status,
+          ok: status >= 200 && status < 300,
+          headers,
+          body: res,
+        });
+      },
+    );
+    req.on('error', rejectPromise);
+    req.end();
+  });
+}
+
+/** GET with manual redirects: every hop is validated and pinned to its validated public IP before connecting. */
 async function fetchValidated(url, { resolve, timeout = 20_000 } = {}) {
-  let current = await assertPublicUrl(url, resolve);
+  let target = await resolvePublicUrl(url, resolve);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     checkCancellation();
-    const response = await fetch(current, {
-      redirect: 'manual',
-      headers: HEADERS,
-      signal: AbortSignal.any([
-        ...(executionContext.getStore()?.signal ? [executionContext.getStore().signal] : []),
-        AbortSignal.timeout(timeout),
-      ]),
-    });
+    const signal = AbortSignal.any([
+      ...(executionContext.getStore()?.signal ? [executionContext.getStore().signal] : []),
+      AbortSignal.timeout(timeout),
+    ]);
+    const response = await pinnedHttpsGet(target.url, target, signal);
     if ([301, 302, 303, 307, 308].includes(response.status)) {
+      response.body?.resume?.();
       const next = response.headers.get('location');
       if (!next) throw failure('DOWNLOAD_FAILED', 'Redirect without a target.');
-      current = await assertPublicUrl(new URL(next, current).href, resolve);
+      target = await resolvePublicUrl(new URL(next, target.url).href, resolve);
       continue;
     }
-    return { response, url: current };
+    return { response, url: target.url };
   }
   throw failure('DOWNLOAD_FAILED', 'Too many redirects.');
 }
@@ -274,7 +367,10 @@ export async function downloadInstaller(url, directory, options = {}) {
   const file = path.join(directory, base);
   const hash = crypto.createHash('sha256');
   let size = 0;
-  const source = Readable.fromWeb(response.body);
+  const source =
+    response.body && typeof response.body.pipe === 'function'
+      ? response.body
+      : Readable.fromWeb(response.body);
   source.on('data', (chunk) => {
     size += chunk.length;
     hash.update(chunk);

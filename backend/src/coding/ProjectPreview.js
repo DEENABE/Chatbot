@@ -42,6 +42,8 @@ export async function startProjectPreview({ root, files, entryPath, port = 0 }, 
   const server = http.createServer(async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('X-Frame-Options', 'DENY');
+    response.setHeader('Referrer-Policy', 'no-referrer');
     const reject = (code) => {
       response.writeHead(code);
       response.end(http.STATUS_CODES[code]);
@@ -75,9 +77,14 @@ export async function startProjectPreview({ root, files, entryPath, port = 0 }, 
             'base64',
           )
         : Buffer.from((await files.read({ path: file }, { signal })).content);
+      const csp =
+        type === 'image/svg+xml'
+          ? "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+          : "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
       response.writeHead(200, {
         'Content-Type': type + (type.startsWith('text/') ? '; charset=utf-8' : ''),
         'Content-Length': data.length,
+        'Content-Security-Policy': csp,
       });
       response.end(request.method === 'HEAD' ? undefined : data);
     } catch (error) {

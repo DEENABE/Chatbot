@@ -196,6 +196,147 @@ export function getOrchestrationConfig() {
       maxRecords: parseInt10('ORCHESTRATOR_TELEMETRY_MAX', 200, 10, 5000),
       log: parseFlag('ORCHESTRATOR_LOG', true),
     },
+    routing: getRoutingConfig(),
+  };
+}
+
+/**
+ * Query-based dynamic model routing (orchestration/routingPolicy.js). Every value is read live from process.env.
+ *
+ *   QUERY_ROUTING_ENABLED=true|false     [true]   off = the previous workflow engine decides alone
+ *   ROUTER_FAST_MAX / ROUTER_SMART_MAX / ROUTER_MULTI_MAX   [30 / 60 / 80]   0-100 score thresholds
+ *   ROUTER_FEATURE_WEIGHTS               JSON, e.g. {"reasoningDepth":20,"subtasks":15,...} (re-normalised to 100)
+ *   ROUTER_POLICY_OVERRIDES              JSON, e.g. {"advanced_math":{"models":["reasoning_model"],"maxMode":"MULTI"}}
+ *   ROUTER_PRIMARY_MODEL / ROUTER_TECHNICAL_MODEL / ROUTER_REASONING_MODEL / ROUTER_LIGHT_MODEL
+ *                                        comma lists of Ollama tags per role (first installed one wins)
+ *   ROUTER_SMART_VERIFY=auto|off|always  [auto]   independent check in SMART mode
+ *   ROUTER_MULTI_MODELS=2 / ROUTER_EXPERT_MODELS=3   generation models per mode (EXPERT is capped at 3)
+ *   ROUTER_SPECIALIST_KEEP_ALIVE         [2m]     keep_alive for specialists loaded only for one request
+ *   ROUTER_UNLOAD_SPECIALISTS=auto|on|off [auto]  unload specialists after a multi-model answer (auto: GPU < 8 GB)
+ *   ROUTER_MAX_LARGE_CONCURRENT          [1]      large models (>= ROUTER_LARGE_MODEL_GB) running at the same time
+ *   ROUTER_LARGE_MODEL_GB                [9]
+ *   ROUTER_<ROLE>_TIMEOUT_SECONDS / ROUTER_<ROLE>_NUM_CTX   per-role call timeout and context (ROLE = PRIMARY, …)
+ */
+export const ROUTING_ROLE_DEFAULTS = Object.freeze({
+  primary_model: Object.freeze({
+    env: 'ROUTER_PRIMARY_MODEL',
+    tags: ['hf.co/bartowski/Qwen_Qwen3.5-9B-GGUF:Q5_K_M', 'qwen3.5:9b'],
+    family: /(?:^|[/_-])qwen3\.5[:_-]/i,
+    label: 'Qwen3.5 9B',
+    priority: 1,
+    timeoutSeconds: 240,
+    numCtx: 8192,
+    temperature: 0.3,
+    tasks: ['conversation', 'intent understanding', 'explanations (English/Tamil)', 'general coding', 'main answer', 'final synthesis'],
+  }),
+  technical_model: Object.freeze({
+    env: 'ROUTER_TECHNICAL_MODEL',
+    tags: ['hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M', 'qwen3:14b'],
+    family: /(?:^|[/_-])qwen3[:-]14b/i,
+    label: 'Qwen3 14B',
+    priority: 2,
+    timeoutSeconds: 360,
+    numCtx: 8192,
+    temperature: 0.3,
+    tasks: ['technical analysis', 'architecture design', 'complex instructions', 'alternative reasoning', 'design review'],
+  }),
+  reasoning_model: Object.freeze({
+    env: 'ROUTER_REASONING_MODEL',
+    tags: ['hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M', 'deepseek-r1:14b'],
+    family: /(?:^|[/_-])deepseek-r1/i,
+    label: 'DeepSeek R1 14B',
+    priority: 3,
+    timeoutSeconds: 480,
+    numCtx: 8192,
+    temperature: 0.2,
+    tasks: ['complex reasoning', 'advanced mathematics', 'logical analysis', 'multi-step problems', 'independent verification'],
+  }),
+  light_model: Object.freeze({
+    env: 'ROUTER_LIGHT_MODEL',
+    tags: ['hf.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF:Q5_K_M', 'phi4-mini'],
+    family: /(?:^|[/_-])phi-?4-mini|gemma-?4/i,
+    label: 'Phi-4 mini',
+    priority: 4,
+    timeoutSeconds: 120,
+    numCtx: 4096,
+    temperature: 0.1,
+    tasks: ['classification', 'text extraction', 'short summaries', 'simple structured tasks'],
+  }),
+});
+
+/**
+ * Embedding models (never used for chat generation). The active one is EMBEDDING_MODEL (config.embeddingModel);
+ * documents and queries of one index always use the same model (see services/vectorService.js).
+ *   EMBEDDING_PRIMARY_MODEL      [embeddinggemma:latest]    document embeddings, RAG, semantic memory
+ *   EMBEDDING_ALTERNATIVE_MODEL  [nomic-embed-text:latest]  alternative backend, benchmarking, separate collections
+ */
+export const EMBEDDING_ROLE_DEFAULTS = Object.freeze({
+  embedding_primary: Object.freeze({
+    env: 'EMBEDDING_PRIMARY_MODEL',
+    tag: 'embeddinggemma:latest',
+    label: 'EmbeddingGemma',
+    priority: 1,
+    tasks: ['document embeddings', 'RAG retrieval', 'semantic memory', 'knowledge-base search'],
+  }),
+  embedding_alternative: Object.freeze({
+    env: 'EMBEDDING_ALTERNATIVE_MODEL',
+    tag: 'nomic-embed-text:latest',
+    label: 'Nomic Embed Text',
+    priority: 2,
+    tasks: ['alternative embedding backend', 'benchmarking', 'separate collections'],
+  }),
+});
+
+const parseJsonEnv = (name) => {
+  const raw = process.env[name];
+  if (!raw || !String(raw).trim()) return null;
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch {
+    return null;
+  }
+};
+
+export function getRoutingConfig() {
+  const fastMax = parseInt10('ROUTER_FAST_MAX', 30, 0, 98);
+  const smartMax = Math.max(fastMax + 1, parseInt10('ROUTER_SMART_MAX', 60, 1, 99));
+  const multiMax = Math.max(smartMax + 1, parseInt10('ROUTER_MULTI_MAX', 80, 2, 99));
+  const roles = {};
+  for (const [role, def] of Object.entries(ROUTING_ROLE_DEFAULTS)) {
+    const key = role.replace(/_model$/, '').toUpperCase();
+    const configured = String(process.env[def.env] || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    roles[role] = {
+      ...def,
+      tags: configured.length ? configured : [...def.tags],
+      timeoutMs: parseNum(`ROUTER_${key}_TIMEOUT_SECONDS`, def.timeoutSeconds, 10, 3600) * 1000,
+      numCtx: parseInt10(`ROUTER_${key}_NUM_CTX`, def.numCtx, 1024, 131072),
+    };
+  }
+  return {
+    enabled: parseFlag('QUERY_ROUTING_ENABLED', true),
+    thresholds: { fastMax, smartMax, multiMax },
+    weights: parseJsonEnv('ROUTER_FEATURE_WEIGHTS'),
+    policyOverrides: parseJsonEnv('ROUTER_POLICY_OVERRIDES'),
+    classifier: parseMode('ROUTER_CLASSIFIER', ['rules', 'custom'], 'rules'),
+    smartVerification: parseMode('ROUTER_SMART_VERIFY', ['auto', 'off', 'always'], 'auto'),
+    modelsPerMode: {
+      FAST: 1,
+      SMART: 1,
+      MULTI: parseInt10('ROUTER_MULTI_MODELS', 2, 2, 2),
+      EXPERT: parseInt10('ROUTER_EXPERT_MODELS', 3, 2, 3),
+    },
+    roles,
+    specialistKeepAlive: String(process.env.ROUTER_SPECIALIST_KEEP_ALIVE || '2m').trim() || '2m',
+    unloadSpecialists: parseMode('ROUTER_UNLOAD_SPECIALISTS', ['auto', 'on', 'off'], 'auto'),
+    maxLargeConcurrent: parseInt10('ROUTER_MAX_LARGE_CONCURRENT', 1, 1, 4),
+    largeModelBytes: parseNum('ROUTER_LARGE_MODEL_GB', 9, 1, 256) * 1024 ** 3,
+    embeddings: Object.fromEntries(
+      Object.entries(EMBEDDING_ROLE_DEFAULTS).map(([role, def]) => [role, { ...def, tag: String(process.env[def.env] || '').trim() || def.tag }]),
+    ),
   };
 }
 

@@ -32,31 +32,31 @@ export default class ErrorBoundary extends React.Component {
         className={
           isInline
             ? 'flex h-full w-full items-center justify-center p-6'
-            : 'flex h-screen w-screen items-center justify-center bg-[#0e111c] p-6 text-[#f1f3f9]'
+            : 'flex h-screen w-screen items-center justify-center bg-[var(--bg-surface)] p-6 text-[var(--text-primary)]'
         }
       >
-        <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#151927] p-6 text-left text-[#f1f3f9] shadow-2xl">
-          <h2 className="text-sm font-bold tracking-wide text-rose-400">
+        <div className="ch-card w-full max-w-md rounded-[var(--radius-xl)] p-6 text-left">
+          <h2 className="text-sm font-bold tracking-wide text-[var(--status-danger)]">
             Display error recovered
           </h2>
-          <p className="mt-2 text-xs leading-5 text-[#cbd2e1]">
+          <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
             A rendering error occurred. Your chats and data are safe.
           </p>
-          <pre className="mt-3 max-h-28 overflow-auto rounded-xl bg-black/30 p-2.5 text-[11px] text-rose-300 whitespace-pre-wrap break-words">
+          <pre className="mt-3 max-h-28 overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-subtle)] p-2.5 text-[11px] text-[var(--status-danger)] whitespace-pre-wrap break-words">
             {message}
           </pre>
           <div className="mt-4 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={this.handleReset}
-              className="rounded-xl border border-white/15 px-3 py-1.5 text-xs font-semibold text-[#f1f3f9] hover:bg-white/10 cursor-pointer"
+              className="app-pill rounded-xl px-3 py-1.5 text-xs font-semibold cursor-pointer"
             >
               Try again
             </button>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-xl bg-[#4f6ef7] px-3 py-1.5 text-xs font-semibold text-white hover:brightness-110 cursor-pointer"
+              className="rounded-xl bg-[var(--accent-indigo)] px-3 py-1.5 text-xs font-semibold text-white keep-white hover:brightness-110 cursor-pointer"
             >
               Reload app
             </button>

@@ -1,0 +1,121 @@
+{
+  "enabled": true,
+  "disableSelfRegistration": true,
+  "loginHint": "Sign in with your employee ID and company password.",
+
+  "connections": {
+    "hrms": {
+      "client": "mssql",
+      "host": "hrms-db.company.local",
+      "port": 1433,
+      "database": "HRMS",
+      "user": "chatbot_ro",
+      "passwordEnv": "ORG_HRMS_PASSWORD",
+      "encrypt": true,
+      "trustServerCertificate": false,
+      "timeoutMs": 8000,
+      "pool": { "max": 10 }
+    },
+    "attendance": {
+      "client": "mysql",
+      "host": "biometric-db.company.local",
+      "port": 3306,
+      "database": "attendance",
+      "user": "chatbot_ro",
+      "passwordEnv": "ORG_ATTENDANCE_PASSWORD"
+    },
+    "payroll": {
+      "client": "oracle",
+      "host": "payroll-db.company.local",
+      "port": 1521,
+      "serviceName": "PAYROLL",
+      "user": "CHATBOT_RO",
+      "passwordEnv": "ORG_PAYROLL_PASSWORD"
+    },
+    "health": {
+      "client": "postgres",
+      "host": "ohc-db.company.local",
+      "port": 5432,
+      "database": "occupational_health",
+      "user": "chatbot_ro",
+      "passwordEnv": "ORG_HEALTH_PASSWORD",
+      "ssl": { "rejectUnauthorized": true }
+    }
+  },
+
+  "auth": {
+    "connection": "hrms",
+    "lookupSql": "SELECT e.emp_code AS employee_id, e.login_name AS username, e.full_name AS name, d.dept_name AS department, e.role_code AS role, e.designation, e.official_email AS email, l.pwd_hash AS password_hash, l.pwd_salt AS password_salt, e.status AS active FROM hr.employees e JOIN hr.departments d ON d.dept_id = e.dept_id JOIN hr.user_logins l ON l.emp_id = e.emp_id WHERE e.login_name = :login OR e.emp_code = :login",
+    "profileSql": "SELECT e.emp_code AS employee_id, e.full_name AS name, d.dept_name AS department, e.role_code AS role, e.designation, e.official_email AS email, e.status AS active FROM hr.employees e JOIN hr.departments d ON d.dept_id = e.dept_id WHERE e.emp_code = :employeeId",
+    "password": { "scheme": "bcrypt" },
+    "recheckMinutes": 30
+  },
+
+  "roles": {
+    "map": {
+      "EMP": "employee",
+      "MGR": "manager",
+      "HR": "hr",
+      "HRMED": "hr_medical",
+      "ADMIN": "admin"
+    },
+    "default": "employee",
+    "chatbotAdminRoles": []
+  },
+
+  "relations": {
+    "team": {
+      "connection": "hrms",
+      "sql": "SELECT 1 AS ok FROM hr.employees t JOIN hr.employees m ON m.emp_id = t.manager_emp_id WHERE t.emp_code = :targetEmployeeId AND m.emp_code = :viewerEmployeeId"
+    },
+    "department": {
+      "connection": "hrms",
+      "sql": "SELECT 1 AS ok FROM hr.employees t JOIN hr.employees v ON v.dept_id = t.dept_id WHERE t.emp_code = :targetEmployeeId AND v.emp_code = :viewerEmployeeId"
+    }
+  },
+
+  "datasets": {
+    "attendance": {
+      "label": "Attendance",
+      "connection": "attendance",
+      "sql": "SELECT a.att_date AS date, a.in_time, a.out_time, a.worked_hours, a.status FROM attendance a WHERE a.emp_code = :employeeId AND a.att_date BETWEEN :fromDate AND :toDate ORDER BY a.att_date LIMIT 400",
+      "summarySql": "SELECT SUM(status = 'P') AS present_days, SUM(status = 'A') AS absent_days, SUM(status = 'L') AS leave_days, SUM(late_minutes > 0) AS late_days FROM attendance WHERE emp_code = :employeeId AND att_date BETWEEN :fromDate AND :toDate",
+      "defaultPeriod": "thisMonth",
+      "cacheSeconds": 60,
+      "maxRows": 400,
+      "displayRows": 31,
+      "access": { "employee": "self", "manager": "team", "hr": "all", "admin": "all", "hr_medical": "self" }
+    },
+    "payslip": {
+      "label": "Salary slip",
+      "connection": "payroll",
+      "sql": "SELECT TO_CHAR(p.pay_month, 'Mon YYYY') AS month, p.basic_pay, p.hra, p.other_allowances, p.gross_pay, p.pf_deduction, p.tax_deduction, p.net_pay FROM payroll.payslips p WHERE p.emp_code = :employeeId AND p.pay_month BETWEEN TRUNC(TO_DATE(:fromDate, 'YYYY-MM-DD'), 'MM') AND TO_DATE(:toDate, 'YYYY-MM-DD') ORDER BY p.pay_month DESC FETCH FIRST 24 ROWS ONLY",
+      "defaultPeriod": "lastMonth",
+      "cacheSeconds": 3600,
+      "access": { "employee": "self", "manager": "self", "hr": "all", "admin": "self", "hr_medical": "self" }
+    },
+    "hr_profile": {
+      "label": "HR information",
+      "connection": "hrms",
+      "sql": "SELECT e.emp_code AS employee_id, e.full_name AS name, e.designation, d.dept_name AS department, m.full_name AS reporting_manager, e.date_of_joining, e.employment_type, e.work_location, e.official_email FROM hr.employees e JOIN hr.departments d ON d.dept_id = e.dept_id LEFT JOIN hr.employees m ON m.emp_id = e.manager_emp_id WHERE e.emp_code = :employeeId",
+      "cacheSeconds": 600,
+      "access": { "employee": "self", "manager": "team", "hr": "all", "admin": "all", "hr_medical": "self" }
+    },
+    "biodata": {
+      "label": "Bio data",
+      "connection": "hrms",
+      "sql": "SELECT full_name AS name, date_of_birth, gender, blood_group, marital_status, personal_mobile, personal_email, current_address, permanent_address, emergency_contact_name, emergency_contact_phone FROM hr.employee_personal WHERE emp_code = :employeeId",
+      "cacheSeconds": 600,
+      "access": { "employee": "self", "manager": "self", "hr": "all", "admin": "self", "hr_medical": "self" }
+    },
+    "medical": {
+      "label": "Medical records",
+      "connection": "health",
+      "sql": "SELECT r.visit_date, r.record_type, r.provider, r.diagnosis_summary, r.fitness_status FROM medical_records r WHERE r.emp_code = :employeeId AND r.visit_date BETWEEN :fromDate AND :toDate ORDER BY r.visit_date DESC LIMIT 100",
+      "defaultPeriod": "all",
+      "sensitive": true,
+      "cacheSeconds": 0,
+      "access": { "employee": "self", "manager": "self", "hr": "self", "admin": "self", "hr_medical": "all" }
+    }
+  }
+}

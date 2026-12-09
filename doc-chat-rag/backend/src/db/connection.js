@@ -7,6 +7,7 @@ import { migrateMemory } from '../memory/migrations.js';
 import { migrateDocuments } from './documentMigrations.js';
 import { migrateAudit } from './auditMigration.js';
 import { migratePromptGenerator } from './promptGeneratorMigrations.js';
+import { migrateOrgData } from './orgDataMigrations.js';
 
 const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.sql');
 
@@ -25,6 +26,7 @@ export function getDb() {
   migrateMemory(dbInstance);
   migrateAudit(dbInstance);
   migratePromptGenerator(dbInstance);
+  migrateOrgData(dbInstance);
 
   return dbInstance;
 }

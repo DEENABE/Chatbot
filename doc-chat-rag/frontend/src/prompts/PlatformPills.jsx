@@ -2,8 +2,8 @@ import React from 'react';
 import { PLATFORMS } from './promptEngine.js';
 
 /**
- * Shared row of 6 platform selector pills matching both reference screenshots:
- * HAL GPT | ChatGPT | Gemini | Google AI Studio | Claude | Microsoft Copilot
+ * Shared row of 5 platform selector pills:
+ * ChatGPT | Gemini | Google AI Studio | Claude | Microsoft Copilot
  */
 export default function PlatformPills({ selectedId, onSelect }) {
   return (

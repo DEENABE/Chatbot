@@ -6,7 +6,7 @@
  */
 
 import { Router } from 'express';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { executionRequestSignal } from '../orchestrator/requestSignal.js';
 import { getDefaultToolExecutionSystem } from '../toolExecution/index.js';
 
@@ -15,8 +15,9 @@ export const rpcRouter = Router();
 /**
  * POST /api/rpc
  * Standard JSON-RPC 2.0 endpoint supporting single requests, notifications, and batch arrays.
+ * Restricted to Admin accounts because RPC invokes host-level tool pipelines.
  */
-rpcRouter.post('/', requireAuth, async (request, response) => {
+rpcRouter.post('/', requireAuth, requireAdmin, async (request, response) => {
   const { dispatcher } = getDefaultToolExecutionSystem();
   const signal = executionRequestSignal(request, response);
 
@@ -25,7 +26,8 @@ rpcRouter.post('/', requireAuth, async (request, response) => {
     userId: request.userId,
     scope: `backend:${request.userId}`,
     authenticated: true,
-    origin: request.headers['x-chanakya-origin'] === 'operator' ? 'operator' : 'model',
+    // Never trust a client-controlled header to escalate to operator origin.
+    origin: 'model',
     modelRoute: 'windows',
     signal,
   });
@@ -40,7 +42,7 @@ rpcRouter.post('/', requireAuth, async (request, response) => {
  * POST /api/rpc/confirm
  * Human confirmation endpoint for operations that returned CONFIRMATION_REQUIRED.
  */
-rpcRouter.post('/confirm', requireAuth, async (request, response) => {
+rpcRouter.post('/confirm', requireAuth, requireAdmin, async (request, response) => {
   const { confirmationId, id = 1, method, params } = request.body || {};
   if (typeof confirmationId !== 'string' || !confirmationId.trim()) {
     return response.status(400).json({ error: 'confirmationId is required.' });
@@ -48,8 +50,11 @@ rpcRouter.post('/confirm', requireAuth, async (request, response) => {
 
   const { dispatcher, approvalManager } = getDefaultToolExecutionSystem();
   const record = approvalManager.getRecord(confirmationId);
-  const targetMethod = method || record?.tool;
-  const targetParams = params !== undefined ? params : record?.params;
+  if (!record || (record.userId && record.userId !== request.userId)) {
+    return response.status(404).json({ error: 'Confirmation record not found.' });
+  }
+  const targetMethod = method || record.tool;
+  const targetParams = params !== undefined ? params : record.params;
 
   if (!targetMethod) {
     return response.status(404).json({ error: 'Confirmation record not found.' });
@@ -83,7 +88,7 @@ rpcRouter.post('/confirm', requireAuth, async (request, response) => {
 
 /**
  * POST /api/rpc/cancel
- * Cancel an active JSON-RPC tool execution by requestId.
+ * Cancel an active JSON-RPC tool execution owned by the calling user.
  */
 rpcRouter.post('/cancel', requireAuth, (request, response) => {
   const { requestId } = request.body || {};
@@ -91,7 +96,7 @@ rpcRouter.post('/cancel', requireAuth, (request, response) => {
     return response.status(400).json({ error: 'requestId is required.' });
   }
   const { dispatcher } = getDefaultToolExecutionSystem();
-  const cancelled = dispatcher.cancelRequest(requestId);
+  const cancelled = dispatcher.cancelRequest(requestId, request.userId);
   return response.status(200).json({ cancelled, requestId });
 });
 
@@ -122,13 +127,13 @@ rpcRouter.get('/tools', requireAuth, (request, response) => {
 
 /**
  * GET /api/rpc/metrics
- * Inspect live dispatch metrics and recent redacted execution logs.
+ * Inspect live dispatch metrics and recent redacted execution logs (Admin only).
  */
-rpcRouter.get('/metrics', requireAuth, (_request, response) => {
+rpcRouter.get('/metrics', requireAuth, requireAdmin, (_request, response) => {
   const { metrics, logger } = getDefaultToolExecutionSystem();
   return response.status(200).json({
     metrics: metrics.snapshot(),
-    recentLogs: logger.getRecentEntries({ limit: 50 }),
+    recentLogs: logger.getRecentEntries({ limit: 50, includeInternal: false }),
   });
 });
 
@@ -136,7 +141,7 @@ rpcRouter.get('/metrics', requireAuth, (_request, response) => {
  * POST /api/rpc/mcp
  * Standard MCP JSON-RPC 2.0 endpoint routed through the central MCPBridge & PermissionEngine.
  */
-rpcRouter.post('/mcp', requireAuth, async (request, response) => {
+rpcRouter.post('/mcp', requireAuth, requireAdmin, async (request, response) => {
   const { mcpBridge } = getDefaultToolExecutionSystem();
   const signal = executionRequestSignal(request, response);
   const result = await mcpBridge.handleMcpServerMessage(request.body, {
@@ -154,9 +159,9 @@ rpcRouter.post('/mcp', requireAuth, async (request, response) => {
 
 /**
  * GET /api/rpc/mcp/servers
- * Inspect registered MCP servers and their connection statuses.
+ * Inspect registered MCP servers and their connection statuses (Admin only).
  */
-rpcRouter.get('/mcp/servers', requireAuth, (_request, response) => {
+rpcRouter.get('/mcp/servers', requireAuth, requireAdmin, (_request, response) => {
   const { mcpBridge } = getDefaultToolExecutionSystem();
   return response.status(200).json({
     servers: mcpBridge.listServerStatuses(),

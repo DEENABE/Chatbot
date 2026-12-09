@@ -63,5 +63,8 @@ export function migratePromptGenerator(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_prompt_history_userId_created
       ON prompt_history(userId, createdAt DESC);
+
+    UPDATE prompt_templates SET platform = 'chatgpt' WHERE lower(platform) = 'hal_gpt';
+    UPDATE prompt_history SET platform = 'chatgpt' WHERE lower(platform) = 'hal_gpt';
   `);
 }

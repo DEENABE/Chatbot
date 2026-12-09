@@ -2,8 +2,17 @@ import { ipcMain } from 'electron';
 
 import * as SessionStore from '../services/SessionStore.js';
 import { isTrustedSender } from '../utils/ipcTrust.js';
+import { getApiClientKey } from '../utils/runtimeEndpoint.js';
 
 export function registerAuthIPCHandlers() {
+  /**
+   * Synchronously deliver the per-launch desktop client secret to the trusted
+   * preload script so it never appears on the renderer OS command line.
+   */
+  ipcMain.on('auth:get-api-client-key', (event) => {
+    event.returnValue = isTrustedSender(event) ? getApiClientKey() : '';
+  });
+
   /**
    * Get Session Token
    */
@@ -29,7 +38,10 @@ export function registerAuthIPCHandlers() {
     if (!isTrustedSender(event)) return false;
 
     try {
-      const { token = null } = payload;
+      const token = payload && typeof payload === 'object' ? payload.token : null;
+      if (token !== null && (typeof token !== 'string' || token.length > 512)) {
+        return false;
+      }
 
       SessionStore.setToken(token);
 

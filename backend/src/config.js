@@ -54,7 +54,8 @@ export const config = {
   codingMaxCorrections: Math.min(6, Math.max(1, Number(process.env.CODING_MAX_CORRECTIONS) || 3)),
   // 'auto' unloads the idle model before switching roles when GPU VRAM is small; 'keep' never unloads.
   codingModelSwap: process.env.CODING_MODEL_SWAP === 'keep' ? 'keep' : 'auto',
-  embeddingModel: process.env.EMBEDDING_MODEL || 'nomic-embed-text',
+  // EmbeddingGemma by default; nomic-embed-text is the alternative (services/embeddingSpace.js keeps their indexes apart).
+  embeddingModel: process.env.EMBEDDING_MODEL || 'embeddinggemma:latest',
   maxFileSize: Number(process.env.MAX_FILE_SIZE_MB || 100) * 1024 * 1024,
   // ZIP/RAR uploads: the archive may be larger; every member still obeys maxFileSize.
   maxArchiveSize: Number(process.env.MAX_ARCHIVE_SIZE_MB || 512) * 1024 * 1024,
@@ -100,7 +101,7 @@ export const config = {
     // well above one model window. Documents have their own, larger cap.
     maxChars: Number(process.env.TRANSLATE_MAX_CHARS || 20_000),
     docMaxChars: Number(process.env.TRANSLATE_DOC_MAX_CHARS || 250_000),
-    chunkTargetChars: Number(process.env.TRANSLATE_CHUNK_CHARS || 650),
+    chunkTargetChars: Number(process.env.TRANSLATE_CHUNK_CHARS || 450),
 
     // Where the IndicTrans2 microservice listens. Same loopback-only
     // posture as ollamaUrl (see the OLLAMA_URL check above this object) —

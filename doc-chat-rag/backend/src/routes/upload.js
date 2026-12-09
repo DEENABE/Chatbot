@@ -27,7 +27,14 @@ import {
 } from '../services/ingestionQueue.js';
 
 const storage = multer.diskStorage({
-  destination: config.uploadDir,
+  destination: async (_request, _file, callback) => {
+    try {
+      await fs.mkdir(config.uploadDir, { recursive: true });
+      callback(null, config.uploadDir);
+    } catch (error) {
+      callback(error);
+    }
+  },
   filename: (_request, file, callback) =>
     callback(null, `${Date.now()}-${randomUUID()}${path.extname(file.originalname).toLowerCase()}`),
 });

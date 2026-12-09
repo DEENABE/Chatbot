@@ -245,10 +245,17 @@ export function registerToolIPCHandlers() {
       return { desktopControl: current.desktopDiagnostics().desktopControl };
     }),
   );
+  const assertPlainObject = (value, label = 'request') => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`Invalid ${label} payload.`);
+    }
+    return value;
+  };
   ipcMain.handle(
     'tool:approve',
-    requireTrustedSender(async (event, request) =>
-      getLedger().execute(
+    requireTrustedSender(async (event, request) => {
+      assertPlainObject(request, 'approval');
+      return getLedger().execute(
         await resolveToolActor(event.sender.id),
         { ...request, tool: '_system', action: 'confirm' },
         event.sender,
@@ -262,8 +269,8 @@ export function registerToolIPCHandlers() {
           origin: getLedger().router?.gate.getRecord(request.params?.confirmationId)?.metadata
             ?.authorization?.origin,
         },
-      ),
-    ),
+      );
+    }),
   );
   ipcMain.handle(
     'tool:app-permission',
@@ -315,6 +322,8 @@ export function registerToolIPCHandlers() {
   ipcMain.handle(
     'tool:request-offline-install',
     requireTrustedSender(async (event, downloadId) => {
+      if (typeof downloadId !== 'string' || !/^[a-f0-9]{16}$/.test(downloadId))
+        throw new Error('Invalid offline installer identifier.');
       const current = getLedger();
       await current.ready;
       const scope = await resolveToolActor(event.sender.id);
@@ -340,28 +349,31 @@ export function registerToolIPCHandlers() {
   // The user's answer to "which application?": a human-only system action, like an approval. The renderer sends ids, never paths.
   ipcMain.handle(
     'tool:choose-app',
-    requireTrustedSender(async (event, request) =>
-      getLedger().execute(
+    requireTrustedSender(async (event, request) => {
+      assertPlainObject(request, 'app choice');
+      return getLedger().execute(
         await resolveToolActor(event.sender.id),
         { ...request, tool: '_system', action: 'chooseApp' },
         event.sender,
         { humanApproved: true, modelRoute: 'windows' },
-      ),
-    ),
+      );
+    }),
   );
   ipcMain.handle(
     'tool:renew-confirmation',
-    requireTrustedSender(async (event, request) =>
-      getLedger().renewConfirmation(
+    requireTrustedSender(async (event, request) => {
+      assertPlainObject(request, 'confirmation renewal');
+      return getLedger().renewConfirmation(
         request.confirmationId,
         request.renewalId,
         await resolveToolActor(event.sender.id),
-      ),
-    ),
+      );
+    }),
   );
   ipcMain.handle(
     'tool:execute',
     requireTrustedSender(async (event, request) => {
+      assertPlainObject(request, 'tool execution');
       const current = getLedger();
       await current.ready;
       const scope = await resolveToolActor(event.sender.id);

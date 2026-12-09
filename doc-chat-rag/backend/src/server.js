@@ -14,6 +14,7 @@ import { logStartupDiagnostics, logDatabaseInitialized } from './lib/storageDiag
 import { getHardwareProfile } from './services/gpuProfile.js';
 import { listLoadedModels } from './services/ollamaService.js';
 import { discoverModels } from './services/modelRouter.js';
+import { getModelRegistry } from './orchestration/modelRegistry.js';
 import { getLicenseStatus } from './services/licenseService.js';
 import { recordAuditEvent } from './services/auditService.js';
 
@@ -103,6 +104,17 @@ const server = app.listen(port, config.host, () => {
         'Hardware discovery is unavailable; conservative CPU-safe settings remain active.',
       ),
     );
+  // Model registry: which installed model serves each routing role (never assumes a model is installed).
+  getModelRegistry()
+    .then(({ models, validation }) => {
+      const roles = models
+        .filter((m) => m.kind === 'generation')
+        .map((m) => `${m.id.replace(/_model$/, '')}=${m.ollamaName ? m.label : 'missing'}`)
+        .join(', ');
+      console.log(`Model routing: ${roles} | embeddings: ${validation.activeEmbedding}${validation.activeEmbeddingInstalled ? '' : ' (not installed)'}`);
+      for (const warning of validation.warnings) console.warn(`[models] ${warning}`);
+    })
+    .catch((error) => console.warn(`[models] Model registry check skipped: ${error.message}`));
 });
 
 server.on('error', (error) => {
@@ -121,6 +133,7 @@ server.on('error', (error) => {
 let shuttingDown = false;
 function shutdown(signal) {
   import('./services/pyWorkerService.js').then((m) => m.pyWorker.shutdown()).catch(() => {});
+  import('./orgdata/drivers.js').then((m) => m.closeAllConnections()).catch(() => {});
   if (shuttingDown) return;
   shuttingDown = true;
   lifecycle(`shutdown signal=${signal}`);

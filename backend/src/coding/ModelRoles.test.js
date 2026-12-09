@@ -79,3 +79,31 @@ test('no tools-capable model means the agent is unavailable', () => {
   assert.equal(roles.mode, 'unavailable');
   assert.equal(roles.coder, null);
 });
+
+test('HuggingFace Q5_K_M tags resolve cleanly for dual-model coding and preferredReasoner=off works', () => {
+  const hfQwen3 = model('hf.co/Qwen/Qwen3-14B-GGUF:Q5_K_M', {
+    parameterSize: '14.8B',
+    family: 'qwen3',
+    capabilities: ['completion', 'tools', 'thinking'],
+  });
+  const hfDeepseek = model('hf.co/bartowski/DeepSeek-R1-Distill-Qwen-14B-GGUF:Q5_K_M', {
+    parameterSize: '14.8B',
+    family: 'qwen2',
+    capabilities: ['completion', 'tools', 'thinking'],
+  });
+  assert.ok(classifyModel(hfQwen3).reasoner > 0);
+  assert.ok(classifyModel(hfDeepseek).reasoner > 0);
+  const dual = resolveModelRoles([hfQwen3, hfDeepseek, embed], {
+    preferredCoder: hfQwen3.id,
+    preferredReasoner: hfDeepseek.id,
+  });
+  assert.equal(dual.mode, 'dual');
+  assert.equal(dual.coder.id, hfQwen3.id);
+  assert.equal(dual.reasoner.id, hfDeepseek.id);
+  const single = resolveModelRoles([hfQwen3, hfDeepseek], {
+    preferredCoder: hfQwen3.id,
+    preferredReasoner: 'off',
+  });
+  assert.equal(single.mode, 'single');
+  assert.equal(single.reasoner, null);
+});

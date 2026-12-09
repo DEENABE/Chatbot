@@ -656,10 +656,15 @@ export function inferencePlanForHardware(
       ? 'cpu'
       : 'auto';
   // When a verified discrete GPU is available (not disabled or CPU-forced), partial layer offload splits
-  // model weights across verified GPU VRAM and usable host RAM (e.g., 14B models on 6 GB VRAM + 24 GB RAM).
+  // model weights across verified GPU VRAM (up to GPU_VRAM_SHARE minus fixed CUDA overhead) and usable host RAM
+  // (which already reserves 12% of total RAM as OS headroom — e.g., 14B Q5_K_M ~10 GB on 6 GB VRAM + 24 GB RAM).
+  const hybridVramBytes = Math.max(
+    gpuModelBudgetBytes,
+    Math.max(0, vramBytes * GPU_VRAM_SHARE - GPU_FIXED_OVERHEAD_BYTES),
+  );
   const hybridModelBudgetBytes =
     vramBytes > 0 && !profile?.detectionDisabled && acceleration.mode !== 'cpu'
-      ? Math.floor(gpuModelBudgetBytes + cpuModelBudgetBytes)
+      ? Math.floor(hybridVramBytes + usable)
       : 0;
   const modelBudgetBytes = Math.max(cpuModelBudgetBytes, gpuModelBudgetBytes, hybridModelBudgetBytes);
   return {

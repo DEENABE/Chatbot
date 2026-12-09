@@ -132,7 +132,19 @@ const SECURITY_PATTERNS = [
   // Credential and secret access.
   /\b(mimikatz|procdump|ntdsutil|cmdkey|vaultcmd)\b/i,
   /\breg(\.exe)?\s+save\s+hk(lm|ey_local_machine)\\(sam|security|system)\b/i,
-  /(\.ssh[\\/]|\bid_(rsa|ed25519|ecdsa)\b|\.aws[\\/]credentials|\.kube[\\/]config|[\\/]login data\b|\bntuser\.dat\b|[\\/]config[\\/]sam\b)/i,
+  /(\.ssh[\\/]|\bid_(rsa|ed25519|ecdsa|dsa)\b|\.aws[\\/]credentials|\.kube[\\/]config|[\\/]login data\b|[\\/]local state\b|\bntuser\.dat\b|[\\/]config[\\/]sam\b|\bdb\.sqlite\b|\bpassword-reset-token\.txt\b|\bconfirmations\.json\b|(?:^|[\\/])\.(?:env|npmrc|pypirc|netrc|git-credentials)\b|\benv:)/i,
+  // PowerShell aliases, file-write cmdlets, and .NET/COM/CIM/WMI execution bypasses.
+  /\b(?:ri|rm|rmdir|icm|saps|spps|kill)\b/i,
+  /\b(?:set|add|out)-(?:content|file)\b/i,
+  /\b(?:copy|move)-item\b/i,
+  /\b(?:sp|ni|si)\b[^\n]*\\(currentversion\\run|winlogon)\b/i,
+  /\[[^\]]*(?:diagnostics\.process|io\.file|io\.directory|net\.webclient|net\.http\.httpclient|net\.sockets\.tcpclient|management\.automation\.powershell|reflection\.assembly|scriptblock)[^\]]*\]/i,
+  /\bnew-object\b[^\n]*(?:comobject|webclient|httpclient|tcpclient|wscript\.shell|shell\.application|schedule\.service)/i,
+  /\binvoke-(?:cim|wmi)method\b/i,
+  /\$executioncontext\b/i,
+  /\badd-type\b[^\n]*-(?:type|member|path)/i,
+  /(^|[;|\n(={]|&&|\|\|)\s*[&.]\s*[$("']/,
+  /\b(powershell|pwsh)(\.exe)?\b[^\n]*\s-(?:c|co|com|command|f|fi|file|e|ec|en|enc|encoded|encodedcommand)\b/i,
 ];
 
 /**
@@ -187,8 +199,12 @@ export function classifyCommand(command) {
     return { level: 'blocked', reason: 'Empty command.' };
   }
 
+  // PowerShell ignores backticks inside names ("I`E`X", "Remove`-Item"), so normalize BEFORE
+  // evaluating BOTH BLOCKED_PATTERNS and SECURITY_PATTERNS, and check both raw and normalized forms.
+  const normalized = cmd.replace(/`/g, '');
+
   for (const pattern of BLOCKED_PATTERNS) {
-    if (pattern.test(cmd)) {
+    if (pattern.test(cmd) || pattern.test(normalized)) {
       return {
         level: 'blocked',
         reason: 'Irreversible or session-disrupting operation — needs a human decision.',
@@ -196,11 +212,8 @@ export function classifyCommand(command) {
     }
   }
 
-  // PowerShell ignores backticks inside names ("I`E`X", "Invoke-Ex`pression"), so strip them before matching; the
-  // original text is still what would run, which is exactly why this normalisation is needed.
-  const normalized = cmd.replace(/`/g, '');
   for (const pattern of SECURITY_PATTERNS) {
-    if (pattern.test(normalized)) {
+    if (pattern.test(cmd) || pattern.test(normalized)) {
       return {
         level: 'blocked',
         reason:
@@ -209,18 +222,17 @@ export function classifyCommand(command) {
     }
   }
 
-  // A command reads only if EVERY statement/pipeline segment is a read-only
-  // verb. Splitting on "|" alone let a statement separator smuggle a mutating
-  // command past the check — "Get-Process; Remove-Item C:\Windows -Recurse"
-  // starts with a read verb and was classified 'read', auto-running the
-  // Remove-Item unattended. PowerShell also accepts "\n" and "&&"/"||" as
-  // statement separators, so all of them have to split the command before
-  // any segment is trusted.
-  const segments = cmd
+  // Subexpressions $(...) / @(...), output redirection (> / >>), or embedded script blocks { ... }
+  // can smuggle arbitrary side effects into read-like commands; never classify them as 'read'.
+  const hasUnsafeReadSyntax = /\$\(|@\(|[<>]|\{[^}]*\b(?:set-|remove-|new-|stop-|start-|invoke-|iex|icm|saps|spps|rm|ri|del|reg|sc|net|cmd|powershell)\b/i.test(
+    normalized,
+  );
+  const segments = normalized
     .split(/[|;\n]|&&|\|\|/)
     .map((s) => s.trim())
     .filter(Boolean);
   const everySegmentReads =
+    !hasUnsafeReadSyntax &&
     segments.length > 0 &&
     segments.every((seg) => READ_ALLOWLIST.some((pattern) => pattern.test(seg)));
   if (everySegmentReads) {

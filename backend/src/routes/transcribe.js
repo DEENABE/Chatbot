@@ -28,6 +28,16 @@ transcribeRouter.post(
     if (!request.file) {
       return response.status(400).json({ error: 'A WAV recording is required.' });
     }
+    const buf = request.file.buffer;
+    if (
+      !Buffer.isBuffer(buf) ||
+      buf.length < 12 ||
+      buf.subarray(0, 4).toString('ascii') !== 'RIFF' ||
+      buf.subarray(8, 12).toString('ascii') !== 'WAVE'
+    ) {
+      return response.status(400).json({ error: 'Invalid audio format. Only WAV recordings are accepted.' });
+    }
+    await fs.mkdir(config.uploadDir, { recursive: true });
     const audioPath = path.join(config.uploadDir, `voice-${randomUUID()}.wav`);
     try {
       await fs.writeFile(audioPath, request.file.buffer);

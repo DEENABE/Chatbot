@@ -32,6 +32,7 @@ export default function PromptGeneratorPanel() {
   const resetStoreOnLogout = usePromptGeneratorStore((s) => s.resetStoreOnLogout);
   const loading = usePromptGeneratorStore((s) => s.loading);
   const loaded = usePromptGeneratorStore((s) => s.loaded);
+  const loadedForUserId = usePromptGeneratorStore((s) => s.loadedForUserId);
   const error = usePromptGeneratorStore((s) => s.error);
   const notice = usePromptGeneratorStore((s) => s.notice);
   const clearMessages = usePromptGeneratorStore((s) => s.clearMessages);
@@ -44,9 +45,10 @@ export default function PromptGeneratorPanel() {
     }
     prevUserIdRef.current = userId;
     if (userId) {
-      fetchState(!loaded);
+      const needsReload = !loaded || (loadedForUserId && loadedForUserId !== userId);
+      fetchState(needsReload, userId);
     }
-  }, [userId, loaded, fetchState, resetStoreOnLogout]);
+  }, [userId, loaded, loadedForUserId, fetchState, resetStoreOnLogout]);
 
   return (
     <div className="pg-root flex h-full min-h-0 w-full flex-col overflow-hidden md:flex-row">

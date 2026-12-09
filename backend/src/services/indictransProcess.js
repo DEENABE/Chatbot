@@ -32,6 +32,7 @@
  * checkout keeps using its .venv exactly as before.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFile, execFileSync } from 'node:child_process';
@@ -41,9 +42,39 @@ import { config } from '../config.js';
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // Same directory this app already uses for db.sqlite/uploads/etc.
 const pidFilePath = path.join(path.dirname(config.dbFile), '.indictrans-service.pid');
+const secretFilePath = path.join(path.dirname(config.dbFile), '.indictrans-secret');
 const logFilePath = path.join(path.dirname(config.dbFile), 'indictrans.log');
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 let ownedChild = null;
+let cachedApiSecret = null;
+
+/**
+ * Shared secret authenticating backend -> IndicTrans2 HTTP calls.
+ * Reused across backend restarts (stored mode 0o600 beside db.sqlite) so a
+ * surviving IndicTrans2 process continues authenticating after `node --watch`.
+ */
+export function getIndicTransApiSecret() {
+  if (process.env.INDICTRANS_API_SECRET) return process.env.INDICTRANS_API_SECRET.trim();
+  if (cachedApiSecret) return cachedApiSecret;
+  try {
+    const existing = fs.readFileSync(secretFilePath, 'utf8').trim();
+    if (/^[a-f0-9]{32,128}$/i.test(existing)) {
+      cachedApiSecret = existing;
+      return cachedApiSecret;
+    }
+  } catch {
+    /* create on first use */
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.mkdirSync(path.dirname(secretFilePath), { recursive: true });
+    fs.writeFileSync(secretFilePath, generated, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    /* non-fatal if storage directory is read-only */
+  }
+  cachedApiSecret = generated;
+  return cachedApiSecret;
+}
 
 export function stopOwnedIndicTrans() {
   const child = ownedChild;
@@ -147,23 +178,40 @@ export function locateTranslatorService({
   return { service: null, checked };
 }
 
-const envFileSetsModelPath = (dir, readFile) => {
+function readEnvFileModelPath(dir, readFile) {
   try {
-    return /^\s*INDICTRANS_MODEL_PATH\s*=\s*\S+/m.test(readFile(path.join(dir, '.env'), 'utf8'));
+    const raw = readFile(path.join(dir, '.env'), 'utf8');
+    const match = raw.match(/^\s*INDICTRANS_MODEL_PATH\s*=\s*(.+?)\s*$/m);
+    if (!match) return null;
+    return match[1].replace(/^['"]|['"]$/g, '').trim() || null;
   } catch {
-    return false;
+    return null;
   }
-};
+}
 
 /** The exact process to start for a located service (pure: nothing is spawned here). */
 export function planTranslatorLaunch(
   service,
-  { serviceUrl = config.translate.serviceUrl, env = process.env, readFile = fs.readFileSync } = {},
+  {
+    serviceUrl = config.translate.serviceUrl,
+    env = process.env,
+    readFile = fs.readFileSync,
+    exists = fs.existsSync,
+  } = {},
 ) {
   const url = new URL(serviceUrl);
   const childEnv = { ...env };
-  // A pack has no .env of the machine it was built on. An explicit setting (environment or the folder's own .env) wins.
-  if (!childEnv.INDICTRANS_MODEL_PATH && !envFileSetsModelPath(service.dir, readFile))
+  // A pack has no .env of the machine it was built on. An explicit setting (environment or the folder's own .env) wins
+  // unless .env points to a stale drive/path that no longer exists while the local modelsDir does.
+  const envFilePath = readEnvFileModelPath(service.dir, readFile);
+  const resolvedEnvPath = envFilePath
+    ? path.isAbsolute(envFilePath)
+      ? envFilePath
+      : path.resolve(service.dir, envFilePath)
+    : null;
+  const envFileValid = Boolean(resolvedEnvPath && exists(resolvedEnvPath));
+  const shouldOverrideStaleEnv = Boolean(envFilePath && !envFileValid && exists(service.modelsDir));
+  if (!childEnv.INDICTRANS_MODEL_PATH && (!envFilePath || shouldOverrideStaleEnv))
     childEnv.INDICTRANS_MODEL_PATH = service.modelsDir;
   if (service.bundledPython) {
     // The pack must behave the same on every PC: ignore packages in the user's own Python folders and never reach
@@ -172,9 +220,12 @@ export function planTranslatorLaunch(
     childEnv.HF_HUB_OFFLINE = '1';
     childEnv.TRANSFORMERS_OFFLINE = '1';
   }
+  if (!childEnv.INDICTRANS_API_SECRET) {
+    childEnv.INDICTRANS_API_SECRET = getIndicTransApiSecret();
+  }
   return {
     command: service.pythonExe,
-    args: ['-m', 'uvicorn', 'app.main:app', '--host', url.hostname, '--port', url.port],
+    args: ['-m', 'uvicorn', 'app.main:app', '--host', url.hostname, '--port', url.port || '8100'],
     cwd: service.dir,
     env: childEnv,
   };

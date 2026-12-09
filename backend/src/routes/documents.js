@@ -21,6 +21,7 @@ import {
   toDoclingDocument,
 } from '../docintel/doclingDocument.js';
 import { requireAuth } from '../middleware/auth.js';
+import { askLimiter } from '../middleware/rateLimiter.js';
 import { requireUuidParam, ValidationError } from '../lib/validate.js';
 import { isValidUuid } from '../lib/validateUuid.js';
 import {
@@ -126,7 +127,7 @@ documentsRouter.post('/compare', async (request, response, next) => {
   }
 });
 
-documentsRouter.post('/ask', async (request, response, next) => {
+documentsRouter.post('/ask', askLimiter, async (request, response, next) => {
   try {
     const userId = request.userId;
     const { query, documentIds: rawIds, minSimilarity, broad, model } = request.body || {};
@@ -151,10 +152,13 @@ documentsRouter.post('/ask', async (request, response, next) => {
   }
 });
 
-documentsRouter.post('/analyze', async (request, response, next) => {
+documentsRouter.post('/analyze', askLimiter, async (request, response, next) => {
   try {
     const userId = request.userId;
     const { documentId, operations, query, sheets, preferPyWorker = true } = request.body || {};
+    if (Array.isArray(operations) && operations.length > 50) {
+      throw new ValidationError('At most 50 analysis operations are allowed per request.');
+    }
     const { ownedMap } = validateOwnedDocumentIds([documentId], userId, {
       minCount: 1,
       maxCount: 1,

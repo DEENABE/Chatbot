@@ -2,12 +2,9 @@ import { executionRequestSignal } from '../orchestrator/requestSignal.js';
 import { Router } from 'express';
 import { runAgent } from '../agent/agentLoop.js';
 import { AGENT_DEFAULT_MODEL } from '../agent/agentBrain.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { memoryRequest } from '../memory/runtime.js';
 import { boundedInt } from '../lib/validate.js';
-import { routeChatModel } from '../services/modelRouter.js';
-import { modelRuntime } from '../services/modelRuntime.js';
-import { inferenceGate } from '../services/inferenceGate.js';
 import { isSpoolerIntent } from '../orchestrator/WindowsRepairCapability.js';
 
 export const agentRouter = Router();
@@ -31,7 +28,7 @@ const MAX_STEPS_CEILING = 50;
 // /api/repair) didn't require anything at all, so any process that could
 // reach the port could trigger it. Loopback binding (config.js) now keeps it
 // off the network; this keeps it consistent with the rest of the API anyway.
-agentRouter.post('/', requireAuth, memoryRequest, async (request, response) => {
+agentRouter.post('/', requireAuth, requireAdmin, memoryRequest, async (request, response) => {
   const { goal, model = AGENT_DEFAULT_MODEL, maxSteps } = request.body || {};
 
   if (typeof goal !== 'string' || !goal.trim()) {
@@ -59,7 +56,11 @@ agentRouter.post('/', requireAuth, memoryRequest, async (request, response) => {
   response.setHeader('X-Accel-Buffering', 'no');
 
   const signal = executionRequestSignal(request, response);
-  const send = (event) => response.write(`${JSON.stringify(event)}\n`);
+  const send = (event) => {
+    if (!response.writableEnded && !response.destroyed) {
+      response.write(`${JSON.stringify(event)}\n`);
+    }
+  };
 
   try {
     const options = {
@@ -70,22 +71,21 @@ agentRouter.post('/', requireAuth, memoryRequest, async (request, response) => {
       signal,
       onEvent: send,
     };
-    if (isSpoolerIntent(goal)) await runAgent(options);
-    else {
-      const routing = await routeChatModel({
-        userId: request.userId,
-        requestedModel: model,
-        computerRequest: { requiresTools: true },
-        agentId: 'windows-repair',
-      });
-      await inferenceGate.run(
-        () => modelRuntime.run(routing, () => runAgent({ ...options, model: routing.model })),
-        { signal },
-      );
+    if (isSpoolerIntent(goal)) {
+      await runAgent(options);
+    } else {
+      // Non-spooler goals are deterministically denied by LegacyExecutionAdapter; invoke directly
+      // without loading/swapping local Ollama models in VRAM first.
+      await runAgent(options);
     }
   } catch (error) {
-    send({ type: 'error', payload: { message: error.message } });
+    console.error(`[${request.id || '-'}] agent route error:`, error);
+    const safeMsg =
+      Number.isInteger(error?.status) && error.status >= 400 && error.status < 500
+        ? error.message
+        : 'Agent execution failed.';
+    send({ type: 'error', payload: { message: safeMsg } });
   } finally {
-    response.end();
+    if (!response.writableEnded) response.end();
   }
 });

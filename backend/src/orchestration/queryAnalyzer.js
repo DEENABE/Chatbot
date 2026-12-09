@@ -20,10 +20,14 @@ import { estimateQueryComplexity } from '../optimization/QueryComplexityEstimato
 import { getOrchestrationConfig, complexityTier } from './config.js';
 import { selectWorkflow } from './workflows.js';
 import { analysisCache, cacheKey, classificationCache } from './cache.js';
+import { decideRouting, decisionMode, extractRoutingCues } from './routingPolicy.js';
+import { WORKFLOWS as WF } from './workflows.js';
 
 // ---- signal patterns ------------------------------------------------------------------------------------------
+// Greetings may carry a friendly tail ("how are you today", "hi there", "thanks a lot") — those words are small talk,
+// not a freshness / web signal, so a greeting never starts a multi-model workflow.
 const GREETING =
-  /^(?:hi|hello|hey|good\s+(?:morning|afternoon|evening|night)|thanks?(?:\s+you)?|thank\s+you|ok(?:ay)?|cool|nice|great|bye|vanakkam|namaste|how\s+are\s+you)[!.?\s]*$/i;
+  /^(?:(?:hi|hello|hey)(?:\s+there)?|good\s+(?:morning|afternoon|evening|night)|thanks?(?:\s+(?:you|a\s+lot|so\s+much))?|thank\s+you(?:\s+(?:so|very)\s+much)?|ok(?:ay)?|cool|nice|great|bye|vanakkam|namaste|how\s+(?:are|r)\s+(?:you|u)(?:\s+doing)?(?:\s+today)?|how'?s\s+(?:it\s+going|your\s+day)(?:\s+today)?|what'?s\s+up)[!.?,\s]*$/i;
 const DEFINITIONAL = /^(?:what\s+(?:is|are|'s)|who\s+(?:is|was)|define|meaning\s+of|full\s+form\s+of)\b/i;
 const EXPLANATORY =
   /\b(?:explain|describe|elaborate|walk\s+me\s+through|how\s+(?:does|do|did|can|would)|why\s+(?:does|do|is|are|did|would)|what\s+happens\s+when|teach\s+me|help\s+me\s+understand|in\s+detail)\b/i;
@@ -81,6 +85,12 @@ const FRESH_WEAK =
   /\b(?:recent|recently|now|nowadays|currently|these\s+days|this\s+year|upcoming|trending|update[ds]?|announced|launched|released|price|prices|cost\s+now|still\s+(?:available|supported))\b/i;
 const NOT_TEMPORAL =
   /\b(?:current|latest)\s+(?:directory|folder|file|code|chat|conversation|message|answer|document|page|line|branch|commit|tab|window|selection|user|session|implementation|version\s+of\s+(?:my|this|the\s+attached))\b/i;
+// Pure calendar / date-lookup questions ("july 20 2028 which day", "is 2028 a leap year",
+// "what day of the week is 2027-08-15") are deterministic calendar facts, never live web/news queries.
+const CALENDAR_FACT =
+  /\b(?:which|what|enna|kaun\s*sa|konsa)\s+(?:day(?:\s+of\s+(?:the\s+)?week)?|weekday|kizhamai|kilamai|kizamai|din)\b|\b(?:day\s+of\s+(?:the\s+)?week|weekday\s+(?:of|for|is|was|will)|leap\s+year|how\s+many\s+days\s+(?:in|until|till|since|between|from|are\s+in))\b/i;
+const YEAR_FACT_CUE =
+  /\b(?:price|prices|cost|release|released|launch|launched|winner|won|news|election|elections|champion|cup|olympics|president|prime\s+minister|chief\s+minister|ceo|gdp|population|ranking|rankings|standings|score|scores|version|model|models|update|updates|budget|rate|rates|forecast|weather|schedule|fixtures|results|event|events|happened|trend|trends|top|best)\b/i;
 const INVEST = /\b(?:invest(?:ment|ing)?|stocks?|shares?|mutual\s+funds?|crypto(?:currency)?|portfolio|valuation|market\s+cap|ipo)\b/i;
 
 // Documents / knowledge / memory scopes.
@@ -145,14 +155,19 @@ export function extractSignals(query, context = {}) {
   const mathDifficulty = !math ? 'none' : arithmeticOnly && !mathStrong ? 'arithmetic' : wordProblem || mathStrong ? 'reasoning' : 'basic';
 
   // Freshness
-  const notTemporal = NOT_TEMPORAL.test(text);
+  const notTemporal = NOT_TEMPORAL.test(text) || GREETING.test(text) || CALENDAR_FACT.test(text);
   const strongFresh = !notTemporal && FRESH_STRONG.test(text);
   const weakFresh = !notTemporal && FRESH_WEAK.test(text) ? 1 : 0;
   const nowYear = Number(context.now ? new Date(context.now).getFullYear() : new Date().getFullYear());
   const years = (text.match(/\b(?:19|20)\d{2}\b/g) || []).map(Number);
-  const recentYear = years.some((y) => y >= nowYear - 1) ? 1 : 0;
+  const nearYear = !notTemporal && years.some((y) => y >= nowYear - 1 && y <= nowYear + 1) ? 1 : 0;
+  const recentYear = !notTemporal && years.some((y) => y >= nowYear - 1) ? 1 : 0;
   const investing = INVEST.test(text) && DECISION.test(text);
-  const freshness = strongFresh || weakFresh + recentYear >= 2 || (recentYear && /\b(?:who|what|which|when|price|release|launch|winner|news)\b/i.test(text)) || investing;
+  const freshness =
+    strongFresh ||
+    weakFresh + recentYear >= 2 ||
+    (nearYear && YEAR_FACT_CUE.test(text)) ||
+    investing;
 
   // Documents & data
   const hasDocs = Boolean(context.hasAttachments) || Number(context.documentCount) > 0 || context.queryRoute?.useDocuments === true;
@@ -467,6 +482,8 @@ export function analyzeQueryDeterministic(query, context = {}) {
       personalMemory: s.personalMemory,
     },
     legacy: { level: est.level, score: est.score, reasons: est.reasons },
+    // Counts/booleans for the routing policy (no query text is kept in the analysis).
+    routingCues: extractRoutingCues(s.text),
   };
   return finalizeAnalysis(analysis, context, cfg);
 }
@@ -484,6 +501,36 @@ export function finalizeAnalysis(analysis, context = {}, cfg = getOrchestrationC
   out.multiModelRequired = chosen.definition.multiModel === true || (chosen.definition.multiModel === 'auto' && out.complexity >= 6);
   out.synthesisRequired = out.multiModelRequired;
   out.delegate = chosen.definition.delegate || null;
+  return cfg.routing?.enabled === false ? out : applyRoutingDecision(out, context, cfg);
+}
+
+/**
+ * Query-based routing (routingPolicy.js): the 0-100 score and task policy pick FAST | SMART | MULTI | EXPERT, and the
+ * workflow is reduced to the shape that mode allows. Tool and document-generation requests keep their delegated
+ * pipelines. Never adds models beyond the mode's budget.
+ */
+export function applyRoutingDecision(analysis, context = {}, cfg = getOrchestrationConfig()) {
+  const out = { ...analysis };
+  const decision = decideRouting(out, '', { ...context, cfg });
+  const mode = decisionMode(decision);
+  out.routing = decision;
+  out.executionMode = mode;
+  // TOOL_EXECUTION / DOCUMENT_GENERATION: the existing pipelines own these, unless the router recognised the
+  // request as something else (a maths problem a text classifier mistook for a tool request).
+  if (out.delegate && ['tool_action', 'document_generation'].includes(decision.task_type)) return out;
+  out.delegate = null;
+  const singleModel = mode === 'FAST' || (mode === 'SMART' && !decision.verification_required);
+  // Current information keeps the web-evidence workflow (retrieval is not a model call): FAST/SMART answer it with
+  // the routed model alone, a SMART check verifies it against the sources; MULTI/EXPERT panels also get the evidence.
+  if (out.freshnessRequired && mode !== 'MULTI' && mode !== 'EXPERT') out.workflow = WF.WEB_RAG_VERIFY;
+  else if (singleModel) out.workflow = out.ragRequired ? WF.RAG_ANSWER : WF.DIRECT;
+  else if (mode === 'SMART') out.workflow = WF.SPECIALIST_VERIFY;
+  else out.workflow = WF.INDEPENDENT_PANEL;
+  out.workflowReason = decision.reason;
+  out.planningRequired = false;
+  out.multiModelRequired = [WF.SPECIALIST_VERIFY, WF.INDEPENDENT_PANEL, WF.WEB_RAG_VERIFY].includes(out.workflow);
+  out.verificationRequired = decision.verification_required;
+  out.synthesisRequired = out.multiModelRequired;
   return out;
 }
 

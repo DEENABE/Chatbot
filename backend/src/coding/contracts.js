@@ -330,7 +330,7 @@ export function codingRisk(definition, params) {
   if (definition.name === 'fs.patch' && params.preview === true) return 'READ';
   if (
     ['fs.write', 'fs.patch'].includes(definition.name) &&
-    /(?:^|[\\/])(?:package(?:-lock)?\.json|[^/\\]*lock[^/\\]*|[^/\\]*config[^/\\]*|\.gitignore|\.npmrc|[^/\\]*\.toml|[^/\\]*\.ya?ml)$/i.test(
+    /(?:^|[\\/])(?:package(?:-lock)?\.json|[^/\\]*lock[^/\\]*|[^/\\]*config[^/\\]*|\.gitignore|\.npmrc|[^/\\]*\.toml|[^/\\]*\.ya?ml|[^/\\]*\.gradle(?:\.kts)?|pom\.xml|conanfile\.(?:py|txt)|[^/\\]*\.(?:cs|fs|vb)proj|directory\.build\.(?:props|targets)|cmakelists\.txt|[^/\\]*\.cmake|makefile[^/\\]*|[^/\\]*\.mk|[^/\\]*\.ninja|go\.mod|vcpkg\.json|requirements[^/\\]*\.txt|setup\.(?:py|cfg))$/i.test(
       params.path || '',
     )
   )

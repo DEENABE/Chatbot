@@ -3,6 +3,7 @@ import { display } from './values.js';
 import { createReferenceStripStream, stripReferenceTags, stripInlineRefs } from '../lib/cleanReferences.js';
 import {
   normalizeDocumentBlocks,
+  sanitizeDocumentBlocks,
   stripDecorativeEmojis,
   stripDuplicateTitleHeading,
 } from '../lib/documentFormatter.js';
@@ -259,7 +260,14 @@ export async function explainComparison({
  * proposes the text; the structure is validated before anything is written.
  * Spreadsheets get headers only — rows are never invented.
  */
-export async function draftDocumentSpec({ request, output, completeJSON, signal, language }) {
+export async function draftDocumentSpec({
+  request,
+  output,
+  completeJSON,
+  signal,
+  language,
+  userNames = [],
+}) {
   const spreadsheet = output === 'xlsx' || output === 'csv';
   const lang = language === 'ta' ? ' Write all titles and text in Tamil.' : '';
   const system = spreadsheet
@@ -282,7 +290,7 @@ Structure requirements:
 - Keep every paragraph concise (2–4 sentences max); break details into bullets or numbered steps with **Bold Lead-in:** descriptions.
 - Include a structured table whenever comparisons, schedules, specifications, checklists, or grouped facts fit naturally.
 - End with a short Conclusion / Key Takeaways or Next Steps section.
-- Do NOT include reference tags, source citations, a Sources section, decorative emojis, or chat instructions (such as "say save this as a PDF").
+- Write clean, publication-ready document prose ONLY: NEVER include personal greetings (such as "Hi", "Hello", "Hey", "Dear <user>"), the user's name, conversational openers ("Sure!", "Great question!", "Let me clarify"), closing chat offers ("Would you like me to...", "Let me know if..."), reference tags, source citations, a Sources section, decorative emojis, or chat instructions (such as "say save this as a PDF").
 - For letters, forms, and personal documents, use clear placeholders like [Name] or [Date] for missing facts; never invent personal records.${lang}`;
   const raw = await completeJSON({
     system,
@@ -293,13 +301,13 @@ Structure requirements:
     numPredict: 2600,
     timeoutMs: 90_000,
   });
-  return validateSpec(raw, spreadsheet, request);
+  return validateSpec(raw, spreadsheet, request, { userNames });
 }
 
 const str = (v, max = 2000) =>
   typeof v === 'string' ? v.slice(0, max) : typeof v === 'number' ? String(v) : '';
 
-export function validateSpec(raw, spreadsheet, request = '') {
+export function validateSpec(raw, spreadsheet, request = '', { userNames = [] } = {}) {
   const obj = raw && typeof raw === 'object' ? raw : {};
   const title = str(obj.title, 150).trim() || 'Document';
   if (spreadsheet) {
@@ -365,7 +373,7 @@ export function validateSpec(raw, spreadsheet, request = '') {
       if (diagram) blocks.push(diagram);
     }
   }
-  const normalized = normalizeDocumentBlocks(blocks);
+  const normalized = sanitizeDocumentBlocks(normalizeDocumentBlocks(blocks), { userNames });
   if (!normalized.length) return null;
   const cleanTitle = stripDecorativeEmojis(stripInlineRefs(title)) || 'Document';
   const deduped = stripDuplicateTitleHeading(normalized, cleanTitle);

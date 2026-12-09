@@ -181,13 +181,14 @@ export class ToolExecutor {
   }
 
   /**
-   * Cancel an in-flight execution by requestId.
+   * Cancel an in-flight execution by requestId scoped to userId.
    *
    * @param {string|number} requestId
+   * @param {string} [userId='']
    * @returns {boolean}
    */
-  cancel(requestId) {
-    return this.timeoutManager.cancel(requestId);
+  cancel(requestId, userId = '') {
+    return this.timeoutManager.cancel(requestId, userId);
   }
 
   /**
@@ -276,6 +277,7 @@ export class ToolExecutor {
       try {
         return await this.timeoutManager.runWithTimeout({
           requestId: context.requestId,
+          userId: context.userId || '',
           toolName: toolDef.name,
           timeoutMs: toolDef.timeout,
           parentSignal: context.signal,

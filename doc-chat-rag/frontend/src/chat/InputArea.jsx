@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore.js';
-import SourceModePill from './SourceModePill.jsx';
 
 const VoiceRecorder = React.lazy(() => import('../voice/VoiceRecorder.jsx'));
 import {
@@ -643,9 +642,6 @@ export default function InputArea({ variant = 'dock' }) {
               </AnimatePresence>
             </div>
 
-            {/* Compact Source Mode Pill (Auto / Chat / Library / Hybrid) */}
-            <SourceModePill />
-
             {/* Textbox */}
             <textarea
               ref={textareaRef}
@@ -655,7 +651,14 @@ export default function InputArea({ variant = 'dock' }) {
               onPaste={handleClipboardPaste}
               rows={1}
               aria-label="Message input"
-              className="max-h-36 min-h-[36px] w-full flex-1 resize-none bg-transparent py-2 px-1 text-[13.5px] leading-5 text-[var(--app-ink)] border-0 focus:ring-0"
+              placeholder={
+                isGenerating
+                  ? 'Chanakya is reasoning… type a new question and press Enter to interrupt'
+                  : pendingAttachments.length > 0
+                    ? 'Ask about your attached documents…'
+                    : 'Ask me anything...'
+              }
+              className="max-h-36 min-h-[36px] w-full flex-1 resize-none bg-transparent py-2 px-1 text-[13.5px] leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-faint)] border-0 focus:ring-0"
             />
 
             {/* Voice Mic Button (Right side beside text field) */}
@@ -667,7 +670,7 @@ export default function InputArea({ variant = 'dock' }) {
               title={showVoicePanel ? 'Close voice input' : 'Voice input'}
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
                 showVoicePanel
-                  ? 'bg-[#4f6ef7] border-[#4f6ef7] keep-white shadow-md shadow-indigo-500/30'
+                  ? 'ch-btn-gradient border-transparent'
                   : 'app-pill'
               }`}
             >
@@ -680,7 +683,9 @@ export default function InputArea({ variant = 'dock' }) {
               onClick={handleSend}
               aria-label={showStop ? 'Stop generation' : 'Send message'}
               disabled={!showStop && (hasFailedUpload || sendQueued || !hasNewInput)}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#4f6ef7] to-[#6366f1] keep-white shadow-md shadow-indigo-500/30 hover:brightness-110 active:scale-95 transition-all disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full keep-white transition-all disabled:opacity-35 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer ${
+                showStop ? 'bg-[var(--status-danger)] shadow-sm' : 'ch-btn-gradient'
+              }`}
             >
               {showStop ? (
                 <Square size={12} fill="currentColor" />

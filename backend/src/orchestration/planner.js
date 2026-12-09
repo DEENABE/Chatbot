@@ -94,6 +94,10 @@ export function templatePlan(query, analysis, { route = {}, evidenceGroups = [],
         task('analyze', 'analysis', 'Analyse the extracted material to answer the request (compare sections where asked). Cite labels.', { model: route.workers?.[0], dependsOn: ['extract'], parallel: false, evidence: 'documents' }),
       ];
     }
+    case W.SPECIALIST_VERIFY:
+      return specialistVerifyPlan(analysis, route);
+    case W.INDEPENDENT_PANEL:
+      return independentPanelPlan(analysis, route);
     case W.DATA_ANALYSIS:
       return [
         task('extract', 'extraction', 'Extract every figure, row and column needed for the request as a compact markdown table with source labels. Do not compute yet.', { model: route.extractor, evidence: 'documents' }),
@@ -134,6 +138,59 @@ export function templatePlan(query, analysis, { route = {}, evidenceGroups = [],
     task('analysis', 'analysis', 'Analyse the request thoroughly: key facts, structure, considerations and a well-supported answer.', {}),
     task('critique', 'reasoning', 'Independently reason about the request: hidden assumptions, edge cases, risks, counter-arguments and what a careful expert would add or correct.', {}),
   ];
+}
+
+// ---- query-routing templates ------------------------------------------------------------------------------------
+const roleOf = (route, id) => Object.entries(route?.resolution?.roles || {}).find(([role, m]) => m === id && role !== 'verifier')?.[0] || null;
+
+/** SMART + verification: the selected specialist solves once; the run loop verifies with a different model. */
+function specialistVerifyPlan(analysis, route = {}) {
+  const coding = analysis.codingRequired;
+  const type = coding ? ((analysis.codingTasks || []).includes('review') ? 'code_review' : 'implementation') : analysis.mathRequired ? 'calculation' : 'reasoning';
+  const goal = coding
+    ? 'Solve the coding request completely: identify the cause or requirement, then give the corrected or new code in fenced blocks with the file/function it belongs to, and how to test it.'
+    : 'Answer the request completely and correctly. Give the key steps briefly (numbers, formulas or logic, not a narrative), then end with a line "Final answer: ...".';
+  const tasks = [task('solve', type, goal, { model: route.solver, evidence: analysis.ragRequired || analysis.freshnessRequired ? 'all' : 'none' })];
+  if (coding) tasks.push(task('static_check', 'static_check', 'Parse-check the produced code.', { dependsOn: ['solve'], parallel: false, source: 'solve' }));
+  return tasks;
+}
+
+const PANEL_LENSES = Object.freeze({
+  primary_model: { type: 'analysis', goal: 'Write a complete, well-structured answer to the request: the main recommendation or solution, organised by the parts the request asks for, with concrete specifics.' },
+  technical_model: { type: 'analysis', goal: 'Independently analyse the request in technical depth: design and architecture choices, correctness, alternatives, trade-offs and what a senior engineer would change or add.' },
+  reasoning_model: { type: 'reasoning', goal: 'Independently reason about the request: check the logic and any numbers, identify risks, edge cases, hidden assumptions, failure modes and missing information.' },
+  light_model: { type: 'extraction', goal: 'Extract the key facts, figures and requirements the request depends on as a compact list.' },
+});
+
+/** MULTI/EXPERT: one independent task per selected model (no model sees another's work before synthesis). */
+function independentPanelPlan(analysis, route = {}) {
+  const models = (route.workers || []).filter(Boolean);
+  const compare = analysis.comparison || analysis.options >= 2 || analysis.decision;
+  const coding = analysis.codingRequired;
+  const evidence = analysis.ragRequired || analysis.freshnessRequired ? 'all' : 'none';
+  const tasks = models.slice(0, 3).map((model, i) => {
+    const role = roleOf(route, model) || ['primary_model', 'technical_model', 'reasoning_model'][i] || 'primary_model';
+    const lens = PANEL_LENSES[role] || PANEL_LENSES.primary_model;
+    let type = lens.type;
+    let goal = lens.goal;
+    if (coding && i === 0) {
+      type = 'implementation';
+      goal = 'Solve the coding request: root cause or design first, then the complete corrected/new code in fenced blocks (file names), keeping existing behaviour and APIs, and how to test it.';
+    } else if (coding && role === 'technical_model') {
+      goal = 'Independently review the request as a senior engineer: the correct design, an alternative approach, correctness and security issues, and what the tests must cover. Give code only where it clarifies a point.';
+    } else if (coding && role === 'reasoning_model') {
+      goal = 'Independently reason about the code problem: root cause, edge cases, failure modes and regression risks. Be specific (names, conditions, inputs).';
+    }
+    if (compare) goal += ' Evaluate every option the request names. End with a line "Recommendation: <option> — <one-line reason>".';
+    else if (analysis.mathRequired) goal += ' End with a line "Final answer: ...".';
+    return task(`${role.replace(/_model$/, '')}_${i + 1}`, type, goal, {
+      model,
+      evidence,
+      ...(compare || analysis.mathRequired ? { consensusGroup: 'panel' } : {}),
+    });
+  });
+  if (coding && tasks[0]) tasks.push(task('static_check', 'static_check', 'Parse-check the produced code.', { dependsOn: [tasks[0].id], parallel: false, source: tasks[0].id }));
+  return tasks.length ? tasks : [task('analysis', 'analysis', PANEL_LENSES.primary_model.goal, { model: route.finalizer })];
 }
 
 // ---- LLM planner ------------------------------------------------------------------------------------------------

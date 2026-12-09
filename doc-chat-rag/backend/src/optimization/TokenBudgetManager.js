@@ -10,6 +10,7 @@
 import { getOptimizationConfig } from './config.js';
 import { COMPLEXITY_LEVELS } from './QueryComplexityEstimator.js';
 import { CANONICAL_INTENTS as I } from './IntentTaxonomy.js';
+import { normalizeThinkingLevel } from '../services/thinkingLevel.js';
 
 const CTX_BUCKETS = [2048, 4096, 8192, 16384, 32768];
 
@@ -31,15 +32,27 @@ export function bucketContextWindow(neededTokens, maxAllowed = 8192) {
  * so reasoning/teaching/general thinking turns use balanced sampling (temperature 0.6, top_p 0.95, top_k 20)
  * while tool/calculation turns stay strictly deterministic.
  */
-function samplingFor({ intent, complexity, agentProfile, thinking = true, isTeaching = false }) {
+function samplingFor({
+  intent,
+  complexity,
+  agentProfile,
+  thinking = true,
+  thinkingLevel = null,
+  isTeaching = false,
+}) {
+  const effort = normalizeThinkingLevel(thinkingLevel, thinking === false ? 'low' : 'medium');
+  const activeThinking = effort !== 'low';
   if (agentProfile === 'writer') {
-    return { temperature: 0.7, top_p: 0.95, top_k: 30, repeat_penalty: 1.05 };
+    return effort === 'low'
+      ? { temperature: 0.55, top_p: 0.9, top_k: 25, repeat_penalty: 1.05 }
+      : { temperature: 0.7, top_p: 0.95, top_k: 30, repeat_penalty: 1.05 };
   }
   if (intent === I.WINDOWS_ACTION || intent === I.FILE_OPERATION || intent === I.CALCULATION) {
     return { temperature: 0.1, top_p: 0.8, top_k: 20, repeat_penalty: 1.05 };
   }
   if (intent === I.CODING || agentProfile === 'coder') {
-    return thinking
+    if (effort === 'low') return { temperature: 0.15, top_p: 0.85, top_k: 25, repeat_penalty: 1.05 };
+    return activeThinking
       ? { temperature: 0.5, top_p: 0.9, top_k: 20, repeat_penalty: 1.03 }
       : { temperature: 0.2, top_p: 0.85, top_k: 30, repeat_penalty: 1.05 };
   }
@@ -51,7 +64,8 @@ function samplingFor({ intent, complexity, agentProfile, thinking = true, isTeac
     intent === I.MEMORY_QA ||
     intent === I.TRANSLATION
   ) {
-    return thinking
+    if (effort === 'low') return { temperature: 0.15, top_p: 0.85, top_k: 25, repeat_penalty: 1.06 };
+    return activeThinking
       ? { temperature: 0.4, top_p: 0.9, top_k: 20, repeat_penalty: 1.04 }
       : { temperature: 0.2, top_p: 0.85, top_k: 30, repeat_penalty: 1.06 };
   }
@@ -61,11 +75,15 @@ function samplingFor({ intent, complexity, agentProfile, thinking = true, isTeac
     complexity === COMPLEXITY_LEVELS.COMPLEX ||
     complexity === COMPLEXITY_LEVELS.VERY_COMPLEX
   ) {
-    return thinking
+    if (effort === 'low') return { temperature: 0.3, top_p: 0.85, top_k: 20, repeat_penalty: 1.06 };
+    return activeThinking
       ? { temperature: 0.6, top_p: 0.95, top_k: 20, repeat_penalty: 1.04 }
       : { temperature: 0.45, top_p: 0.9, top_k: 20, repeat_penalty: 1.05 };
   }
-  return thinking
+  if (effort === 'low') {
+    return { temperature: 0.3, top_p: 0.85, top_k: 20, repeat_penalty: 1.06 };
+  }
+  return activeThinking
     ? { temperature: 0.6, top_p: 0.95, top_k: 20, repeat_penalty: 1.04 }
     : { temperature: 0.5, top_p: 0.88, top_k: 20, repeat_penalty: 1.05 };
 }
@@ -133,9 +151,11 @@ export function calculateTokenBudget({
   hardwareMaxCtx = 8192,
   userMaxCtx = 8192,
   thinking = true,
+  thinkingLevel = null,
   isLookupPrefix = false,
 } = {}) {
   const cfg = getOptimizationConfig();
+  const effort = normalizeThinkingLevel(thinkingLevel, thinking === false ? 'low' : 'medium');
   const level = cfg.budgetPolicy[complexity] ? complexity : COMPLEXITY_LEVELS.NORMAL;
   const base = { ...cfg.budgetPolicy[level] };
 
@@ -289,18 +309,56 @@ export function calculateTokenBudget({
   if (hasImages) modelTier = 'vision';
   if (isTeaching && !isLookupPrefix) {
     const teachingFloor =
-      level === COMPLEXITY_LEVELS.COMPLEX || level === COMPLEXITY_LEVELS.VERY_COMPLEX
-        ? 2400
-        : 1600;
+      effort === 'low'
+        ? 512
+        : level === COMPLEXITY_LEVELS.COMPLEX || level === COMPLEXITY_LEVELS.VERY_COMPLEX
+          ? 2400
+          : 1600;
     maxOutputTokens = Math.max(maxOutputTokens, teachingFloor);
-    if (modelTier === 'fast') modelTier = 'standard';
+    if (modelTier === 'fast' && effort !== 'low') modelTier = 'standard';
   }
   if (isLookupPrefix) maxOutputTokens = 200;
 
+  // Apply explicit Thinking Level scaling across EVERY model (both thinking-capable and standard models):
+  //   - low    : compact output, trimmed history/retrieval, fast tier, zero verification overhead
+  //   - medium : balanced baseline budgets above
+  //   - high   : expanded output, deeper context/retrieval/history budgets, verification enabled
+  if (!isLookupPrefix && effort === 'low') {
+    const lowCap =
+      intent === I.CODING || intent === I.DOCUMENT_GENERATION || intent === I.DOCUMENT_TRANSFORM
+        ? 768
+        : isTeaching
+          ? 576
+          : 448;
+    maxOutputTokens = Math.max(192, Math.min(lowCap, Math.round(maxOutputTokens * 0.6)));
+    maxRecentMessages = Math.min(4, maxRecentMessages);
+    conversationHistoryBudget = Math.min(480, conversationHistoryBudget);
+    if (hasDocuments) {
+      retrievalTopK = Math.min(3, retrievalTopK);
+      documentContextTokens = Math.min(750, documentContextTokens);
+    }
+    if (!hasImages && !hasTools && intent !== I.CODING) modelTier = 'fast';
+  } else if (!isLookupPrefix && effort === 'high') {
+    const isTrivial = [I.CONVERSATION, I.MEMORY_QA, I.CALCULATION].includes(intent);
+    if (!isTrivial) {
+      maxOutputTokens = Math.min(3200, Math.max(1024, Math.round(maxOutputTokens * 1.35)));
+    }
+    maxRecentMessages = Math.min(20, maxRecentMessages + 2);
+    conversationHistoryBudget = Math.min(2600, Math.round(conversationHistoryBudget * 1.2));
+    if (hasDocuments) {
+      retrievalTopK = Math.min(8, retrievalTopK + 1);
+      documentContextTokens = Math.min(2400, Math.round(documentContextTokens * 1.2));
+    }
+    if (!hasImages && !hasTools && intent !== I.CODING && !isTrivial) {
+      modelTier = 'reasoning';
+    }
+  }
+
   // Optional real-time output floor (e.g. OPT_MIN_OUTPUT_TOKENS=1536) so guides & explanations
-  // are never cut off mid-sentence, while keeping trivial greetings / lookups compact.
+  // are never cut off mid-sentence, while keeping trivial greetings / lookups and LOW thinking compact.
   const envMinOut = Number(process.env.OPT_MIN_OUTPUT_TOKENS);
   if (
+    effort !== 'low' &&
     Number.isFinite(envMinOut) &&
     envMinOut >= 256 &&
     !isLookupPrefix &&
@@ -311,8 +369,13 @@ export function calculateTokenBudget({
 
   // Verification recommendation (refined further by AdaptiveVerification)
   let enableVerification = false;
-  if (thinking !== false && !hasTools && !hasImages && !isLookupPrefix) {
-    if (isHighRisk || level === COMPLEXITY_LEVELS.VERY_COMPLEX || level === COMPLEXITY_LEVELS.COMPLEX) {
+  if (effort !== 'low' && !hasTools && !hasImages && !isLookupPrefix) {
+    if (
+      effort === 'high' ||
+      isHighRisk ||
+      level === COMPLEXITY_LEVELS.VERY_COMPLEX ||
+      level === COMPLEXITY_LEVELS.COMPLEX
+    ) {
       enableVerification = true;
     }
   }
@@ -331,11 +394,19 @@ export function calculateTokenBudget({
 
   const numCtx = bucketContextWindow(estimatedNeeded, maxCtxCeiling);
   const maxInputTokens = Math.max(512, numCtx - maxOutputTokens - 128);
-  const sampling = samplingFor({ intent, complexity: level, agentProfile, thinking, isTeaching });
+  const sampling = samplingFor({
+    intent,
+    complexity: level,
+    agentProfile,
+    thinking: effort !== 'low',
+    thinkingLevel: effort,
+    isTeaching,
+  });
 
   return {
     intent,
     complexity: level,
+    thinkingLevel: effort,
     isHighRisk,
     maxInputTokens,
     maxOutputTokens,

@@ -2,6 +2,7 @@ import { BaseToolService } from '../BaseToolService.js';
 import { executionContext, checkCancellation } from '../ExecutionContext.js';
 import { validateTarget } from '../apps/AppTargetPolicy.js';
 import {
+  assertPublicBrowserUrl,
   safeBrowserUrl,
   inspectPage,
   browserSelector,
@@ -131,11 +132,17 @@ export class BrowserAutomationService extends BaseToolService {
       tabs: new Map(),
       allowSubmit: false,
     };
-    // External mutations are denied outside the explicitly approved submit action.
+    // External mutations and ALL loopback/private/metadata SSRF requests (navigations, subresources, and form submissions) are denied.
     await context.route('**/*', async (route) => {
       const r = route.request();
+      let parsed;
+      try {
+        parsed = new URL(r.url());
+      } catch {
+        return route.abort('blockedbyclient');
+      }
       if (
-        !['http:', 'https:'].includes(new URL(r.url()).protocol) ||
+        !['http:', 'https:'].includes(parsed.protocol) ||
         (!['GET', 'HEAD', 'OPTIONS'].includes(r.method()) &&
           !(
             state.allowSubmit &&
@@ -145,12 +152,13 @@ export class BrowserAutomationService extends BaseToolService {
           ))
       )
         return route.abort('blockedbyclient');
-      if (r.isNavigationRequest()) {
-        try {
-          if (!(state.allowSubmit && r.url() === state.allowSubmit.url)) safeBrowserUrl(r.url());
-        } catch {
-          return route.abort('blockedbyclient');
-        }
+      try {
+        const isApprovedSubmit = Boolean(state.allowSubmit && r.url() === state.allowSubmit.url);
+        await assertPublicBrowserUrl(r.url(), {
+          allowSideEffectPath: !r.isNavigationRequest() || isApprovedSubmit,
+        });
+      } catch {
+        return route.abort('blockedbyclient');
       }
       return route.continue();
     });
@@ -327,8 +335,11 @@ export class BrowserAutomationService extends BaseToolService {
             url: e.closest('form').action,
             method: e.closest('form').method.toUpperCase(),
           }));
-          if (!['http:', 'https:'].includes(new URL(submission.url).protocol))
+          try {
+            await assertPublicBrowserUrl(submission.url, { allowSideEffectPath: true });
+          } catch {
             fail('INVALID_TARGET');
+          }
           s.allowSubmit = submission;
           try {
             await locator.click();

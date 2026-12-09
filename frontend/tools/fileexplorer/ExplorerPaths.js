@@ -2,9 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { explorerError } from './errors.js';
 
-// Names that never open: credential stores, key material, secrets.
+// Names that never open: credential stores, key material, secrets, browser state, and Chanakya userData.
 const SENSITIVE =
-  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.docker|credentials?|secrets?|tokens?|vault|id_rsa|id_ed25519|ntds\.dit)(?:[\\/]|$)|(?:^|[\\/])\.env(?:\.[^\\/]*)?$|\.(?:pem|key|pfx|p12|kdbx)$|[\\/]appdata[\\/][^\\/]+[\\/][^\\/]+[\\/](?:credentials|protect)(?:[\\/]|$)|[\\/]config[\\/](?:sam|security|system|software)$/i;
+  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.docker|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|id_rsa|id_ed25519|id_ecdsa|id_dsa|\.npmrc|\.pypirc|\.netrc|\.git-credentials|ntds\.dit|local state|login data|cookies|web data|key[34]\.db|logins\.json|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|db_store\.json|confirmations\.json|explorer-approved-roots\.json|app-permissions\.json|app-registry\.json|backend\.log)(?:[\\/]|$)|(?:^|[\\/])\.env(?:\.[^\\/]*)?$|\.(?:pem|key|pfx|p12|kdbx|jks|keystore)$|[\\/]appdata[\\/][^\\/]+[\\/](?:chanakya(?:\s+ai)?|[^\\/]+[\\/](?:credentials|protect))(?:[\\/]|$)|[\\/]config[\\/](?:sam|security|system|software)$/i;
 // Windows system trees. Listing a drive root shows them as protected; they cannot be entered.
 const SYSTEM =
   /^[a-z]:[\\/](?:windows|program files(?: \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|\$windows\.~bt)(?:[\\/]|$)/i;
@@ -28,7 +28,8 @@ export class ExplorerPathGuard {
       input.length > 4096 ||
       /[\x00-\x1f]/.test(input) ||
       !p.isAbsolute(input) ||
-      (win && (/^[\\/]{2}/.test(input) || /[<>"|?*]/.test(input) || input.slice(2).includes(':')))
+      (win &&
+        (/^[\\/]{2}/.test(input) || /[<>"|?*~%]/.test(input) || input.slice(2).includes(':')))
     )
       throw explorerError('DISALLOWED_PATH', 'Use a full local path such as C:\\Projects.');
     const parts = input.split(/[\\/]+/).filter(Boolean);
@@ -56,7 +57,7 @@ export class ExplorerPathGuard {
   isProtected(resolved) {
     return this.classify(resolved) !== null;
   }
-  /** Rejects links (symlinks and Windows junctions both report as links) on every component. */
+  /** Rejects links (symlinks, junctions, hardlinks, and 8.3/reparse aliases) on every component. */
   async assertNoLinks(resolved, { allowMissingTail = false } = {}) {
     const { pathImpl: p } = this;
     let current = p.parse(resolved).root;
@@ -66,6 +67,16 @@ export class ExplorerPathGuard {
         const info = await this.fsImpl.lstat(current);
         if (info.isSymbolicLink())
           throw explorerError('LINK_NOT_FOLLOWED', `"${current}" is a link and is not followed.`);
+        if (info.isFile?.() && info.nlink !== undefined && info.nlink > 1)
+          throw explorerError('LINK_NOT_FOLLOWED', `"${current}" is a hard link and is not followed.`);
+        if (typeof this.fsImpl.realpath === 'function') {
+          const real = await this.fsImpl.realpath(current);
+          if (real.toLowerCase() !== current.toLowerCase())
+            throw explorerError(
+              'LINK_NOT_FOLLOWED',
+              `"${current}" resolves through an alias or reparse point and is not followed.`,
+            );
+        }
       } catch (error) {
         if (error.code === 'ENOENT' && allowMissingTail) return;
         if (error.code === 'LINK_NOT_FOLLOWED') throw error;

@@ -354,6 +354,20 @@ export function verifyAuditChain(database = defaultDb) {
   }
 
   const partialHistory = rows[0].id > 1 && rows[0].prev_hash !== GENESIS_HASH;
+  if (partialHistory) {
+    const hasRecordedPrune = rows.some(
+      (r) => r.category === 'audit' && r.action === 'AUDIT_LOG_PRUNED',
+    );
+    if (!hasRecordedPrune) {
+      return {
+        valid: false,
+        checked: 1,
+        partialHistory: true,
+        brokenAtId: rows[0].id,
+        reason: `Leading audit entries before row #${rows[0].id} are missing without a recorded prune event (possible log truncation).`,
+      };
+    }
+  }
   let expectedPrevHash = partialHistory ? rows[0].prev_hash : GENESIS_HASH;
 
   for (let i = 0; i < rows.length; i += 1) {

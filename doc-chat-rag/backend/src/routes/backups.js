@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { requireAuth } from '../middleware/auth.js';
+import { config } from '../config.js';
 import { db } from '../services/db.js';
 import { AuthError, confirmPassword } from '../services/authService.js';
 import { auditFromRequest } from '../services/auditService.js';
@@ -31,7 +32,13 @@ import {
  */
 const canRestore = (userId) => {
   const admins = db.prepare("SELECT id FROM users WHERE role = 'Admin'").all();
-  return admins.length === 0 || admins.some((a) => a.id === userId);
+  if (admins.some((a) => a.id === userId)) return true;
+  if (admins.length > 0) return false;
+  if (config.network?.deployMode === 'lan') {
+    const totalUsers = Number(db.prepare('SELECT COUNT(*) AS count FROM users').get()?.count || 0);
+    return totalUsers <= 1;
+  }
+  return true;
 };
 
 export function createBackupRouter() {
@@ -62,20 +69,30 @@ export function createBackupRouter() {
 
   router.get(
     '/',
-    handle((request, response) =>
+    handle((request, response) => {
+      const allowed = canRestore(request.userId);
       response.json({
-        backups: listBackups(),
-        inProgress: backupInProgress(),
-        pendingRestore: pendingRestore(),
-        lastRestore: lastRestore(),
-        canRestore: canRestore(request.userId),
-      }),
-    ),
+        backups: allowed ? listBackups() : [],
+        inProgress: allowed ? backupInProgress() : false,
+        pendingRestore: allowed ? pendingRestore() : null,
+        lastRestore: allowed ? lastRestore() : null,
+        canRestore: allowed,
+      });
+    }),
   );
 
   router.post(
     '/',
     handle(async (request, response) => {
+      if (!canRestore(request.userId)) {
+        auditFromRequest(request, {
+          category: 'backup',
+          action: 'BACKUP_CREATE_DENIED',
+          outcome: 'denied',
+          targetType: 'backup',
+        });
+        return response.status(403).json({ error: 'Only an Admin account can create a backup.' });
+      }
       const backup = await createBackup({ userId: request.userId, note: request.body?.note });
       auditFromRequest(request, {
         category: 'backup',
@@ -118,6 +135,16 @@ export function createBackupRouter() {
   router.post(
     '/:id/verify',
     handle((request, response) => {
+      if (!canRestore(request.userId)) {
+        auditFromRequest(request, {
+          category: 'backup',
+          action: 'BACKUP_VERIFY_DENIED',
+          outcome: 'denied',
+          targetType: 'backup',
+          targetId: request.params.id,
+        });
+        return response.status(403).json({ error: 'Only an Admin account can verify backups.' });
+      }
       if (!isSafeBackupId(request.params.id))
         return response.status(400).json({ error: 'Invalid backup identifier.' });
       const result = verifyBackup(request.params.id);

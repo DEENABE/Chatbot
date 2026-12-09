@@ -15,18 +15,43 @@ try {
   Add-Type -AssemblyName System.Drawing
   $source=Join-Path $PSScriptRoot 'DesktopAccessibility.cs'
   $references=@('System.dll','System.Core.dll',[Drawing.Bitmap].Assembly.Location,[Windows.Automation.AutomationElement].Assembly.Location,[Windows.Automation.ControlType].Assembly.Location,[Windows.Rect].Assembly.Location,[Accessibility.IAccessible].Assembly.Location)
-  # The library name carries the source hash, so an updated .cs never loads an old build. Any cache problem falls back to
-  # compiling in memory exactly as before.
+  # The library name carries the source hash, so an updated .cs never loads an old build.
+  # Verify cache/DLL ownership, ACLs, and reparse attributes before loading; fall back to in-memory compile on any mismatch.
   $loaded=$false
   try{
     $cache=Join-Path $env:LOCALAPPDATA 'Chanakya\desktop-control'
     $library=Join-Path $cache ('DesktopAccessibility-'+(Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash.Substring(0,24)+'.dll')
-    if(!(Test-Path -LiteralPath $library)){
+    $currentUser=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $systemSid=[Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::LocalSystemSid,$null)
+    $adminsSid=[Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid,$null)
+    $trustedSids=@($currentUser,$systemSid,$adminsSid)
+    if(!(Test-Path -LiteralPath $cache)){
       New-Item -ItemType Directory -Force -Path $cache | Out-Null
+      try{
+        $acl=Get-Acl -LiteralPath $cache
+        $acl.SetAccessRuleProtection($true,$false)
+        foreach($rule in @($acl.Access)){$acl.RemoveAccessRule($rule)|Out-Null}
+        foreach($sid in $trustedSids){
+          $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,[Security.AccessControl.FileSystemRights]::FullControl,[Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit',[Security.AccessControl.PropagationFlags]::None,[Security.AccessControl.AccessControlType]::Allow))
+        }
+        Set-Acl -LiteralPath $cache -AclObject $acl
+      }catch{}
+    }
+    $cacheInfo=Get-Item -LiteralPath $cache -Force
+    if(($cacheInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'UNTRUSTED_CACHE'}
+    if(!(Test-Path -LiteralPath $library)){
       Get-ChildItem -LiteralPath $cache -Filter '*.tmp' -ErrorAction SilentlyContinue | Where-Object {$_.LastWriteTime -lt (Get-Date).AddMinutes(-5)} | Remove-Item -Force -ErrorAction SilentlyContinue
       $partial="$library.$PID.tmp"
       Add-Type -Path $source -ReferencedAssemblies $references -OutputAssembly $partial -OutputType Library
       Move-Item -LiteralPath $partial -Destination $library -Force
+    }
+    $libInfo=Get-Item -LiteralPath $library -Force
+    if(($libInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0){throw 'UNTRUSTED_DLL'}
+    $libAcl=Get-Acl -LiteralPath $library
+    $ownerSid=$libAcl.GetOwner([Security.Principal.SecurityIdentifier])
+    if($trustedSids -notcontains $ownerSid){throw 'UNTRUSTED_DLL_OWNER'}
+    foreach($ace in $libAcl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+      if($ace.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and ($trustedSids -notcontains $ace.IdentityReference) -and (([int]$ace.FileSystemRights -band 0x500D0156) -ne 0)){throw 'UNTRUSTED_DLL_ACL'}
     }
     Add-Type -Path $library;$loaded=$true
   }catch{$loaded=$false}

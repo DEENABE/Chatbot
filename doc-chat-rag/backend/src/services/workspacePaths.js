@@ -1,5 +1,11 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config } from '../config.js';
+
+const APP_BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const APP_REPO_ROOT = path.resolve(APP_BACKEND_ROOT, '..');
 
 export const SUPPORTED_WORKSPACE_EXTENSIONS = new Set([
   '.pdf',
@@ -10,14 +16,27 @@ export const SUPPORTED_WORKSPACE_EXTENSIONS = new Set([
   '.xlsx',
 ]);
 const sensitive =
-  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|credentials?|secrets?|tokens?|vault|\.env(?:\..*)?|id_rsa|id_ed25519)(?:[\\/]|$)|\.(?:pem|key|pfx|p12|kdbx)$/i;
+  /(?:^|[\\/])(?:\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.docker|credentials?(?:\..*)?|secrets?(?:\..*)?|tokens?(?:\..*)?|vault(?:\..*)?|\.env(?:\..*)?|id_rsa|id_ed25519|id_ecdsa|id_dsa|\.npmrc|\.pypirc|\.netrc|\.git-credentials|password-reset-token\.txt|db\.sqlite(?:-wal|-shm)?|chanakya\.lic|confirmations\.json|backend\.log|local state|login data|cookies|web data|key[34]\.db|logins\.json)(?:[\\/]|$)|\.(?:pem|key|pfx|p12|kdbx|jks|keystore)$|[\\/]appdata[\\/][^\\/]+[\\/](?:chanakya(?:\s+ai)?|microsoft[\\/](?:credentials|protect))(?:[\\/]|$)/i;
 const failure = (message, status = 400) => Object.assign(new Error(message), { status });
+const normalizeCmp = (value) => path.resolve(value).toLowerCase();
 const isWithin = (root, target) => {
   const relative = path.relative(root, target);
   return (
     relative === '' ||
     (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
   );
+};
+const overlapsProtectedRoot = (candidate) => {
+  const normalized = normalizeCmp(candidate);
+  const protectedDirs = [
+    path.join(config.appDataPath, 'storage'),
+    path.dirname(config.dbFile),
+    APP_BACKEND_ROOT,
+    path.join(APP_REPO_ROOT, 'frontend'),
+  ]
+    .filter(Boolean)
+    .map(normalizeCmp);
+  return protectedDirs.some((dir) => isWithin(dir, normalized) || isWithin(normalized, dir));
 };
 
 // Native dialog and API input pass through the same checks. Never follow links
@@ -29,15 +48,22 @@ export async function validateWorkspaceRoot(input) {
     input.length > 4096 ||
     !path.isAbsolute(input) ||
     /^[\\/]{2}/.test(input) ||
-    /[\x00-\x1f]/.test(input)
+    /[\x00-\x1f%]/.test(input)
   ) {
     throw failure('Choose an absolute local directory.');
   }
   const resolved = path.resolve(input.trim());
-  if (sensitive.test(resolved))
-    throw failure('This directory contains protected credentials. Choose a document directory.');
+  const parsedRoot = path.parse(resolved).root;
+  if (normalizeCmp(resolved) === normalizeCmp(parsedRoot)) {
+    throw failure('Choose a specific document folder rather than an entire drive root.');
+  }
+  if (normalizeCmp(resolved) === normalizeCmp(os.homedir())) {
+    throw failure('Choose a subfolder rather than the entire user home directory.');
+  }
+  if (sensitive.test(resolved) || overlapsProtectedRoot(resolved))
+    throw failure('This directory contains protected application or credential data. Choose a document directory.');
   if (
-    /^[a-z]:[\\/](?:windows|program files(?: \(x86\))?|programdata|\$recycle\.bin|system volume information)(?:[\\/]|$)/i.test(
+    /^[a-z]:[\\/](?:windows|program files(?: \(x86\))?|programdata|\$recycle\.bin|system volume information|recovery|boot)(?:[\\/]|$)/i.test(
       resolved,
     )
   )
@@ -53,8 +79,12 @@ export async function validateWorkspaceRoot(input) {
     const stat = await fs.stat(resolved);
     if (!stat.isDirectory()) throw failure('The workspace root must be a directory.');
     await fs.access(resolved, fs.constants.R_OK);
+    const canonical = await fs.realpath(resolved);
+    if (sensitive.test(canonical) || overlapsProtectedRoot(canonical)) {
+      throw failure('This directory contains protected application or credential data. Choose a document directory.');
+    }
     return {
-      root: await fs.realpath(resolved),
+      root: canonical,
       name: path.basename(resolved) || 'Workspace',
     };
   } catch (error) {
@@ -97,9 +127,12 @@ export async function resolveWorkspaceFile(root, relativePath) {
       throw failure('Symbolic links cannot be indexed.');
   }
   const canonical = await fs.realpath(target);
-  if (!isWithin(root, canonical)) throw failure('The file resolves outside the workspace.');
-  const stat = await fs.stat(canonical);
+  if (!isWithin(root, canonical) || sensitive.test(canonical))
+    throw failure('The file resolves outside the workspace or is protected.');
+  const stat = await fs.lstat(canonical);
   if (!stat.isFile()) throw failure('Choose a file to index.');
+  if (stat.nlink !== undefined && stat.nlink > 1)
+    throw failure('Hard links cannot be indexed.');
   return {
     path: canonical,
     originalname: path.basename(canonical),

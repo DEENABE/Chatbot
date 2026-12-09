@@ -5,7 +5,10 @@ import zlib from 'node:zlib';
 // ---------- CSV ----------
 const csvCell = (v) => {
   if (v === null || v === undefined) return '';
-  const s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+  let s = v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+  if (s && !/^[+-]?\d+(?:[.,]\d+)?%?$/.test(s.trim()) && /^[\s]*[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   return /[",\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 

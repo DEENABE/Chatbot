@@ -135,7 +135,14 @@ export class CmdService extends BaseToolService {
     } catch (err) {
       throw new Error(`Cannot read batch file for safety check: ${err.message}`);
     }
-    if (content.length <= MAX_SCRIPT_CHECK_BYTES && isBlockedCommand(content)) {
+    if (content.length > MAX_SCRIPT_CHECK_BYTES) {
+      const error = new Error(
+        `Refusing to run batch file exceeding safety inspection limit (${MAX_SCRIPT_CHECK_BYTES} bytes).`,
+      );
+      error.code = 'COMMAND_BLOCKED';
+      throw error;
+    }
+    if (isBlockedCommand(content)) {
       const error = new Error(
         'This batch file contains an irreversible or session-disrupting operation and is blocked regardless of confirmation.',
       );
